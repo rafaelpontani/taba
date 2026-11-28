@@ -98,7 +98,7 @@ The `id` is a GUID v7: it carries the instant of publication (where the message 
 | `replication.factor` | 3 | How many nodes store each message |
 | `write.quorum` | `floor(factor/2)+1` | Confirmations to decide the commit (primary included) |
 | `write.retry.attempts` / `write.retry.backoff` | 3 / 200 ms | Retries of each call before the quorum |
-| `write.pending.ttl` | 30 s | Life of a pending register without a commit |
+| `write.pending.ttl` | 30 s | Life of a pending register without a commit, on the monotonic clock ([D245](30-decisions.md)) |
 | `write.commit.timeout` | 10 s | Ceiling of the insistence on replicas outside the quorum |
 | `message.max-bytes` | 5 MB | Maximum body (each queue can have its own `maxMessageBytes`) |
 

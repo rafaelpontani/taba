@@ -21,7 +21,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use taba_node::core::clock::Clock;
 
-use common::cluster::{NO_VOTE, TestCluster, settled};
+use common::cluster::{TestCluster, settled};
 use common::history::{Ack, Delivery, History, Outcome, Publish, Rng};
 
 const STD: &str = "chaos";
@@ -35,6 +35,14 @@ const GROUPS: [&str; 3] = ["g0", "g1", "g2"];
 /// How long the faults run (real time) in a run of the pull request.
 const CHAOS: Duration = Duration::from_millis(2500);
 const CALL_TIMEOUT: Duration = Duration::from_secs(3);
+/// The pairs of `common::cluster::NO_VOTE`, and a `write.pending.ttl` of 10 s (monotonic, real time): twice the 5 s a call to a mute node waits, so
+/// no register whose commit is on the way expires, and short enough for a register left behind by a lost rollback to
+/// free its message within the settling wait.
+const CHAOS_CONFIG: &[(&str, &str)] = &[
+    ("TABA_CLUSTER_CHANNEL_RECONNECT_RETRIES", "100000"),
+    ("TABA_CLUSTER_CHANNEL_QUEUE_MAX_AGE", "600s"),
+    ("TABA_WRITE_PENDING_TTL", "10s"),
+];
 
 fn host(number: usize) -> String {
     common::cluster::host_of(number)
@@ -242,7 +250,9 @@ fn fault(rng: &mut Rng, cluster: &TestCluster) -> String {
             "15 ms delay on every call".to_owned()
         }
         7 => {
-            cluster.clock.advance(Duration::from_secs(8));
+            // The wall clock jumps (NTP, a virtual machine that resumes); the monotonic one, which measures the
+            // deadlines between nodes, does not: real time did not pass.
+            cluster.clock.jump(Duration::from_secs(8));
             "clock +8 s".to_owned()
         }
         _ => {
@@ -318,7 +328,7 @@ fn diagnosis(cluster: &TestCluster, history: &History, violated: &[u64]) -> Stri
 
 /// One run: the cluster, the clients, the faults of the seed, the heal and the check.
 async fn run(seed: u64) {
-    let cluster = Arc::new(TestCluster::start_with(3, NO_VOTE).await);
+    let cluster = Arc::new(TestCluster::start_with(3, CHAOS_CONFIG).await);
     settled(&cluster).await;
     common::cluster::create_queue(cluster.node(1), STD).await;
     create_fifo(cluster.node(1), FIFO).await;
@@ -371,8 +381,13 @@ async fn run(seed: u64) {
     // The nemesis.
     let mut rng = Rng::new(seed);
     let mut faults = Vec::new();
-    let deadline = tokio::time::Instant::now() + CHAOS;
-    while tokio::time::Instant::now() < deadline {
+    // The faults go on past `CHAOS` until a publication is confirmed: a run that starts with the primary of every first
+    // publication mute leaves each client waiting `CALL_TIMEOUT`, longer than `CHAOS`, and would end with nothing to
+    // check (seed 332081). Each fault impairs one node at most, so the next ones let a publication through.
+    let start = tokio::time::Instant::now();
+    while start.elapsed() < CHAOS
+        || (history.summary().published_ok == 0 && start.elapsed() < CHAOS * 8)
+    {
         faults.push(fault(&mut rng, &cluster));
         tokio::time::sleep(Duration::from_millis(100 + rng.below(200))).await;
     }
@@ -385,8 +400,10 @@ async fn run(seed: u64) {
     cluster.network.heal_all();
     let settle = tokio::time::Instant::now() + Duration::from_secs(common::cluster::WAIT);
     while !history.all_confirmed_delivered() && tokio::time::Instant::now() < settle {
-        // What was handed out during a fault and never acked comes back when its invisibility ends.
-        cluster.clock.advance(Duration::from_secs(8));
+        // What was handed out during a fault and never acked comes back when its invisibility ends. Only the wall
+        // clock moves: an `advance` would also expire, in a fraction of a real second, the registers whose commit is
+        // still on the way to a node that was mute (it waits for the call's 5 s), and that is not a real stall (KI-010).
+        cluster.clock.jump(Duration::from_secs(8));
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
     stop_consuming.store(true, Ordering::SeqCst);

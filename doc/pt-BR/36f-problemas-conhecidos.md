@@ -15,6 +15,7 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 
 | Código | Problema | Status | Achado em | Corrigido em |
 |---|---|---|---|---|
+| KI-041 | [Uma rodada de caos que não fez nada porque toda primeira publicação esperou um nó mudo](#ki-041-uma-rodada-de-caos-que-não-fez-nada-porque-toda-primeira-publicação-esperou-um-nó-mudo) | Corrigido | 2026-11-28 | 2026-11-28 |
 | KI-040 | [Os drivers Java do contrato do gateway que não acham o plugin de dependências do Maven](#ki-040-os-drivers-java-do-contrato-do-gateway-que-não-acham-o-plugin-de-dependências-do-maven) | Corrigido | 2026-11-26 | 2026-11-26 |
 | KI-039 | [Um nó drenado conferido pela mensagem antiga depois que a sincronização a trouxe de volta](#ki-039-um-nó-drenado-conferido-pela-mensagem-antiga-depois-que-a-sincronização-a-trouxe-de-volta) | Corrigido | 2026-11-26 | 2026-11-26 |
 | KI-036 | [Um grep -q no fim de um pipe que reprova uma conferência que passou](#ki-036-um-grep--q-no-fim-de-um-pipe-que-reprova-uma-conferência-que-passou) | Corrigido | 2026-11-17 | 2026-11-17 |
@@ -41,7 +42,7 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | KI-014 | [Um consume com ack que falha uma vez no docker/validate.sh depois de um drain](#ki-014-um-consume-com-ack-que-falha-uma-vez-no-dockervalidatesh-depois-de-um-drain) | Corrigido | 2026-11-03 | 2026-11-04 |
 | KI-013 | [Uma votação de exclusão que falha uma vez na suíte completa](#ki-013-uma-votação-de-exclusão-que-falha-uma-vez-na-suíte-completa) | Corrigido | 2026-10-29 | 2026-11-10 |
 | KI-011 | [Um sinal de pronto perdido que a caça não corrige a tempo](#ki-011-um-sinal-de-pronto-perdido-que-a-caça-não-corrige-a-tempo) | Corrigido | 2026-10-29 | 2026-11-10 |
-| KI-010 | [Um register que verificou a mensagem antes de tomá-la](#ki-010-um-register-que-verificou-a-mensagem-antes-de-tomá-la) | Corrigido | 2026-10-27 | 2026-10-29 |
+| KI-010 | [Um register que verificou a mensagem antes de tomá-la](#ki-010-um-register-que-verificou-a-mensagem-antes-de-tomá-la) | Corrigido | 2026-10-27 | 2026-11-28 |
 | KI-012 | [Uma rajada do canal que não chega ao outro nó na caça](#ki-012-uma-rajada-do-canal-que-não-chega-ao-outro-nó-na-caça) | Corrigido | 2026-10-29 | 2026-11-05 |
 | KI-009 | [A rodada de caos: uma entrega além do limite e um ack que o dono nunca aplicou](#ki-009-a-rodada-de-caos-uma-entrega-além-do-limite-e-um-ack-que-o-dono-nunca-aplicou) | Corrigido | 2026-10-27 | 2026-10-27 |
 | KI-008 | [Um nó de teste reiniciado que perde a porta para outro teste](#ki-008-um-nó-de-teste-reiniciado-que-perde-a-porta-para-outro-teste) | Corrigido | 2026-10-26 | 2026-11-09 |
@@ -51,6 +52,22 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | KI-003 | [Reingresso depois de uma partição simétrica](#ki-003-reingresso-depois-de-uma-partição-simétrica) | Corrigido | 2026-10-19 | 2026-10-20 |
 | KI-002 | [Canal saudável que não volta](#ki-002-canal-saudável-que-não-volta) | Corrigido | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Inversão de ordem de travas ao escolher réplicas](#ki-001-inversão-de-ordem-de-travas-ao-escolher-réplicas) | Corrigido | 2026-10-18 | 2026-10-18 |
+
+## KI-041: Uma rodada de caos que não fez nada porque toda primeira publicação esperou um nó mudo
+
+**Status:** Corrigido · **Achado em:** 2026-11-28 · **Corrigido em:** 2026-11-28
+
+- **Teste:** `tests/chaos.rs::a_range_of_seeds_keeps_the_guarantees` (`chaos.yml` noturno, semente 332081; UC-CHS-001).
+- **Sintoma:** `seed 332081: the run did nothing: Summary { published_ok: 0, published_fail: 0, published_indeterminate: 6, ... }`. Cada um dos seis publicadores fez uma só publicação, e as seis terminaram indeterminadas.
+- **Causa:** o teste. A primeira falha da semente deixa o nó 2 mudo no começo; uma publicação cujo primário é o nó mudo, ou que entra por ele, espera os 3 s do cliente (`CALL_TIMEOUT`), e as falhas duravam só 2,5 s (`CHAOS`), então cada publicador parou depois da primeira chamada. Nenhuma garantia foi quebrada; a rodada só não tinha nada para conferir. As sementes 332052 (3 confirmadas) e 332043 (18) tiveram o mesmo começo e passaram por pouco.
+- **Correção:** as falhas seguem além de `CHAOS` até uma publicação ser confirmada (até 8 × `CHAOS`). Cada falha prejudica um nó no máximo, então as seguintes deixam uma publicação passar. A conferência "the run did nothing" continua.
+- **Verificação:** a semente 332081 confirmou 68 publicações na rodada local; a caça da rodada de caos abaixo (KI-010) usou o mesmo código.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-11-28 | Falhou no `chaos.yml` noturno (run 46142166605, sementes 332000 a 332200) na semente 332081; corrigido no teste no mesmo dia. |
 
 ## KI-040: Os drivers Java do contrato do gateway que não acham o plugin de dependências do Maven
 
@@ -503,7 +520,7 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 
 ## KI-010: Um register que verificou a mensagem antes de tomá-la
 
-**Status:** Corrigido · **Achado em:** 2026-10-27 · **Corrigido em:** 2026-10-29
+**Status:** Corrigido · **Achado em:** 2026-10-27 · **Corrigido em:** 2026-11-28
 
 - **Onde:** `src/cluster/replication/replica.rs` (`Replica::register`, `reserve`). Achado pelo `tests/chaos.rs` ([37-garantias.md](37-garantias.md)), sementes 2, 3 e 4, [PRB-077](30-decisoes.md#problemas-resolvidos-prb).
 - **Sintoma:** em cerca de 8 % dos processos da caça (`docker/hang-hunt.sh chaos`, 8 de cada vez; 13 em 160), "I5: seq N was acked on its queue and also reached the dead-letter" e, em alguns, "I3: seq N was acked (204) and delivered again".
@@ -512,6 +529,10 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 - **Correção:** o `register` reserva a mensagem primeiro (`by_message`, `409 cluster.conflict` para quem chega nesse meio-tempo) e roda a verificação com a reserva mantida; uma verificação que falha, ou uma chamada abandonada no meio dela, solta a reserva (`Reservation`, no `Drop`). O register repetido depois da decisão e o replay de eventos não verificam nada e não são afetados.
 - **Teste:** `replica::tests::a_register_holds_the_message_while_its_check_runs` (uma verificação lenta; a segunda operação deve receber o conflito) e `a_register_whose_check_fails_releases_the_message`. Verificação: a mesma caça, 20 rodadas de 8 processos: **0 falhas em 160** (antes da correção, 13 em 160); suíte completa, clippy e fmt.
 - **Não fazer:** aumentar o `write.pending.ttl` ou as esperas da rodada: nada expirou.
+- **Voltou (2026-11-06 a 2026-11-28), com uma segunda causa:** o `chaos.yml` noturno (200 sementes) falhou em 8 noites com as mesmas violações (sementes 310069, 312136, 313055, 316014, 318193, 320099, 324157, 326102). A caça (`docker/hang-hunt.sh chaos seed_`) reproduziu na rodada 11 (1 processo em 88, semente 2): o ack da segunda entrega voltou `204` **depois** de a mensagem chegar à dead-letter. Desta vez **registers expiraram**: o log tinha 17 "pending register expired" em 4 ms (16:00:51.336) e, 10 ms depois, a ida para a dead-letter que recebia `409 cluster.conflict` havia 0,9 s passou; o commit atrasado do ack achou então o register sumido, registrou de novo com `Request::decided` (sem verificação) e foi confirmado. Os registers expiraram porque o `write.pending.ttl` era medido no relógio de parede (`Clock::now`), que a rodada salta 8 s (a falha "clock +8 s", e a cada 300 ms enquanto acomoda): um commit a caminho de um nó que esteve mudo espera os 5 s da chamada, nos quais o relógio do teste andou mais de 100 s. Em produção o mesmo acontece com um salto do relógio de parede de `write.pending.ttl` ou mais (NTP, uma máquina virtual que volta) enquanto há commits a caminho. É a forma do [PRB-085](31-pendencias.md) que a pendência achava que a rodada não exercitava.
+- **Correção (2026-11-28):** o `write.pending.ttl` é medido no relógio monotônico (`Clock::elapsed`; [D245](30-decisoes.md)). No relógio dos testes, o `advance` move os dois relógios e o `jump` só o de parede, e o monotônico também segue o tempo real; a rodada salta (`jump`) e dá aos nós um `write.pending.ttl` de 10 s, o dobro dos 5 s de uma chamada a um nó mudo.
+- **Teste (2026-11-28):** `tests/replication.rs::a_wall_clock_jump_does_not_expire_an_ack_waiting_for_its_commit` (UC-CHS-006): os commits de um ack levam 1,5 s, o relógio de parede salta 31 s, o dono tenta a ida para a dead-letter. No código de antes da correção falha com "the ack was confirmed (204 No Content) and the message is also in the dead-letter on nodes [1, 3]"; com ela, passa. Unitários em `src/core/clock/tests.rs`.
+- **Verificação (2026-11-28):** a mesma caça com a correção (`ROUNDS=40 PAR=8 KEEP_GOING=1 docker/hang-hunt.sh chaos seed_`, com os logs detalhados ligados): **0 falhas em 320 processos** (1 280 execuções das sementes 1 a 4; antes da correção, 1 em 88 processos). As 9 sementes que falharam na rodada noturna (310069 a 332081) passaram uma a uma; suíte completa, clippy e fmt.
 
 **Histórico**
 
@@ -520,6 +541,8 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | 2026-10-27 | Visto com saltos de relógio de 35 s (3 rodadas em 400): achou-se que era um register expirado (a primeira forma do PRB-077). |
 | 2026-10-29 | Visto sem saltos de relógio na caça (3/96, 5/96, 3/96 no código antes dos lotes e com eles): os lotes não mudaram a taxa. |
 | 2026-10-29 | O dump e as linhas em cada register mostraram que nenhum register expirou: a verificação rodava antes da reserva. Corrigido reservando primeiro. 0 falhas em 160 processos. |
+| 2026-11-06 a 2026-11-22 | O `chaos.yml` noturno falhou em 8 noites com I5 (e I3 em metade delas), uma semente em cerca de 200 de cada vez. |
+| 2026-11-28 | Reproduzido na caça (1 em 88 processos) com os logs detalhados: registers expiraram por um salto do relógio do teste enquanto o commit estava a caminho. Corrigido medindo o `write.pending.ttl` no relógio monotônico (D245); verificação na seção. |
 
 ## KI-012: Uma rajada do canal que não chega ao outro nó na caça
 

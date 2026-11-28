@@ -59,9 +59,9 @@ A client never knows more than what the API answered, so the checker only demand
 | Lose 40% of one direction | `set_link_loss` (drawn from the seed) |
 | 15 ms on every call | `set_delay` |
 | A node that accepts and never answers | `set_silent` |
-| The clock jumps 8 s (the 5 s invisibility ends, deadlines move) | `ManualClock::advance` |
+| The wall clock jumps 8 s (the 5 s invisibility ends, the deadlines of the messages move; the monotonic clock of `write.pending.ttl` does not) | `ManualClock::jump` |
 
-At the end the publishers stop, every fault is healed (`heal_all`), the clock advances until the invisibility of what was handed out during a fault ends, and the consumers drain the queues. Then the history is checked against what each node declared lost.
+The faults go on past the 2.5 s until a publication is confirmed (a run that starts with the primary of every first publication mute would otherwise end with nothing to check). The nodes run with a `write.pending.ttl` of 10 s, twice the 5 s a call to a mute node waits. At the end the publishers stop, every fault is healed (`heal_all`), the wall clock jumps until the invisibility of what was handed out during a fault ends, and the consumers drain the queues. Then the history is checked against what each node declared lost.
 
 **The same seed draws the same faults in the same order.** The interleaving with the clients runs in real time and is not repeatable bit by bit, so a failing seed may need a few runs to fail again; the failure message prints the seed, the counts and the list of faults.
 
@@ -72,7 +72,7 @@ At the end the publishers stop, every fault is healed (`heal_all`), the clock ad
 | Abrupt death and restart of a node, drain during the run | not in the nemesis yet |
 | Slow or failing disk | the storage has no hook for it yet |
 | Real TCP, mutual TLS, kernel timeouts, real disk | the in-memory network does not reproduce them (planned: Docker run) |
-| A stall longer than `write.pending.ttl` (30 s) in the middle of an operation, or a clock jump past it | the jumps of the run (8 s) stay below it; an expired register freeing the message for another operation is not exercised ([PRB-085](31-pending-items.md)). The I3 and I5 failures that were seen with 35 s jumps were another race, fixed ([PRB-077](30-decisions.md#resolved-problems-prb)) |
+| A stall of real time longer than `write.pending.ttl` in the middle of an operation | the jumps of the run move only the wall clock, which no longer expires a register ([D245](30-decisions.md)); an expired register freeing the message for another operation is not exercised ([PRB-085](31-pending-items.md)). The I3 and I5 failures seen with 35 s jumps were another race ([PRB-077](30-decisions.md#resolved-problems-prb)); the ones of November were jumps that expired registers on the way to their commit ([KI-010](36f-known-issues.md#ki-010-a-register-that-checked-the-message-before-taking-it)) |
 | Two nodes impaired at the same time, or a partition with a majority on both sides (R1) | outside what the default cluster promises, and `NO_VOTE` hides the exclusion vote; R1 has its own test (`tests/partition.rs`, see its row) |
 
 ## How to run

@@ -98,7 +98,7 @@ O `id` é um GUID v7: carrega o instante da publicação (de onde vem a idade da
 | `replication.factor` | 3 | Quantos nós guardam cada mensagem |
 | `write.quorum` | `floor(fator/2)+1` | Confirmações para decidir o commit (primário incluso) |
 | `write.retry.attempts` / `write.retry.backoff` | 3 / 200 ms | Repetições de cada chamada antes do quórum |
-| `write.pending.ttl` | 30 s | Vida de um registro pendente sem commit |
+| `write.pending.ttl` | 30 s | Vida de um registro pendente sem commit, no relógio monotônico ([D245](30-decisoes.md)) |
 | `write.commit.timeout` | 10 s | Teto da insistência nas réplicas fora do quórum |
 | `message.max-bytes` | 5 MB | Corpo máximo (cada fila pode ter o seu `maxMessageBytes`) |
 
