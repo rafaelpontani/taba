@@ -4,7 +4,7 @@ resumo: "Os testes intermitentes e problemas conhecidos ainda abertos (ou reaber
 tipo: referência
 status: parcial
 verificado-em: 2026-11-10 @ d6e1d66
-fontes: [connectors/pulumi/scripts/generate.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs]
+fontes: [crates/taba-node/tests/backup.rs, connectors/pulumi/scripts/generate.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs]
 ---
 
 # Problemas conhecidos: abertos
@@ -32,6 +32,23 @@ Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto
 |---|---|
 | 2026-11-23 | Falhou no pull request #131 sem mensagem; passou no #130 e no #132 no mesmo dia. |
 | 2026-11-26 | Passou ao executar de novo no #131. Os passos de download do `generate.sh` agora mostram seus erros. No Windows a verificação falhou duas vezes seguidas com o exemplo do token descartado (CRLF na documentação); a edição da documentação agora aceita CRLF e a verificação passou. |
+
+## KI-037: Dois testes do backup que consomem menos mensagens do que o bucket devolveu
+
+**Status:** Aberto · **Achado em:** 2026-11-17 · **Corrigido em:** —
+
+- **Teste:** `tests/backup.rs::a_full_disk_evicts_the_bodies_already_in_s3_and_reading_one_goes_back_to_the_bucket` (UC-BKP-028, UC-BKP-029) e `tests/backup.rs::after_a_crash_the_survivor_waits_for_the_heartbeats_to_expire_and_restores` (UC-BKP-022, UC-BKP-023, UC-BKP-026), os dois na mesma execução.
+- **Sintoma:** o primeiro termina com `assertion left == right failed, left: 1, right: 6` no `consume` depois da expulsão (uma mensagem de seis); o segundo com `waited 30 s for: the 6 messages to come back`. Visto no job `Server (build and tests, amd64)` do `release.yml` da v0.3.19-rc.1 (run 44198194183); o mesmo commit passou no `ci.yml` do pull request (#111) e no arm64.
+- **Causa:** não identificada. O que os dois têm em comum: os corpos voltam do S3 (por `Range` depois da expulsão, ou a restauração depois da queda) e um único `consume` devolve menos mensagens do que existem. No segundo teste cada `consume` esconde o que pegou por 300 s (`visibilityTimeout=300`), então depois de um lote parcial a espera nunca mais vê 6. A conferir: se um `consume` devolve o que está pronto enquanto os outros corpos ainda estão sendo lidos do bucket (então é o teste que precisa somar os lotes), ou se uma mensagem cujo corpo não voltou fica de fora (então é o servidor).
+- **Próximo passo:** `docker/hang-hunt.sh backup a_full_disk_evicts after_a_crash_the_survivor` até uma execução que falhe guardar o log; ler o que o `consume` fez com as outras cinco.
+- **Não fazer:** aumentar a espera ou repetir o `consume` antes de conhecer a causa.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-11-17 | Os dois falharam juntos na candidata v0.3.19-rc.1 (amd64); o job que falhou foi executado de novo. |
+
 
 ## KI-034: Um nó reiniciado na tabela junto com o antigo numa caça sobrecarregada
 
@@ -76,6 +93,7 @@ O que os problemas acima ensinaram, para o próximo ser achado mais rápido (a l
 
 - **Um teste que fica mudo não é um teste lento.** "Has been running for over 60 seconds" **sem nenhum log depois de certo ponto**, nem de um timeout que deveria registrar, quer dizer que o runtime está parado, não esperando. Procure uma trava tomada duas vezes ou uma inversão de ordem de travas, não um timeout para aumentar.
 - **Um `std::sync::Mutex` não é reentrante, e um guard vive mais do que parece.** Um temporário no escrutínio de um `match`, `if let`, `while let` ou `for` vive até o fim do bloco inteiro, `else` e braços incluídos (na edição 2024 um `if let` o solta antes do `else`, mas um `match` continua não soltando). Tire o valor numa instrução `let` própria e use-o depois.
+- **Um relógio de teste que move tudo de uma vez comprime o tempo.** Um `advance` do relógio manual movia juntos os prazos das mensagens e os prazos do protocolo, então saltos de 8 s a cada 300 ms expiravam registers cujo commit esperava, com razão, uma chamada de 5 s: a rodada quebrava o I5 sem nenhuma parada real ([KI-010](36f-problemas-conhecidos.md#ki-010-um-register-que-verificou-a-mensagem-antes-de-tomá-la)). Um prazo entre nós é medido no relógio monotônico (`Clock::elapsed`), e um teste que só quer dizer "o relógio de parede andou" usa `jump`.
 - **Só aparece sob carga.** Essas corridas passam sozinhas e em sequência. Reproduza com vários processos do binário de teste ao mesmo tempo e guarde o log só das execuções que travam.
 - **No runtime `current_thread` do `#[tokio::test]` uma trava bloqueada congela tudo**, inclusive os temporizadores, então o teste nunca falha sozinho: o código que chama a função suspeita num teste a roda numa thread própria e espera com `recv_timeout`, para o teste falhar em vez de travar.
 - **Tire a pilha, não adivinhe.** O `docker/hang-hunt.sh <arquivo-de-teste> [filtro...]` faz a caçada inteira (carga, logs detalhados só ali, pilha de todas as threads de um processo travado). O `TABA_TEST_LOG` reduz o lugar; a pilha de todas as threads (`gdb -p <pid>`, `thread apply all bt`) dá a linha exata. É mais barato do que mais um dia lendo logs.

@@ -10590,8 +10590,8 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ### UC-CHS-001
 
-**Case:** A three-node cluster is hit by a seeded sequence of faults (a node isolated, a pair cut in both directions or in one, replies lost, 40% loss on a link, 15 ms of delay, a mute node, the clock jumping 8 s, one at a time) while clients publish to a plain queue and to a FIFO queue with three groups, consume and ack
-**Then:** after the faults are healed and the queues drained, the recorded history has no violation of I1 (no loss), I2 (no phantom), I3 (definitive ack), I4 (FIFO order and a single storage) or I6 (every loss declared) ([37-guarantees.md](37-guarantees.md)); the run also proves it did something (confirmed and delivered messages). The same seed draws the same faults; `TABA_CHAOS_SEEDS=from..to` sweeps a range of seeds (the nightly run)
+**Case:** A three-node cluster is hit by a seeded sequence of faults (a node isolated, a pair cut in both directions or in one, replies lost, 40% loss on a link, 15 ms of delay, a mute node, the wall clock jumping 8 s, one at a time) while clients publish to a plain queue and to a FIFO queue with three groups, consume and ack
+**Then:** after the faults are healed and the queues drained, the recorded history has no violation of I1 (no loss), I2 (no phantom), I3 (definitive ack), I4 (FIFO order and a single storage) or I6 (every loss declared) ([37-guarantees.md](37-guarantees.md)); the run also proves it did something (confirmed and delivered messages), and the faults go on past their 2.5 s until a publication is confirmed. The same seed draws the same faults; `TABA_CHAOS_SEEDS=from..to` sweeps a range of seeds (the nightly run)
 **Level:** C
 **Tests:**
   - `tests/chaos.rs::seed_1_keeps_the_guarantees`
@@ -10660,6 +10660,21 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
   - `tests/chaos.rs::seed_2_keeps_the_guarantees`
   - `tests/chaos.rs::seed_3_keeps_the_guarantees`
   - `tests/chaos.rs::seed_4_keeps_the_guarantees`
+
+---
+
+### UC-CHS-006
+
+**Case:** The wall clock jumps forward past `write.pending.ttl` (an NTP correction, a virtual machine that resumes) while an ack is between its register and its commit, and the message has used up its deliveries
+**Then:** the pending register does not expire, because it is measured on the monotonic clock; the move to the dead-letter that the end of the invisibility starts gets `409 cluster.conflict` and waits, the ack is committed and confirmed with `204`, and the message does not reach the dead-letter (I5 of [37-guarantees.md](37-guarantees.md), [D245](30-decisions.md)). On the test clock a `jump` moves only the wall clock and an `advance` moves both
+**Level:** U, C
+**Tests:**
+  - `src/core/clock/tests.rs::a_jump_moves_the_wall_clock_and_leaves_the_monotonic_one`
+  - `src/core/clock/tests.rs::the_manual_monotonic_clock_also_follows_real_time`
+  - `src/core/clock/tests.rs::the_system_monotonic_clock_never_goes_back`
+  - `tests/replication.rs::a_wall_clock_jump_does_not_expire_an_ack_waiting_for_its_commit`
+  - `tests/chaos.rs::seed_1_keeps_the_guarantees`
+  - `tests/chaos.rs::a_range_of_seeds_keeps_the_guarantees`
 
 ---
 

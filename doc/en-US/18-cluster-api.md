@@ -26,7 +26,7 @@ The protocol exists in two forms that are **the same thing**: the `Request` type
 - Each operation has an **`operationId`** (GUID v7 of the coordinator). The three phases carry the same one, and **all are idempotent by it**: repeating returns the same `Ack`, with no new effect.
 - `rollback` only discards a **pending register, without commit**. A `commit` failure on a replica outside the quorum **never** triggers `rollback`: the coordinator insists until `write.commit.timeout`.
 - **Messages** decide the commit by **quorum** (primary included); **nodes** require **all**. **Topic and token** do not use these phases: they have an **owner** on the ring (`definitions` routes).
-- A register with no commit or rollback **expires** at `write.pending.ttl`. `commit` or `rollback` of an unknown operation: `404 cluster.operation-unknown`.
+- A register with no commit or rollback **expires** at `write.pending.ttl`, counted on the node's monotonic clock, not on the wall clock ([D245](30-decisions.md)). `commit` or `rollback` of an unknown operation: `404 cluster.operation-unknown`.
 - A **synchronizing** node confirms the `register` by **writing it to the event database** and applies it later; for the coordinator, the confirmation counts normally.
 
 **Common statuses:**

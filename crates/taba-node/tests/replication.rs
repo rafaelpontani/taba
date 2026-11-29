@@ -1425,3 +1425,85 @@ async fn an_ack_that_reaches_the_copies_before_the_publication_waits_for_them_in
     );
     cluster.shutdown().await;
 }
+
+/// UC: UC-CHS-006
+///
+/// The wall clock jumps forward past `write.pending.ttl` while an ack is between its register and its commit (an NTP
+/// correction, a virtual machine that resumes). The register must not expire: if it did, the owner would see the
+/// invisibility over with the deliveries spent and move the message to the dead-letter in the gap, and the late
+/// commit of the ack would then register again with no check and be confirmed, so the client would get `204` for a
+/// message that is also in the dead-letter (I5 of doc 37; KI-010, PRB-085, found by the chaos run).
+#[tokio::test]
+async fn a_wall_clock_jump_does_not_expire_an_ack_waiting_for_its_commit() {
+    let cluster = TestCluster::start_with(3, NO_VOTE).await;
+    let created = cluster
+        .node(1)
+        .client
+        .post(cluster.node(1).client_url("/topics"))
+        .json(&json!({"name": "orders", "type": "queue", "maxDeliveries": 1}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let id = publish(cluster.node(1), "orders", json!({"x": 1})).await;
+    let mut got = Vec::new();
+    for _ in 0..40 {
+        got = consume(
+            cluster.node(1),
+            "orders",
+            "maxMessages=1&visibilityTimeout=5",
+        )
+        .await;
+        if !got.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(got.len(), 1, "the only delivery");
+    let token = got[0]["receiptToken"].as_str().unwrap().to_owned();
+
+    // The commit of the ack takes 1.5 s to reach every node: the registers land at once, and the commits are on the way.
+    for number in 1..=3 {
+        cluster.network.set_delay_host_kind(
+            &host(number),
+            "ack-commit",
+            Duration::from_millis(1500),
+        );
+    }
+    let client = cluster.node(2);
+    let url = client.client_url(&format!(
+        "/topics/orders/messages/{id}?receiptToken={token}"
+    ));
+    let http = client.client.clone();
+    let ack = tokio::spawn(async move { http.delete(url).send().await.unwrap().status() });
+
+    // While the commits are on the way, the wall clock jumps past the invisibility and past `write.pending.ttl`.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    cluster.clock.jump(Duration::from_secs(31));
+    // The owner sees the invisibility over with the only delivery spent and tries the move to the dead-letter.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+
+    let status = ack.await.unwrap();
+    let in_dead_letter: Vec<usize> = (1..=3)
+        .filter(|n| {
+            messages_of(cluster.node(*n))
+                .message_info("orders-dead-letter", &id)
+                .unwrap()
+                .is_some()
+        })
+        .collect();
+    assert!(
+        !(status == 204 && !in_dead_letter.is_empty()),
+        "the ack was confirmed ({status}) and the message is also in the dead-letter on nodes {in_dead_letter:?}"
+    );
+    assert_eq!(status, 204, "the ack waited for its commits");
+    for number in 1..=3 {
+        let messages = messages_of(cluster.node(number));
+        let id = id.clone();
+        eventually("the ack to apply on every node", move || {
+            messages.message_info("orders", &id).unwrap().is_none()
+        })
+        .await;
+    }
+    cluster.shutdown().await;
+}

@@ -5,14 +5,15 @@
 //! The register (phase 1) only checks and leaves the operation **pending**, without changing anything a
 //! consumer sees; the commit (phase 2) applies it to the message engine; the rollback discards it. The
 //! three phases are idempotent by `operationId`. A pending operation with neither commit nor rollback
-//! disappears by itself after `write.pending.ttl`. Only one pending operation per message: the second is
+//! disappears by itself after `write.pending.ttl`, counted on the monotonic clock (`Clock::elapsed`, D245): a jump
+//! of the wall clock does not expire it. Only one pending operation per message: the second is
 //! `409 cluster.conflict`.
 
 use bytes::Bytes;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use crate::cluster::protocol::{
     Ack, AckRegisterRequest, MessageRegisterRequest, OperationRef, Request, Step, VisibilityKind,
@@ -53,7 +54,8 @@ struct Pending {
     /// The topic where the message is (on the dead-letter, the source one).
     topic: String,
     id: String,
-    registered_at: SystemTime,
+    /// When it was registered, on the monotonic clock (`Clock::elapsed`): a jump of the wall clock does not expire it.
+    registered_at: Duration,
     /// Order of registration: with `registered_at` it is the key of the operation in `State::by_age`.
     seq: u64,
     action: Action,
@@ -108,7 +110,7 @@ struct State {
     by_message: HashMap<(String, String), String>,
     /// The pending operations from the oldest to the newest: the sweep of the expired ones only touches the
     /// expired ones, not every pending operation of every call.
-    by_age: BTreeMap<(SystemTime, u64), String>,
+    by_age: BTreeMap<(Duration, u64), String>,
     next_seq: u64,
     finished: Decided,
 }
@@ -339,12 +341,13 @@ impl Replica {
 
     /// Discards the pendings that passed `write.pending.ttl`.
     fn purge(&self, state: &mut State) {
-        let now = self.clock.now();
+        // Monotonic: a jump of the wall clock (NTP, a virtual machine that resumes) must not expire, at once, the
+        // registers whose commit is on the way; the message would be free for another operation while the first one
+        // is already decided (KI-010, PRB-085).
+        let now = self.clock.elapsed();
         while let Some(entry) = state.by_age.first_entry() {
             let (registered_at, _) = *entry.key();
-            let expired = now
-                .duration_since(registered_at)
-                .is_ok_and(|age| age >= self.pending_ttl);
+            let expired = now.saturating_sub(registered_at) >= self.pending_ttl;
             if !expired {
                 break;
             }
@@ -427,7 +430,7 @@ impl Replica {
             ));
         }
         state.by_message.insert(key, operation_id.to_owned());
-        let registered_at = self.clock.now();
+        let registered_at = self.clock.elapsed();
         state.next_seq += 1;
         let seq = state.next_seq;
         state

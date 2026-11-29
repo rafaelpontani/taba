@@ -26,7 +26,7 @@ O protocolo existe em duas formas que são **a mesma coisa**: o tipo `Request` (
 - Cada operação tem um **`operationId`** (GUID v7 do coordenador). As três fases levam o mesmo, e **todas são idempotentes por ele**: repetir devolve o mesmo `Ack`, sem efeito novo.
 - `rollback` só descarta um registro **pendente, sem commit**. Falha de `commit` numa réplica fora do quórum **nunca** aciona `rollback`: o coordenador insiste até `write.commit.timeout`.
 - **Mensagens** decidem o commit por **quórum** (primário incluso); **nós** exigem **todos**. **Tópico e token** não usam estas fases: têm **dono** no anel (rotas `definitions`).
-- Um registro sem commit nem rollback **expira** em `write.pending.ttl`. `commit` ou `rollback` de uma operação desconhecida: `404 cluster.operation-unknown`.
+- Um registro sem commit nem rollback **expira** em `write.pending.ttl`, contado no relógio monotônico do nó, não no relógio de parede ([D245](30-decisoes.md)). `commit` ou `rollback` de uma operação desconhecida: `404 cluster.operation-unknown`.
 - Um nó **sincronizando** confirma o `register` **gravando-o no banco de eventos** e o aplica depois; para o coordenador, a confirmação conta normalmente.
 
 **Status comuns:**

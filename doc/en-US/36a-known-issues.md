@@ -4,7 +4,7 @@ summary: "The intermittent tests and known issues still open (or reopened): each
 type: reference
 status: partial
 verified-on: 2026-11-10 @ d6e1d66
-sources: [connectors/pulumi/scripts/generate.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs]
+sources: [crates/taba-node/tests/backup.rs, connectors/pulumi/scripts/generate.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs]
 ---
 
 # Known issues: open
@@ -32,6 +32,23 @@ This file holds the sections of the issues that are **open** (`Open` or `Reopene
 |---|---|
 | 2026-11-23 | Failed on pull request #131 with no message; passed on #130 and #132 the same day. |
 | 2026-11-26 | Passed when re-run on #131. The download steps of `generate.sh` now print their errors. On Windows the check failed twice in a row with the token example dropped (CRLF in the docs); the edit of the docs now accepts CRLF and the check passed. |
+
+## KI-037: Two backup tests that consume fewer messages than the bucket gave back
+
+**Status:** Open · **Found on:** 2026-11-17 · **Fixed on:** —
+
+- **Test:** `tests/backup.rs::a_full_disk_evicts_the_bodies_already_in_s3_and_reading_one_goes_back_to_the_bucket` (UC-BKP-028, UC-BKP-029) and `tests/backup.rs::after_a_crash_the_survivor_waits_for_the_heartbeats_to_expire_and_restores` (UC-BKP-022, UC-BKP-023, UC-BKP-026), both in the same run.
+- **Symptom:** the first ends with `assertion left == right failed, left: 1, right: 6` on the `consume` after the eviction (one message of six); the second with `waited 30 s for: the 6 messages to come back`. Seen in the `Server (build and tests, amd64)` job of the `release.yml` of v0.3.19-rc.1 (run 44198194183); the same commit passed in the `ci.yml` of the pull request (#111) and on arm64.
+- **Cause:** not identified. What both have in common: the bodies come back from S3 (by `Range` after the eviction, or the restore after the crash) and a single `consume` returns fewer messages than there are. In the second test each `consume` hides what it took for 300 s (`visibilityTimeout=300`), so after a partial batch the wait can never see 6 again. To check: whether a `consume` returns what is ready while the other bodies are still being read from the bucket (then it is the test that must add up the batches), or whether a message whose body failed to come back is left out (then it is the server).
+- **Next step:** `docker/hang-hunt.sh backup a_full_disk_evicts after_a_crash_the_survivor` until a failing run keeps its log; read what the `consume` did with the other five.
+- **Do not:** raise the wait or retry the `consume` before the cause is known.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-11-17 | Both failed together in the candidate v0.3.19-rc.1 (amd64); the failed job was run again. |
+
 
 ## KI-034: A restarted node in the table together with the old one in an overloaded hunt
 
@@ -76,6 +93,7 @@ What the issues above taught, so the next one is found faster (the checklist for
 
 - **A test that goes silent is not a slow test.** "Has been running for over 60 seconds" with **no log after some point**, not even a timeout that should have logged, means the runtime is stuck, not waiting. Look for a lock taken twice or a lock-order inversion, not for a timeout to raise.
 - **A `std::sync::Mutex` is not reentrant, and a guard lives longer than it looks.** A temporary in the scrutinee of a `match`, `if let`, `while let` or `for` lives until the end of the whole block, `else` and arms included (in the 2024 edition an `if let` drops it before the `else`, but a `match` still does not). Take the value out in its own `let` statement and use it afterwards.
+- **A test clock that moves everything at once compresses time.** One `advance` of the manual clock used to move the deadlines of the messages and the deadlines of the protocol together, so 8 s jumps every 300 ms expired registers whose commit was legitimately waiting for a 5 s call: the run broke I5 with no real stall ([KI-010](36f-known-issues.md#ki-010-a-register-that-checked-the-message-before-taking-it)). A deadline between nodes is measured on the monotonic clock (`Clock::elapsed`), and a test that only means "the wall clock moved" uses `jump`.
 - **It shows only under load.** These races pass alone and in sequence. Reproduce with several processes of the test binary at once, and keep the logs only of the runs that hang.
 - **On the `current_thread` runtime of `#[tokio::test]` a blocked lock freezes everything**, timers included, so the test never fails by itself: the code that calls the suspect function in a test runs it on its own thread and waits with `recv_timeout`, so the test fails instead of hanging.
 - **Take the stack, do not guess.** `docker/hang-hunt.sh <test-file> [filter...]` does the whole hunt (load, detailed logs only there, stack of every thread of a hung process). `TABA_TEST_LOG` narrows the place; the stack of every thread (`gdb -p <pid>`, `thread apply all bt`) names the exact line. It is cheaper than another day of reading logs.

@@ -15,6 +15,7 @@ This file holds the sections of the issues already **fixed**, as history and for
 
 | Code | Issue | Status | Found on | Fixed on |
 |---|---|---|---|---|
+| KI-041 | [A chaos run that did nothing because every first publication waited for a mute node](#ki-041-a-chaos-run-that-did-nothing-because-every-first-publication-waited-for-a-mute-node) | Fixed | 2026-11-28 | 2026-11-28 |
 | KI-040 | [The Java drivers of the gateway contract that do not find the Maven dependency plugin](#ki-040-the-java-drivers-of-the-gateway-contract-that-do-not-find-the-maven-dependency-plugin) | Fixed | 2026-11-26 | 2026-11-26 |
 | KI-039 | [A drained node checked for the old message after the synchronization had brought it back](#ki-039-a-drained-node-checked-for-the-old-message-after-the-synchronization-had-brought-it-back) | Fixed | 2026-11-26 | 2026-11-26 |
 | KI-036 | [A grep -q at the end of a pipe that fails a check that passed](#ki-036-a-grep--q-at-the-end-of-a-pipe-that-fails-a-check-that-passed) | Fixed | 2026-11-17 | 2026-11-17 |
@@ -41,7 +42,7 @@ This file holds the sections of the issues already **fixed**, as history and for
 | KI-014 | [A consume with ack that fails once in docker/validate.sh after a drain](#ki-014-a-consume-with-ack-that-fails-once-in-dockervalidatesh-after-a-drain) | Fixed | 2026-11-03 | 2026-11-04 |
 | KI-013 | [An exclusion vote that fails once in the full suite](#ki-013-an-exclusion-vote-that-fails-once-in-the-full-suite) | Fixed | 2026-10-29 | 2026-11-10 |
 | KI-011 | [A lost ready signal that the hunt does not correct in time](#ki-011-a-lost-ready-signal-that-the-hunt-does-not-correct-in-time) | Fixed | 2026-10-29 | 2026-11-10 |
-| KI-010 | [A register that checked the message before taking it](#ki-010-a-register-that-checked-the-message-before-taking-it) | Fixed | 2026-10-27 | 2026-10-29 |
+| KI-010 | [A register that checked the message before taking it](#ki-010-a-register-that-checked-the-message-before-taking-it) | Fixed | 2026-10-27 | 2026-11-28 |
 | KI-012 | [A channel burst that does not reach the other node in the hunt](#ki-012-a-channel-burst-that-does-not-reach-the-other-node-in-the-hunt) | Fixed | 2026-10-29 | 2026-11-05 |
 | KI-009 | [The chaos run: a delivery past the limit and an ack the owner never applied](#ki-009-the-chaos-run-a-delivery-past-the-limit-and-an-ack-the-owner-never-applied) | Fixed | 2026-10-27 | 2026-10-27 |
 | KI-008 | [A restarted test node that loses its port to another test](#ki-008-a-restarted-test-node-that-loses-its-port-to-another-test) | Fixed | 2026-10-26 | 2026-11-09 |
@@ -51,6 +52,22 @@ This file holds the sections of the issues already **fixed**, as history and for
 | KI-003 | [Rejoining after a symmetric partition](#ki-003-rejoining-after-a-symmetric-partition) | Fixed | 2026-10-19 | 2026-10-20 |
 | KI-002 | [A healthy channel that does not come back](#ki-002-a-healthy-channel-that-does-not-come-back) | Fixed | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Lock-order inversion when choosing replicas](#ki-001-lock-order-inversion-when-choosing-replicas) | Fixed | 2026-10-18 | 2026-10-18 |
+
+## KI-041: A chaos run that did nothing because every first publication waited for a mute node
+
+**Status:** Fixed · **Found on:** 2026-11-28 · **Fixed on:** 2026-11-28
+
+- **Test:** `tests/chaos.rs::a_range_of_seeds_keeps_the_guarantees` (nightly `chaos.yml`, seed 332081; UC-CHS-001).
+- **Symptom:** `seed 332081: the run did nothing: Summary { published_ok: 0, published_fail: 0, published_indeterminate: 6, ... }`. Each of the six publishers made a single publication, and all six ended indeterminate.
+- **Cause:** the test. The first fault of the seed mutes node 2 at the start; a publication whose primary is the mute node, or that enters through it, waits for the client's 3 s (`CALL_TIMEOUT`), and the faults ran for only 2.5 s (`CHAOS`), so each publisher stopped after its first call. No guarantee was broken; the run simply had nothing to check. Seeds 332052 (3 confirmed) and 332043 (18) had the same start and passed by little.
+- **Fix:** the faults go on past `CHAOS` until a publication is confirmed (up to 8 × `CHAOS`). Each fault impairs one node at most, so the next ones let a publication through. The check "the run did nothing" stays.
+- **Verification:** seed 332081 confirmed 68 publications in the local run; the hunt of the chaos run below (KI-010) used the same code.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-11-28 | Failed in the nightly `chaos.yml` (run 46142166605, seeds 332000 to 332200) at seed 332081; fixed in the test the same day. |
 
 ## KI-040: The Java drivers of the gateway contract that do not find the Maven dependency plugin
 
@@ -503,7 +520,7 @@ This file holds the sections of the issues already **fixed**, as history and for
 
 ## KI-010: A register that checked the message before taking it
 
-**Status:** Fixed · **Found on:** 2026-10-27 · **Fixed on:** 2026-10-29
+**Status:** Fixed · **Found on:** 2026-10-27 · **Fixed on:** 2026-11-28
 
 - **Where:** `src/cluster/replication/replica.rs` (`Replica::register`, `reserve`). Found by `tests/chaos.rs` ([37-guarantees.md](37-guarantees.md)), seeds 2, 3 and 4, [PRB-077](30-decisions.md#resolved-problems-prb).
 - **Symptom:** in about 8 % of the processes of the hunt (`docker/hang-hunt.sh chaos`, 8 at once; 13 in 160), "I5: seq N was acked on its queue and also reached the dead-letter" and, in some, "I3: seq N was acked (204) and delivered again".
@@ -512,6 +529,10 @@ This file holds the sections of the issues already **fixed**, as history and for
 - **Fix:** `register` reserves the message first (`by_message`, `409 cluster.conflict` for whoever arrives in the meantime) and runs the check with the reservation held; a failed check, or a call dropped in the middle of it, releases the reservation (`Reservation`, on `Drop`). The register repeated after the decision and the replay of events check nothing and are not affected.
 - **Test:** `replica::tests::a_register_holds_the_message_while_its_check_runs` (a slow check; the second operation must get the conflict) and `a_register_whose_check_fails_releases_the_message`. Verification: the same hunt, 20 rounds of 8 processes: **0 failures in 160** (before the fix, 13 in 160); full suite, clippy and fmt.
 - **Do not:** raise `write.pending.ttl` or the waits of the run: nothing expired.
+- **It came back (2026-11-06 to 2026-11-28), with a second cause:** the nightly `chaos.yml` (200 seeds) failed on 8 nights with the same violations (seeds 310069, 312136, 313055, 316014, 318193, 320099, 324157, 326102). The hunt (`docker/hang-hunt.sh chaos seed_`) reproduced it in round 11 (1 process in 88, seed 2): the ack of the second delivery came back `204` **after** the message had reached the dead-letter. This time **registers did expire**: the log had 17 "pending register expired" in 4 ms (16:00:51.336) and, 10 ms later, the move to the dead-letter that had been getting `409 cluster.conflict` for 0.9 s went through; the late commit of the ack then found its register gone, registered again with `Request::decided` (no check) and was confirmed. The registers expired because `write.pending.ttl` was measured on the wall clock (`Clock::now`), which the run jumps by 8 s (the "clock +8 s" fault, and every 300 ms while it settles): a commit on its way to a node that had been mute waits for the call's 5 s, in which the test clock moved more than 100 s. In production the same happens with a jump of the wall clock of `write.pending.ttl` or more (NTP, a virtual machine that resumes) while commits are on the way. It is the form of [PRB-085](31-pending-items.md) that the pending item thought the run did not exercise.
+- **Fix (2026-11-28):** `write.pending.ttl` is measured on the monotonic clock (`Clock::elapsed`; [D245](30-decisions.md)). On the test clock, `advance` moves both clocks and `jump` only the wall one, and the monotonic one also follows real time; the run jumps (`jump`) and gives its nodes a `write.pending.ttl` of 10 s, twice the 5 s of a call to a mute node.
+- **Test (2026-11-28):** `tests/replication.rs::a_wall_clock_jump_does_not_expire_an_ack_waiting_for_its_commit` (UC-CHS-006): the commits of an ack take 1.5 s, the wall clock jumps 31 s, the owner tries the move to the dead-letter. On the code before the fix it fails with "the ack was confirmed (204 No Content) and the message is also in the dead-letter on nodes [1, 3]"; with it, it passes. Units in `src/core/clock/tests.rs`.
+- **Verification (2026-11-28):** the same hunt with the fix (`ROUNDS=40 PAR=8 KEEP_GOING=1 docker/hang-hunt.sh chaos seed_`, with the detailed logs on): **0 failures in 320 processes** (1 280 runs of seeds 1 to 4; before the fix, 1 in 88 processes). The 9 seeds that failed in the nightly run (310069 to 332081) passed one by one; full suite, clippy and fmt.
 
 **History**
 
@@ -520,6 +541,8 @@ This file holds the sections of the issues already **fixed**, as history and for
 | 2026-10-27 | Seen with clock jumps of 35 s (3 runs in 400): thought to be an expired register (the first form of PRB-077). |
 | 2026-10-29 | Seen without clock jumps in the hunt (3/96, 5/96, 3/96 on the code before the batches and with them): the batches did not change the rate. |
 | 2026-10-29 | The dump and the lines at each register showed that no register expired: the check ran before the reservation. Fixed by reserving first. 0 failures in 160 processes. |
+| 2026-11-06 to 2026-11-22 | The nightly `chaos.yml` failed on 8 nights with I5 (and I3 on half of them), one seed in about 200 each time. |
+| 2026-11-28 | Reproduced in the hunt (1 in 88 processes) with the detailed logs: registers expired by a jump of the test clock while the commit was on the way. Fixed by measuring `write.pending.ttl` on the monotonic clock (D245); verification in the section. |
 
 ## KI-012: A channel burst that does not reach the other node in the hunt
 
