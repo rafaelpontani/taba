@@ -10590,8 +10590,8 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ### UC-CHS-001
 
-**Caso:** Um cluster de três nós leva uma sequência de falhas sorteada de uma semente (um nó isolado, um par cortado nos dois sentidos ou em um só, respostas perdidas, 40% de perda em um enlace, 15 ms de atraso, um nó mudo, o relógio saltando 8 s, uma de cada vez) enquanto clientes publicam numa fila comum e numa fila FIFO com três grupos, consomem e dão ack  
-**Então:** depois de curadas as falhas e esvaziadas as filas, o histórico gravado não tem violação de I1 (sem perda), I2 (sem fantasma), I3 (ack definitivo), I4 (ordem FIFO e um só armazenamento) nem I6 (toda perda declarada) ([37-garantias.md](37-garantias.md)); a rodada também prova que fez algo (mensagens confirmadas e entregues). A mesma semente sorteia as mesmas falhas; `TABA_CHAOS_SEEDS=de..até` varre uma faixa de sementes (a rodada noturna)  
+**Caso:** Um cluster de três nós leva uma sequência de falhas sorteada de uma semente (um nó isolado, um par cortado nos dois sentidos ou em um só, respostas perdidas, 40% de perda em um enlace, 15 ms de atraso, um nó mudo, o relógio de parede saltando 8 s, uma de cada vez) enquanto clientes publicam numa fila comum e numa fila FIFO com três grupos, consomem e dão ack  
+**Então:** depois de curadas as falhas e esvaziadas as filas, o histórico gravado não tem violação de I1 (sem perda), I2 (sem fantasma), I3 (ack definitivo), I4 (ordem FIFO e um só armazenamento) nem I6 (toda perda declarada) ([37-garantias.md](37-garantias.md)); a rodada também prova que fez algo (mensagens confirmadas e entregues), e as falhas seguem além dos seus 2,5 s até uma publicação ser confirmada. A mesma semente sorteia as mesmas falhas; `TABA_CHAOS_SEEDS=de..até` varre uma faixa de sementes (a rodada noturna)  
 **Nível:** C  
 **Testes:**
   - `tests/chaos.rs::seed_1_keeps_the_guarantees`
@@ -10660,6 +10660,21 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `tests/chaos.rs::seed_2_keeps_the_guarantees`
   - `tests/chaos.rs::seed_3_keeps_the_guarantees`
   - `tests/chaos.rs::seed_4_keeps_the_guarantees`
+
+---
+
+### UC-CHS-006
+
+**Caso:** O relógio de parede salta para a frente além do `write.pending.ttl` (uma correção do NTP, uma máquina virtual que volta) enquanto um ack está entre o register e o commit, e a mensagem já gastou as entregas
+**Então:** o register pendente não expira, porque é medido no relógio monotônico; a ida para a dead-letter que o fim da invisibilidade dispara recebe `409 cluster.conflict` e espera, o ack recebe o commit e é confirmado com `204`, e a mensagem não chega à dead-letter (I5 de [37-garantias.md](37-garantias.md), [D245](30-decisoes.md)). No relógio dos testes um `jump` move só o relógio de parede e um `advance` move os dois
+**Nível:** U, C
+**Testes:**
+  - `src/core/clock/tests.rs::a_jump_moves_the_wall_clock_and_leaves_the_monotonic_one`
+  - `src/core/clock/tests.rs::the_manual_monotonic_clock_also_follows_real_time`
+  - `src/core/clock/tests.rs::the_system_monotonic_clock_never_goes_back`
+  - `tests/replication.rs::a_wall_clock_jump_does_not_expire_an_ack_waiting_for_its_commit`
+  - `tests/chaos.rs::seed_1_keeps_the_guarantees`
+  - `tests/chaos.rs::a_range_of_seeds_keeps_the_guarantees`
 
 ---
 

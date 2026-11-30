@@ -59,9 +59,9 @@ Um cliente nunca sabe mais do que a API respondeu, então o verificador só exig
 | Perder 40% de um sentido | `set_link_loss` (sorteio a partir da semente) |
 | 15 ms em toda chamada | `set_delay` |
 | Um nó que aceita e nunca responde | `set_silent` |
-| O relógio salta 8 s (a invisibilidade de 5 s acaba, os prazos andam) | `ManualClock::advance` |
+| O relógio de parede salta 8 s (a invisibilidade de 5 s acaba, os prazos das mensagens andam; o relógio monotônico do `write.pending.ttl` não) | `ManualClock::jump` |
 
-No fim os publicadores param, toda falha é curada (`heal_all`), o relógio avança até acabar a invisibilidade do que foi entregue durante uma falha, e os consumidores esvaziam as filas. Aí o histórico é conferido com o que cada nó declarou perdido.
+As falhas seguem além dos 2,5 s até uma publicação ser confirmada (uma rodada que começa com o primário de toda primeira publicação mudo terminaria sem nada para conferir). Os nós rodam com `write.pending.ttl` de 10 s, o dobro dos 5 s que uma chamada a um nó mudo espera. No fim os publicadores param, toda falha é curada (`heal_all`), o relógio de parede salta até acabar a invisibilidade do que foi entregue durante uma falha, e os consumidores esvaziam as filas. Aí o histórico é conferido com o que cada nó declarou perdido.
 
 **A mesma semente sorteia as mesmas falhas na mesma ordem.** O entrelaçamento com os clientes anda em tempo real e não se repete bit a bit, então uma semente que falhou pode precisar de algumas rodadas para falhar de novo; a mensagem de falha imprime a semente, as contagens e a lista de falhas.
 
@@ -72,7 +72,7 @@ No fim os publicadores param, toda falha é curada (`heal_all`), o relógio avan
 | Morte abrupta e volta de um nó, drain durante a rodada | ainda não estão no nemesis |
 | Disco lento ou com erro | o armazenamento ainda não tem gancho para isso |
 | TCP real, TLS mútuo, timeouts do kernel, disco real | a rede em memória não os reproduz (previsto: rodada em Docker) |
-| Uma parada maior que o `write.pending.ttl` (30 s) no meio de uma operação, ou um salto de relógio além dele | os saltos da rodada (8 s) ficam abaixo dele; um register expirado que libera a mensagem para outra operação não é exercitado ([PRB-085](31-pendencias.md)). As falhas de I3 e I5 vistas com saltos de 35 s eram outra corrida, corrigida ([PRB-077](30-decisoes.md#problemas-resolvidos-prb)) |
+| Uma parada de tempo real maior que o `write.pending.ttl` no meio de uma operação | os saltos da rodada só movem o relógio de parede, que não expira mais um register ([D245](30-decisoes.md)); um register expirado que libera a mensagem para outra operação não é exercitado ([PRB-085](31-pendencias.md)). As falhas de I3 e I5 vistas com saltos de 35 s eram outra corrida ([PRB-077](30-decisoes.md#problemas-resolvidos-prb)); as de novembro eram saltos que expiravam registers a caminho do commit ([KI-010](36f-problemas-conhecidos.md#ki-010-um-register-que-verificou-a-mensagem-antes-de-tomá-la)) |
 | Dois nós prejudicados ao mesmo tempo, ou partição com maioria nos dois lados (R1) | fora do que o cluster padrão promete, e o `NO_VOTE` esconde a votação de exclusão; o R1 tem teste próprio (`tests/partition.rs`, veja a linha dele) |
 
 ## Como rodar
