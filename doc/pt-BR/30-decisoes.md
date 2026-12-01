@@ -3,7 +3,7 @@ título: Decisões
 resumo: O registro das decisões já tomadas, por tema, com o código estável de cada dúvida (D…) e onde está descrita, e os problemas já resolvidos (PRB-…) — o "porquê" por trás do que os outros documentos descrevem.
 tipo: referência
 status: estável
-verificado-em: 2026-11-18 @ 351d6d5
+verificado-em: 2026-12-01 @ d2876a1
 fontes: [crates/taba-node/src, connectors, .github/workflows, doc/pt-BR/31-pendencias.md]
 ---
 
@@ -361,6 +361,12 @@ Como o cluster retoma do disco depois de uma queda total: [07-cluster.md](07-clu
 | Código | Decisão |
 |---|---|
 | D245 | **O `write.pending.ttl` é medido no relógio monotônico do nó (`Clock::elapsed`), não no relógio de parede.** Um register pendente é um prazo entre nós que nada fora do nó vê; medido no relógio de parede, um salto dele para a frente (uma correção do NTP, uma máquina virtual que volta) de `write.pending.ttl` ou mais expirava de uma vez todo register cujo commit estava a caminho, liberava a mensagem para outra operação (uma ida para a dead-letter, uma nova entrega), e o commit atrasado depois registrava de novo sem verificação (`Request::decided`) e era confirmado: um ack respondia `204` para uma mensagem que também estava na dead-letter (I3 e I5 de [37-garantias.md](37-garantias.md); [KI-010](36f-problemas-conhecidos.md#ki-010-um-register-que-verificou-a-mensagem-antes-de-tomá-la), achado pela rodada noturna de caos). Os prazos escritos nas mensagens (invisibilidade, `ttl`, atraso) ficam no relógio de parede. No relógio dos testes (`ManualClock`) o `advance` move os dois relógios e o `jump` só o de parede, e o relógio monotônico dele também segue o tempo real. Uma parada real maior que o `write.pending.ttl` continua no [PRB-085](31-pendencias.md); as mudanças de membership ainda medem a pendência delas no relógio de parede ([PRB-114](31-pendencias.md)). Caso de uso UC-CHS-006 |
+
+## Eventos de diagnóstico: o sinal que os testes esperam (D246)
+
+| Código | Decisão |
+|---|---|
+| D246 | **Um teste nunca espera um tempo fixo: espera um estado (`eventually`) ou um evento que o nó emite, e o evento é o mesmo registro de log que o operador lê em produção.** Os eventos de diagnóstico são registros `debug` no target `taba::event`, com nome `taba.<área>.<evento>` (em inglês) e o `node` que os emitiu; `telemetry.logs.events=true` (padrão `false`) os escreve no `stdout` e no OTLP qualquer que seja o `telemetry.logs.level`, uma chave própria porque o `telemetry.logs.level` aceita um nível só e o OTLP o lê como seu máximo. Os testes os leem por um coletor por binário de teste (`tests/common/events.rs`: um cursor marcado antes de agir, `wait_after` com os campos, um prazo de 60 s que é só rede de segurança e falha com os últimos eventos do nó); comparam campos, nunca o texto. Um evento só é criado com o teste que espera por ele, com sua linha em [13-observabilidade.md](13-observabilidade.md#eventos-de-diagnóstico); o `tests/events.rs` falha se um teste espera um nome que o nó não emite ou que o doc 13 não lista, e o `verificar.mjs` falha se o nó emite um `event.name` que o doc 13 não lista. Método: [25-testes.md](25-testes.md#esperar-um-sinal-não-um-tempo). |
 
 ## Problemas resolvidos (PRB)
 

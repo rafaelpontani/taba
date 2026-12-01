@@ -9618,12 +9618,14 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ### UC-OPS-032
 
-**Case:** Structured logs (JSON or OTLP) with `trace_id` and `span_id` and the topic tags; the level is `telemetry.logs.level`, with the OpenTelemetry severity; per-message logs on the hot path stay at `debug`.  
+**Case:** Structured logs (JSON or OTLP) with `trace_id` and `span_id` and the topic tags; the level is `telemetry.logs.level`, with the OpenTelemetry severity; per-message logs on the hot path stay at `debug`; `telemetry.logs.events` adds the diagnostic events (`taba::event`) whatever the level.  
 **Level:** I  
 **Tests:**
   - `src/config/tests.rs::the_log_format_defaults_to_text_and_comes_from_yaml_or_env`
+  - `src/config/tests.rs::the_diagnostic_events_are_off_by_default_and_turned_on_by_their_own_key`
   - `tests/otlp.rs::logs_carry_trace_id_span_id_severity_and_the_event_name`
   - `tests/otlp.rs::the_otlp_log_level_follows_telemetry_logs_level`
+  - `tests/otlp.rs::telemetry_logs_events_exports_the_diagnostic_events_above_the_level_of_the_logs`
 
 ---
 

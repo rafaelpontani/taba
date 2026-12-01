@@ -3,7 +3,7 @@ title: Testing
 summary: How Taba is tested — the levels (unit, one node, simulated cluster, connectors, end to end), the test tools (TestNode, TestCluster, in-memory network, manual clock, fake OTLP collector) and how to write and run a test.
 type: guide
 status: stable
-verified-on: 2026-11-10 @ d6e1d66
+verified-on: 2026-12-01 @ d2876a1
 sources: [crates/taba-node/tests, crates/taba-node/tests/common, crates/taba-node/src/cluster/transport/memory, crates/taba-node/src/core/clock, connectors/rust, connectors/csharp/Taba.Client.Tests, connectors/contract, docker/validate.sh, docker/seed-demo.sh, docker/hang-hunt.sh]
 ---
 
@@ -56,6 +56,7 @@ In numbers: ~330 tests in these files plus the unit tests of the modules; the cl
 | **`MemoryNetwork`** (`src/cluster/transport/memory`) | The test `Transport`: **partition** between two nodes (or in one direction only) or isolation of one, **lost replies** (the call runs, the caller never hears), **loss** per link drawn from a seed, **healing** of everything at once, **loss** of the next calls to a node (or of a kind), **delay** on all calls (or of a kind), a kind of call **held** until the test releases it (`hold_kind`/`release_kind`: to keep a phase open until something else happened, instead of guessing how long it takes), **mute** node (accepts and does not answer), node that **goes down** (disappears from the network) and **load balancer** |
 | **`ManualClock`** (`src/core/clock`) | The test clock: the test advances it (invisibility, `ttl`, freezing, voting, `idleTimeout`). `advance` is time passing (the wall clock and the monotonic one); `jump` is the wall clock jumping alone (NTP, a virtual machine that resumes), which does not expire `write.pending.ttl`. Its monotonic clock also follows real time, as in production ([D245](30-decisions.md)) |
 | **`RealCluster`** (`real.rs`) | Nodes over **real TCP on `127.0.0.x`**, with the HTTP `Transport` and **mutual TLS**; certificate generation and rotation (`cert_dir`, `new_pair`, `add_named_pair`), connection with or without a certificate (`connect`, `anonymous_client`) |
+| **`EventLog`** (`events.rs`) | The process's **collector of events** (the records with `event.name` and the [diagnostic events](13-observability.md#diagnostic-events)), installed by `TestNode` and `TestCluster`: `events().cursor()`, `wait_after(cursor, name, fields)`, `after(cursor)`. It always captures; `TABA_TEST_LOG` only decides what is printed. See [Waiting for a signal](#waiting-for-a-signal-not-for-a-time) |
 | **Fake OTLP collector** (`otlp.rs`) | `Collector::http()` and `::grpc(tls)`, with `metrics()`, `spans()`, `log_records()`. The OTLP tests **run one at a time**, because the `tracing` subscriber belongs to the process |
 
 ## How to write a test
@@ -75,9 +76,29 @@ async fn creating_a_queue_returns_201_with_location_and_the_defaults() {
 1. **Cite the use case** on a `/// UC: UC-XXX-NNN[, UC-YYY-NNN]` line **right above** the `#[test]` (or `#[tokio::test]`); there may be attributes between the line and the function. The code must exist in the catalogue ([26-use-cases.md](26-use-cases.md)).
 2. **Name in English and descriptive** (the sentence says the expected result).
 3. **Unit:** in `tests.rs` next to the module. **Integration:** in `tests/`, using `TestNode` or `TestCluster`. Do not create a new integration test if an existing file of the area serves.
-4. **Cluster:** use the manual `Clock` (**advance time**, do not sleep) and the `MemoryNetwork` (program the failure). Use `eventually(…)` to wait for the state, not `sleep`.
-5. **Language:** identifiers and test names in English; comments in Portuguese.
+4. **Cluster:** use the manual `Clock` (**advance time**, do not sleep) and the `MemoryNetwork` (program the failure). **Never wait for a fixed time**: wait for a state with `eventually(…)` or for an event with `wait_after` ([below](#waiting-for-a-signal-not-for-a-time)).
+5. **Language:** identifiers, test names, comments and log text in English.
 6. **Run and update the catalogue:** `cargo test --test uc_coverage` checks the cited codes; add the test to the case card in [26a](26a-implemented-use-cases.md) (a case that gets its first test moves from [26b](26b-planned-use-cases.md) to 26a), in both languages.
+
+### Waiting for a signal, not for a time
+
+A `sleep` in a test is a guess of how long the node takes. On an overloaded runner the guess is short and the test fails without a defect; when it does fail for a defect, the message (`waited 30 s`, an assertion right after the sleep) does not say what was missing. So a step waits for a **signal**:
+
+- **A state** the test can read (an API answer, a metric, the cluster table): `eventually("what", || condition)`.
+- **An event** the node emits when it decides or finishes something, when no state says it (the sweep ended, the vote closed with "no", the request is already waiting). Take a cursor **before** acting and wait for the event after it, naming its fields (the `node` of a diagnostic event, the topic):
+
+```rust
+let log = events();
+let mark = log.cursor();
+cluster.clock.advance(Duration::from_secs(61));
+log.wait_after(mark, "taba.volatile.deleted", &[("messaging.destination.name", "orders")]).await;
+```
+
+- **Proving that something did not happen** is waiting for the event of the decision (the vote closed, the sweep ended without deleting) and then checking that nothing changed, never sleeping and looking.
+- The deadline of `wait_after` (60 s) is only a safety net. A wait that ends there fails with the event awaited and the latest events of that node.
+- Compare only fields (`event.name`, `node`, `messaging.destination.name`…), never the text of the message.
+- A new event is created only when a test needs it: a `debug` record on the `taba::event` target with `node`, a line in the [catalogue](13-observability.md#diagnostic-events) and the test in the same change. `tests/events.rs` fails if a test waits for a name the node does not emit or that doc 13 does not list (the `taba.test.` prefix is reserved for that file's own tests).
+- With `TABA_TEST_LOG=debug` (or `taba_node=debug,taba::event=debug`) the events are printed with the rest of the log.
 
 ## How to run
 

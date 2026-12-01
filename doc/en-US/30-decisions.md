@@ -3,7 +3,7 @@ title: Decisions
 summary: The record of decisions already made, by theme, with the stable code of each question (D…) and where it is described, and the problems already resolved (PRB-…) — the "why" behind what the other documents describe.
 type: reference
 status: stable
-verified-on: 2026-11-18 @ 351d6d5
+verified-on: 2026-12-01 @ d2876a1
 sources: [crates/taba-node/src, connectors, .github/workflows, doc/en-US/31-pending-items.md]
 ---
 
@@ -360,6 +360,12 @@ How the cluster resumes from disk after a total fall: [07-cluster.md](07-cluster
 | Code | Decision |
 |---|---|
 | D245 | **`write.pending.ttl` is measured on the node's monotonic clock (`Clock::elapsed`), not on the wall clock.** A pending register is a deadline between nodes that nothing outside the node sees; measured on the wall clock, a forward jump of it (an NTP correction, a virtual machine that resumes) of `write.pending.ttl` or more expired at once every register whose commit was on the way, freed the message for another operation (a move to the dead-letter, a new delivery), and the late commit then registered again with no check (`Request::decided`) and was confirmed: an ack answered `204` for a message that was also in the dead-letter (I3 and I5 of [37-guarantees.md](37-guarantees.md); [KI-010](36f-known-issues.md#ki-010-a-register-that-checked-the-message-before-taking-it), found by the nightly chaos run). The deadlines written on the messages (invisibility, `ttl`, delay) stay on the wall clock. On the test clock (`ManualClock`) `advance` moves both clocks and `jump` only the wall one, and its monotonic clock also follows real time. A real stall longer than `write.pending.ttl` remains [PRB-085](31-pending-items.md); the membership changes still measure their pending on the wall clock ([PRB-114](31-pending-items.md)). Use case UC-CHS-006 |
+
+## Diagnostic events: the signal the tests wait for (D246)
+
+| Code | Decision |
+|---|---|
+| D246 | **A test never waits for a fixed time: it waits for a state (`eventually`) or for an event the node emits, and the event is the same log record the operator reads in production.** The diagnostic events are `debug` records on the `taba::event` target, named `taba.<area>.<event>` (in English) and carrying the `node` that emitted them; `telemetry.logs.events=true` (default `false`) writes them on `stdout` and in OTLP whatever `telemetry.logs.level` is, a key of its own because `telemetry.logs.level` takes one level and OTLP reads it as its maximum. The tests read them through one collector per test binary (`tests/common/events.rs`: a cursor taken before acting, `wait_after` with the fields, a 60 s deadline that is only a safety net and fails with the node's latest events); they compare fields, never the text. An event is created only with the test that waits for it, with its row in [13-observability.md](13-observability.md#diagnostic-events); `tests/events.rs` fails if a test waits for a name the node does not emit or doc 13 does not list, and `verificar.mjs` fails if the node emits an `event.name` doc 13 does not list. Method: [25-testing.md](25-testing.md#waiting-for-a-signal-not-for-a-time). |
 
 ## Resolved problems (PRB)
 

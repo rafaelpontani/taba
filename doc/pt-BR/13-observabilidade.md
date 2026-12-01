@@ -3,7 +3,7 @@ título: Observabilidade
 resumo: Como monitorar o Taba — OpenTelemetry (OTLP) e Prometheus, métricas de nó e de tópico, condições do cluster e do tópico, health checks, traces, logs e eventos.
 tipo: referência
 status: estável
-verificado-em: 2026-10-28 @ 2447d5e
+verificado-em: 2026-12-01 @ d2876a1
 fontes: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -436,7 +436,7 @@ Um trace por operação de cliente, com spans internos por etapa. Os spans HTTP 
 
 ## Logs
 
-Logs **estruturados**: no `stdout` com `telemetry.logs.format` (`text`, padrão, `color` ou `json`) e, com OTLP, como *log records* com `trace_id` e `span_id`. O nível é `telemetry.logs.level` (`trace`, `debug`, `info`, `warn`, `error`; `info` se ausente). Logs por mensagem no caminho quente ficam em `debug`.
+Logs **estruturados**: no `stdout` com `telemetry.logs.format` (`text`, padrão, `color` ou `json`) e, com OTLP, como *log records* com `trace_id` e `span_id`. O nível é `telemetry.logs.level` (`trace`, `debug`, `info`, `warn`, `error`; `info` se ausente). Logs por mensagem no caminho quente ficam em `debug`. `telemetry.logs.events=true` acrescenta os [eventos de diagnóstico](#eventos-de-diagnóstico) qualquer que seja o nível.
 
 > O log no `stdout` ainda **não leva `trace_id`/`span_id`** (PRB-050); só o OTLP leva.
 
@@ -470,14 +470,29 @@ Eventos pontuais (**não** condições de saúde), emitidos como *log records* c
 | `taba.distributor.no_target` | Publicação num distribuidor sem fila casando | `info` |
 | `taba.distributor.partial` | Ao menos uma cópia num distribuidor falhou | `warn` |
 | `taba.volatile.deleted` | Fila volátil excluída por ociosidade | `info` |
-| `taba.volatile.check_blocked` | O gestor não concluiu a verificação final: algum nó não respondeu | — |
+| `taba.volatile.check_blocked` | O gestor não concluiu a verificação final: algum nó não respondeu | `warn` |
 | `taba.message.dead_lettered` | Mensagem enviada à dead-letter ao atingir `maxDeliveries` | `warn` |
 | `taba.message.deduplicated` | Publicação FIFO descartada por deduplicação (em volume, use `taba.fifo.deduplicated`) | `debug` |
 | `taba.message.expired` | Mensagem descartada por `ttl` (em volume, use `taba.retention.expired`) | `info` |
 | `taba.message.lost` | **Perda de mensagem** na sincronização. Não há métrica nem condição de saúde: quem quiser alertar usa o evento no backend de logs | `error` |
 | `taba.message.recovered` | Mensagem devolvida por um nó que voltou | `info` |
+| `taba.message.restored_from_backup` | Na sincronização, nenhum nó vivo tinha a mensagem e ela foi lida de volta do backup em S3 | `warn` |
 
 O sistema **não envia notificações por conta própria**: alertas são do backend.
+
+## Eventos de diagnóstico
+
+Registros que dizem quando um nó **decidiu ou terminou** algo (uma votação fechada, uma varredura terminada, um pedido que começou a esperar). Têm dois leitores: o operador que investiga um problema em produção e os testes, que esperam por eles em vez de dormir ([25-testes.md](25-testes.md#esperar-um-sinal-não-um-tempo)).
+
+- Nível `debug`, target `taba::event`. `telemetry.logs.events=true` os liga (no `stdout` e no OTLP) sem o resto das linhas `debug`, qualquer que seja o `telemetry.logs.level`.
+- `event.name` na forma `taba.<área>.<evento>`, em inglês. Os nomes são um contrato: os testes os citam, e o `tests/events.rs` falha se um teste espera um nome que o nó não emite ou que falta nesta página.
+- Todos levam `node`, o id do nó que o emitiu: vários nós dividem um processo nos testes e um backend de logs em produção.
+- Só os campos têm significado; o texto da mensagem pode mudar.
+
+Um evento entra na tabela abaixo junto com o teste que espera por ele; nenhum é criado de antemão.
+
+| `event.name` | Quando | Campos |
+|---|---|---|
 
 ## Pendências desta área
 
@@ -487,5 +502,5 @@ D90 (padrões dos limiares das condições), D91 (teto e tags das métricas de t
 
 - `telemetry/metrics/defs.rs` (a tabela de métricas acima é gerada daqui), `telemetry/otlp`, `telemetry/prometheus`, `telemetry/trace`, `telemetry/process`, `http/metrics`, `http/topic_stats`, `http/operations.rs`, `cluster/health/mod.rs` (as 8 condições e a severidade), `engine/messages/stats`.
 - Exemplos de `/health/cluster` e `/metrics/topics/{topic}` copiados de um nó real.
-- Casos de uso: UC-OPS (observabilidade, estatísticas, métricas e saúde), UC-CFG; veja [26a](26a-casos-de-uso-implementados.md). Testes: `tests/metrics.rs`, `topic_stats.rs`, `otlp.rs`, `operations.rs`.
+- Casos de uso: UC-OPS (observabilidade, estatísticas, métricas e saúde), UC-CFG; veja [26a](26a-casos-de-uso-implementados.md). Testes: `tests/metrics.rs`, `topic_stats.rs`, `otlp.rs`, `operations.rs`, `events.rs` (os eventos de diagnóstico e seus nomes).
 - Histórico: `11-observabilidade.md`, `06b-api-operacao.md`.

@@ -410,6 +410,9 @@ pub struct Telemetry {
     pub logs_level: Option<String>,
     /// `telemetry.logs.format`: `text` (default), `color` or `json`.
     pub logs_format: LogFormat,
+    /// `telemetry.logs.events`: the diagnostic events (`taba::event`, `debug`) also go out when the
+    /// level of the logs is above `debug`.
+    pub logs_events: bool,
     /// Resource attributes from `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` (variables of the
     /// OpenTelemetry SDK, which have no key in the YAML).
     pub resource: Vec<(String, String)>,
@@ -848,6 +851,7 @@ impl Config {
             topics_max_topics: s.opt("telemetry.topics.max-topics")?,
             logs_level: s.opt("telemetry.logs.level")?,
             logs_format: s.get("telemetry.logs.format")?,
+            logs_events: s.get("telemetry.logs.events")?,
             resource: Vec::new(),
             otlp: None,
         };

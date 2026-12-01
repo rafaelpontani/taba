@@ -3,7 +3,7 @@ título: Testes
 resumo: Como o Taba é testado — os níveis (unitário, um nó, cluster simulado, conectores, ponta a ponta), as ferramentas de teste (TestNode, TestCluster, rede em memória, relógio manual, coletor OTLP falso) e como escrever e rodar um teste.
 tipo: guia
 status: estável
-verificado-em: 2026-11-10 @ d6e1d66
+verificado-em: 2026-12-01 @ d2876a1
 fontes: [crates/taba-node/tests, crates/taba-node/tests/common, crates/taba-node/src/cluster/transport/memory, crates/taba-node/src/core/clock, connectors/rust, connectors/csharp/Taba.Client.Tests, connectors/contract, docker/validate.sh, docker/seed-demo.sh, docker/hang-hunt.sh]
 ---
 
@@ -56,6 +56,7 @@ Em números: ~330 testes nesses arquivos mais os unitários dos módulos; o clus
 | **`MemoryNetwork`** (`src/cluster/transport/memory`) | O `Transport` de teste: **partição** entre dois nós (ou em um sentido só) ou isolamento de um, **respostas perdidas** (a chamada roda, quem chamou nunca fica sabendo), **perda** por enlace sorteada de uma semente, **cura** de tudo de uma vez, **perda** das próximas chamadas a um nó (ou de um tipo), **atraso** em todas as chamadas (ou de um tipo), um tipo de chamada **retido** até o teste soltá-lo (`hold_kind`/`release_kind`: para manter uma fase aberta até outra coisa acontecer, em vez de adivinhar quanto ela demora), nó **mudo** (aceita e não responde), nó que **cai** (some da rede) e **balanceador** |
 | **`ManualClock`** (`src/core/clock`) | O relógio do teste: o teste o avança (invisibilidade, `ttl`, freezing, votação, `idleTimeout`). `advance` é o tempo passando (o relógio de parede e o monotônico); `jump` é o relógio de parede saltando sozinho (NTP, uma máquina virtual que volta), que não expira o `write.pending.ttl`. O relógio monotônico dele também segue o tempo real, como em produção ([D245](30-decisoes.md)) |
 | **`RealCluster`** (`real.rs`) | Nós por **TCP real em `127.0.0.x`**, com o `Transport` HTTP e **TLS mútuo**; geração e rotação de certificados (`cert_dir`, `new_pair`, `add_named_pair`), conexão com ou sem certificado (`connect`, `anonymous_client`) |
+| **`EventLog`** (`events.rs`) | O **coletor de eventos** do processo (os registros com `event.name` e os [eventos de diagnóstico](13-observabilidade.md#eventos-de-diagnóstico)), instalado pelo `TestNode` e pelo `TestCluster`: `events().cursor()`, `wait_after(cursor, nome, campos)`, `after(cursor)`. Sempre captura; o `TABA_TEST_LOG` só decide o que é impresso. Veja [Esperar um sinal](#esperar-um-sinal-não-um-tempo) |
 | **Coletor OTLP falso** (`otlp.rs`) | `Collector::http()` e `::grpc(tls)`, com `metrics()`, `spans()`, `log_records()`. Os testes de OTLP **andam um de cada vez**, porque o assinante do `tracing` é do processo |
 
 ## Como escrever um teste
@@ -75,9 +76,29 @@ async fn creating_a_queue_returns_201_with_location_and_the_defaults() {
 1. **Cite o caso de uso** numa linha `/// UC: UC-XXX-NNN[, UC-YYY-NNN]` **logo acima** do `#[test]` (ou `#[tokio::test]`); pode haver atributos entre a linha e a função. O código precisa existir no catálogo ([26-casos-de-uso.md](26-casos-de-uso.md)).
 2. **Nome em inglês e descritivo** (a frase diz o resultado esperado).
 3. **Unitário:** em `tests.rs` ao lado do módulo. **Integração:** em `tests/`, usando `TestNode` ou `TestCluster`. Não crie teste de integração novo se um arquivo existente da área serve.
-4. **Cluster:** use o `Clock` manual (**avance o tempo**, não durma) e a `MemoryNetwork` (programe a falha). Use `eventually(…)` para esperar o estado, não `sleep`.
-5. **Idioma:** identificadores e nomes de teste em inglês; comentários em português.
+4. **Cluster:** use o `Clock` manual (**avance o tempo**, não durma) e a `MemoryNetwork` (programe a falha). **Nunca espere um tempo fixo**: espere um estado com `eventually(…)` ou um evento com `wait_after` ([abaixo](#esperar-um-sinal-não-um-tempo)).
+5. **Idioma:** identificadores, nomes de teste, comentários e texto de log em inglês.
 6. **Rode e atualize o catálogo:** `cargo test --test uc_coverage` confere os códigos citados; acrescente o teste ao cartão do caso em [26a](26a-casos-de-uso-implementados.md) (um caso que ganha o primeiro teste passa de [26b](26b-casos-de-uso-planejados.md) para 26a), nas duas línguas.
+
+### Esperar um sinal, não um tempo
+
+Um `sleep` num teste é um palpite de quanto o nó demora. Num runner sobrecarregado o palpite fica curto e o teste falha sem defeito; quando falha por um defeito, a mensagem (`waited 30 s`, uma asserção logo depois do sleep) não diz o que faltou. Por isso um passo espera um **sinal**:
+
+- **Um estado** que o teste consegue ler (uma resposta da API, uma métrica, a tabela do cluster): `eventually("o quê", || condição)`.
+- **Um evento** que o nó emite quando decide ou termina algo, quando nenhum estado diz isso (a varredura terminou, a votação fechou com "não", o pedido já está esperando). Marque um cursor **antes** de agir e espere o evento depois dele, nomeando seus campos (o `node` de um evento de diagnóstico, o tópico):
+
+```rust
+let log = events();
+let mark = log.cursor();
+cluster.clock.advance(Duration::from_secs(61));
+log.wait_after(mark, "taba.volatile.deleted", &[("messaging.destination.name", "orders")]).await;
+```
+
+- **Provar que algo não aconteceu** é esperar o evento da decisão (a votação fechou, a varredura terminou sem apagar) e então conferir que nada mudou, nunca dormir e olhar.
+- O prazo do `wait_after` (60 s) é só uma rede de segurança. Uma espera que termina nele falha com o evento esperado e os últimos eventos daquele nó.
+- Compare só campos (`event.name`, `node`, `messaging.destination.name`…), nunca o texto da mensagem.
+- Um evento novo só é criado quando um teste precisa dele: um registro `debug` no target `taba::event` com `node`, uma linha no [catálogo](13-observabilidade.md#eventos-de-diagnóstico) e o teste na mesma mudança. O `tests/events.rs` falha se um teste espera um nome que o nó não emite ou que o doc 13 não lista (o prefixo `taba.test.` é reservado aos testes desse arquivo).
+- Com `TABA_TEST_LOG=debug` (ou `taba_node=debug,taba::event=debug`) os eventos são impressos junto com o resto do log.
 
 ## Como rodar
 

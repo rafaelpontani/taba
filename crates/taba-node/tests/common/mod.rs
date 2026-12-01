@@ -26,6 +26,7 @@ use taba_node::node::{self, ClusterDeps, Deps, NodeError, RunningNode};
 use taba_node::storage::backup::ObjectStore;
 
 pub mod cluster;
+pub mod events;
 pub mod history;
 pub mod otlp;
 pub mod real;
@@ -121,6 +122,7 @@ impl TestNodeBuilder {
     }
 
     pub async fn try_start(self) -> Result<TestNode, NodeError> {
+        events::install_logging();
         let dir = TempDir::new().expect("temporary folder");
         let storage = dir.path().join("taba");
         let env = MapEnv(self.env.into_iter().collect());

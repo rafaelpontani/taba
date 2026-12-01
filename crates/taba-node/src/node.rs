@@ -585,7 +585,10 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
             let pipeline =
                 Pipeline::start(settings, &telemetry.resource).map_err(NodeError::Otlp)?;
             let sender = otlp::metrics::Sender::new(settings).map_err(NodeError::Otlp)?;
-            pipeline.attach(config.telemetry.logs_level.as_deref());
+            pipeline.attach(
+                config.telemetry.logs_level.as_deref(),
+                config.telemetry.logs_events,
+            );
             Some((Arc::new(pipeline), sender, settings.metric_interval))
         }
         None => None,

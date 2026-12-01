@@ -84,7 +84,9 @@ where
         let Some(active) = slot.as_ref() else {
             return;
         };
-        if *metadata.level() > active.max_level {
+        if *metadata.level() > active.max_level
+            && !(active.events && metadata.target() == crate::telemetry::EVENT_TARGET)
+        {
             return;
         }
         let mut record = active.logger.create_log_record();

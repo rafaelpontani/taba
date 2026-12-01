@@ -764,6 +764,20 @@ fn the_log_format_defaults_to_text_and_comes_from_yaml_or_env() {
     );
 }
 
+/// UC: UC-OPS-032
+#[test]
+fn the_diagnostic_events_are_off_by_default_and_turned_on_by_their_own_key() {
+    assert!(!prod_with(&[]).unwrap().telemetry.logs_events);
+    let on = prod_with(&[("TABA_TELEMETRY_LOGS_EVENTS", "true")]).unwrap();
+    assert!(on.telemetry.logs_events);
+    // Independent of the level of the logs.
+    assert_eq!(on.telemetry.logs_level, None);
+    let bad = prod_with(&[("TABA_TELEMETRY_LOGS_EVENTS", "sometimes")]);
+    assert!(
+        matches!(bad, Err(ConfigError::InvalidValue { key, .. }) if key == "telemetry.logs.events")
+    );
+}
+
 /// UC: UC-CFG-014
 #[test]
 fn the_one_node_profile_needs_no_entry_address_and_relaxes_only_with_factor_one() {

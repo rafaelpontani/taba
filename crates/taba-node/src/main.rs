@@ -49,6 +49,7 @@ async fn main() -> ExitCode {
     telemetry::init_logging(
         config.telemetry.logs_level.as_deref(),
         config.telemetry.logs_format,
+        config.telemetry.logs_events,
     );
 
     let deps = match Deps::production(&config) {

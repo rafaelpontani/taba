@@ -18,7 +18,7 @@ use common::{TestNode, series};
 async fn serial() -> tokio::sync::MutexGuard<'static, ()> {
     static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let guard = LOCK.lock().await;
-    taba_node::telemetry::init_logging(Some("warn"), taba_node::config::LogFormat::Text);
+    common::events::install_logging();
     guard
 }
 
@@ -364,6 +364,47 @@ async fn the_otlp_log_level_follows_telemetry_logs_level() {
             .log_records()
             .iter()
             .any(|r| log_attributes(r).get("marker").map(String::as_str) == Some("info-out"))
+    );
+    node.shutdown().await;
+}
+
+/// UC: UC-OPS-032
+#[tokio::test(flavor = "multi_thread")]
+async fn telemetry_logs_events_exports_the_diagnostic_events_above_the_level_of_the_logs() {
+    let _serial = serial().await;
+    let collector = Collector::http().await;
+    let node = node_with(
+        &collector,
+        &[
+            ("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf"),
+            ("TABA_TELEMETRY_LOGS_LEVEL", "warn"),
+            ("TABA_TELEMETRY_LOGS_EVENTS", "true"),
+        ],
+    )
+    .start()
+    .await;
+    tracing::debug!(
+        marker = "debug-out",
+        "an ordinary debug line: must not come out"
+    );
+    tracing::debug!(
+        target: taba_node::telemetry::EVENT_TARGET,
+        { "event.name" = "taba.test.step", marker = "event-in" },
+        "a diagnostic event: must come out"
+    );
+    node.node.flush_otlp().await;
+    collector
+        .eventually("the diagnostic event", |c| {
+            c.log_records()
+                .iter()
+                .any(|r| log_attributes(r).get("marker").map(String::as_str) == Some("event-in"))
+        })
+        .await;
+    assert!(
+        !collector
+            .log_records()
+            .iter()
+            .any(|r| log_attributes(r).get("marker").map(String::as_str) == Some("debug-out"))
     );
     node.shutdown().await;
 }

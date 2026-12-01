@@ -192,6 +192,18 @@ check('metadados em YAML válido (todos os idiomas; corrigir: node doc/pt-BR/scr
   check(`métricas (${names.length} no código)`, problems);
 }
 
+// ---- 7b. eventos (event.name) ----
+{
+  const problems = [];
+  const sources = walk(src).filter((f) => f.endsWith('.rs') && !/[\\/]tests(\.rs$|[\\/])/.test(f));
+  const names = new Set();
+  // `event.name = "…"` ou `"event.name" = "…"` (a grafia que o tracing exige com `target:`).
+  for (const f of sources) for (const m of read(f).matchAll(/"?event\.name"?\s*=\s*"(taba\.[a-z0-9_.]+)"/g)) names.add(m[1]);
+  const doc = texts['13-observabilidade.md'];
+  for (const n of names) if (!doc.includes('`' + n + '`')) problems.push(`evento ausente em 13-observabilidade.md: ${n}`);
+  check(`eventos (${names.size} no código)`, problems);
+}
+
 // ---- 8. diagramas planejados ----
 {
   const problems = [];
