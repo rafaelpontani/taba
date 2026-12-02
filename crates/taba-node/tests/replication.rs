@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use common::cluster::{NO_VOTE, TestCluster, eventually};
+use common::cluster::{NO_VOTE, TestCluster, eventually, eventually_async};
 use common::{TestNode, error_code};
 use taba_node::core::clock::Clock;
 use taba_node::core::ring::message_position;
@@ -217,6 +217,65 @@ async fn a_publication_reaches_every_responsible_node_and_only_the_primary_owns_
     cluster.shutdown().await;
 }
 
+/// UC: UC-ENT-017
+#[tokio::test]
+async fn a_get_right_after_the_channels_reopen_still_asks_the_other_owners() {
+    let cluster = TestCluster::start_with(3, NO_VOTE).await;
+    create_queue(cluster.node(1), "orders").await;
+    let mut published = Vec::new();
+    for n in 0..9 {
+        published.push(publish(cluster.node(1), "orders", json!({"n": n})).await);
+    }
+    let ring = cluster.node(1).node.cluster().unwrap().membership().ring();
+    let me = cluster.node_id(1);
+    let elsewhere: Vec<String> = published
+        .iter()
+        .filter(|id| ring.primary(message_position(id)) != Some(me.as_str()))
+        .cloned()
+        .collect();
+    assert!(!elsewhere.is_empty(), "nodes 2 and 3 own some");
+    let signals = common::cluster::signals_of(&cluster, 1);
+    eventually("node 1 to know who has ready messages", || {
+        !signals.ready_peers("orders").is_empty()
+    })
+    .await;
+
+    // Node 1's channels drop and reopen, and what the peers say on the new ones takes long to arrive: for that moment
+    // the channels are up but the peers have not spoken on them yet.
+    cluster
+        .network
+        .set_delay_host_kind(&host(1), "channel", Duration::from_secs(5));
+    let channels = common::cluster::channels_of(&cluster, 1);
+    let peers = [cluster.node_id(2), cluster.node_id(3)];
+    cluster.network.isolate(&host(1));
+    eventually("node 1's channels to drop", || {
+        peers.iter().all(|p| !channels.is_up(p))
+    })
+    .await;
+    cluster.network.restore(&host(1));
+    eventually("node 1's channels to reopen", || {
+        peers.iter().all(|p| channels.is_up(p))
+    })
+    .await;
+
+    // The `GET` still asks the owners on the other end: it does not answer with node 1's messages only (D247).
+    let got = consume(
+        cluster.node(1),
+        "orders",
+        "maxMessages=10&visibilityTimeout=60",
+    )
+    .await;
+    let ids: Vec<&str> = got.iter().map(|m| m["id"].as_str().unwrap()).collect();
+    assert!(
+        elsewhere.iter().any(|id| ids.contains(&id.as_str())),
+        "the GET skipped the owners whose channel had just reopened: got {ids:?}"
+    );
+    cluster
+        .network
+        .set_delay_host_kind(&host(1), "channel", Duration::ZERO);
+    cluster.shutdown().await;
+}
+
 /// UC: UC-CNS-014, UC-ENT-017, UC-ENT-002, UC-INV-006, UC-INV-014
 #[tokio::test]
 async fn a_get_on_any_node_delivers_what_the_other_nodes_own() {
@@ -422,7 +481,14 @@ async fn with_a_node_down_only_the_publications_it_owns_fail_and_the_replica_cat
     assert_eq!(messages_of(cluster.node(3)).pending(), 0);
 
     // The coordinator counted the rollback and, after the commit ceiling, the delayed replica's warning.
-    tokio::time::sleep(Duration::from_millis(700)).await;
+    eventually_async("the commit ceiling counted", || async {
+        common::series(
+            &cluster.node(1).metrics().await,
+            "taba_write_commit_timeouts_total",
+        )
+        .is_some_and(|n| n >= 1.0)
+    })
+    .await;
     let metrics = cluster.node(1).metrics().await;
     assert!(
         common::series(&metrics, "taba_write_rollbacks_total").is_some_and(|n| n >= 1.0),
@@ -829,7 +895,7 @@ async fn a_long_poll_on_one_node_is_woken_by_a_message_that_arrives_at_another()
 
     let body = tokio::time::timeout(Duration::from_secs(5), waiter)
         .await
-        .expect("o long polling deveria acordar")
+        .expect("the long polling should wake up")
         .unwrap()
         .unwrap();
     assert_eq!(body["messages"][0]["id"], id);
@@ -1255,7 +1321,7 @@ async fn a_lost_ready_signal_is_corrected_by_the_periodic_repeat() {
     assert_eq!(
         got.len(),
         published.len(),
-        "o estado repetido corrigiu a tabela"
+        "the repeated state fixed the table"
     );
     cluster.shutdown().await;
 }
@@ -1309,10 +1375,8 @@ async fn an_ack_the_replicas_applied_reaches_the_owner_even_if_another_operation
         .map(|r| r.replica.clone())
         .unwrap();
 
-    // The commit to the owner takes 1 s: the register lands at once, and the commit is still on the way.
-    cluster
-        .network
-        .set_delay_host_kind(&owner_host, "ack-commit", Duration::from_millis(1000));
+    // The commit to the owner is held: the register lands at once, and the commit is still on the way.
+    cluster.network.hold_host_kind(&owner_host, "ack-commit");
     let client = cluster.node(via);
     let url = client.client_url(&format!(
         "/topics/orders/messages/{id}?receiptToken={token}"
@@ -1321,7 +1385,14 @@ async fn an_ack_the_replicas_applied_reaches_the_owner_even_if_another_operation
     let ack = tokio::spawn(async move { http.delete(url).send().await });
 
     // While the commit is on the way: the register of the owner expires, and another operation takes the message.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    eventually("the commit to the owner to be on the way", || {
+        cluster
+            .network
+            .calls()
+            .iter()
+            .any(|c| c.request == "ack-commit" && c.to.host == owner_host)
+    })
+    .await;
     cluster.clock.advance(Duration::from_secs(31));
     replica
         .ack(
@@ -1338,8 +1409,21 @@ async fn an_ack_the_replicas_applied_reaches_the_owner_even_if_another_operation
         .await
         .expect("the other operation registers");
 
-    // The commit reaches the owner, finds nothing and registers again against the other operation. It must keep trying.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // The commit reaches the owner, finds nothing and registers again against the other operation. It must keep trying:
+    // the coordinator counts the retry of the commit to the owner.
+    cluster.network.release_host_kind(&owner_host, "ack-commit");
+    let coordinator = cluster.node(via).node.cluster().unwrap().clone();
+    eventually("the commit to the owner to be retried", || {
+        coordinator
+            .telemetry()
+            .registry
+            .get(
+                &taba_node::telemetry::metrics::WRITE_RETRIES,
+                &[("taba.peer", &owner_id), ("taba.phase", "commit")],
+            )
+            .is_some_and(|n| n >= 1.0)
+    })
+    .await;
     replica
         .ack(
             "orders",
@@ -1462,15 +1546,25 @@ async fn a_wall_clock_jump_does_not_expire_an_ack_waiting_for_its_commit() {
     assert_eq!(got.len(), 1, "the only delivery");
     let token = got[0]["receiptToken"].as_str().unwrap().to_owned();
 
-    // The commit of the ack takes 1.5 s to reach every node: the registers land at once, and the commits are on the way.
-    for number in 1..=3 {
-        cluster.network.set_delay_host_kind(
-            &host(number),
-            "ack-commit",
-            Duration::from_millis(1500),
-        );
-    }
-    let client = cluster.node(2);
+    // The commits of the ack are held: the registers land at once, and the commits are on the way.
+    cluster.network.hold_kind("ack-commit");
+    let log = common::events::events();
+    let mark = log.cursor();
+    // The ack goes through a node that is not the owner: the owner then sees only the registers of the ack, and its
+    // own sweep tries the move to the dead-letter. (When the owner coordinates the ack itself, it never takes the
+    // message for expired, and there is no race to check.)
+    let owner_id = cluster
+        .node(1)
+        .node
+        .cluster()
+        .unwrap()
+        .membership()
+        .ring()
+        .primary(message_position(&id))
+        .unwrap()
+        .to_owned();
+    let via = (1..=3).find(|n| cluster.node_id(*n) != owner_id).unwrap();
+    let client = cluster.node(via);
     let url = client.client_url(&format!(
         "/topics/orders/messages/{id}?receiptToken={token}"
     ));
@@ -1478,10 +1572,18 @@ async fn a_wall_clock_jump_does_not_expire_an_ack_waiting_for_its_commit() {
     let ack = tokio::spawn(async move { http.delete(url).send().await.unwrap().status() });
 
     // While the commits are on the way, the wall clock jumps past the invisibility and past `write.pending.ttl`.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    eventually("the commits of the ack to be on the way", || {
+        cluster.network.count("ack-commit") > 0
+    })
+    .await;
     cluster.clock.jump(Duration::from_secs(31));
-    // The owner sees the invisibility over with the only delivery spent and tries the move to the dead-letter.
-    tokio::time::sleep(Duration::from_millis(2500)).await;
+    // The owner sees the invisibility over with the only delivery spent and tries the move to the dead-letter, which
+    // the registers of the ack, still alive, refuse.
+    let tried = log
+        .wait_after(mark, "taba.dead_letter.move_ended", &[("message.id", &id)])
+        .await;
+    assert_eq!(tried.field("outcome"), "failed", "{tried}");
+    cluster.network.release_kind("ack-commit");
 
     let status = ack.await.unwrap();
     let in_dead_letter: Vec<usize> = (1..=3)

@@ -211,7 +211,11 @@ async fn a_held_kind_of_call_is_recorded_and_waits_until_it_is_released() {
         let one = one.clone();
         async move { one.call(&addr("10.0.0.2"), op()).await }
     });
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    // Recorded means it reached the hold; one more turn would let it through if the hold failed.
+    while network.count("commit") < 1 {
+        tokio::task::yield_now().await;
+    }
+    tokio::task::yield_now().await;
     assert!(!held.is_finished());
     assert_eq!(network.count("commit"), 1);
     assert_eq!(handlers[1].callers.lock().unwrap().len(), 1);
@@ -221,6 +225,31 @@ async fn a_held_kind_of_call_is_recorded_and_waits_until_it_is_released() {
     held.await.unwrap().unwrap();
     one.call(&addr("10.0.0.2"), op()).await.unwrap();
     assert_eq!(handlers[1].callers.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_kind_held_for_one_node_waits_only_for_that_node() {
+    let (network, handlers) = network_with(&["10.0.0.1", "10.0.0.2", "10.0.0.3"]);
+    let one = network.transport("10.0.0.1");
+    network.hold_host_kind("10.0.0.2", "commit");
+
+    // The same kind to another node goes through; to the held node it is recorded and waits.
+    one.call(&addr("10.0.0.3"), op()).await.unwrap();
+    let held = tokio::spawn({
+        let one = one.clone();
+        async move { one.call(&addr("10.0.0.2"), op()).await }
+    });
+    while network.count("commit") < 2 {
+        tokio::task::yield_now().await;
+    }
+    tokio::task::yield_now().await;
+    assert!(!held.is_finished());
+    assert!(handlers[1].callers.lock().unwrap().is_empty());
+    assert_eq!(handlers[2].callers.lock().unwrap().len(), 1);
+
+    network.release_host_kind("10.0.0.2", "commit");
+    held.await.unwrap().unwrap();
+    assert_eq!(handlers[1].callers.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]

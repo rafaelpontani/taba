@@ -208,6 +208,8 @@ async fn heap_cost_of_a_message() {
         body,
     ));
     published.await.unwrap();
+    // A measurement, not a step: it lets the background work settle before the snapshot, and no
+    // assertion depends on it (only the printed numbers would be a little noisier without it).
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let waiting = snapshot();
     eprintln!(

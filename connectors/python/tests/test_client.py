@@ -3,7 +3,7 @@ import json
 import queue
 import threading
 import unittest
-from typing import Any, List
+from typing import Any, Dict, List
 
 from taba import (
     BatchMessage,
@@ -617,9 +617,9 @@ class RetryTests(ClientTestCase):
 
     # UC: UC-CNT-020
     def test_cancelling_the_token_cancels_the_call_without_a_client_error(self) -> None:
-        self.server.fallback(HANG)
         token = CancelToken()
-        threading.Timer(0.1, token.cancel).start()
+        # Cancelled when the request reaches the server: the call is in flight.
+        self.server.fallback(lambda request: (token.cancel(), HANG)[1])
         with self.assertRaises(Cancelled):
             self.client.consume("q", wait_time=20, cancel=token)
         self.assertEqual(len(self.server.requests), 1)
@@ -662,8 +662,8 @@ class HandlerTests(ClientTestCase):
     # UC: UC-CNT-031
     def test_subscribe_returns_without_an_error_when_cancelled_during_the_long_polling(self) -> None:
         token = CancelToken()
-        self.server.fallback(HANG)
-        threading.Timer(0.1, token.cancel).start()
+        # Cancelled when the long polling reaches the server.
+        self.server.fallback(lambda request: (token.cancel(), HANG)[1])
         self.client.subscribe("q", lambda message: None, cancel=token)
         self.assertEqual(len(self.server.requests), 1)
 
@@ -831,10 +831,18 @@ class AsyncTests(unittest.IsolatedAsyncioTestCase):
 
     # UC: UC-CNT-020
     async def test_cancelling_the_task_cancels_the_call_in_flight(self) -> None:
-        self.server.fallback(HANG)
+        loop = asyncio.get_running_loop()
+        arrived = asyncio.Event()
+
+        def hang(request: Any) -> Dict[str, Any]:
+            loop.call_soon_threadsafe(arrived.set)
+            return HANG
+
+        self.server.fallback(hang)
         async with AsyncClient(self.server.url) as client:
             task = asyncio.ensure_future(client.consume("q", wait_time=20))
-            await asyncio.sleep(0.2)
+            # The call is in flight once the server has it.
+            await arrived.wait()
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await task
@@ -845,18 +853,19 @@ class AsyncTests(unittest.IsolatedAsyncioTestCase):
         self.server.batches([message_json("m1", {"n": 1})], [message_json("m2", {"n": 2})])
         handled: List[str] = []
         failures: List[str] = []
+        second = asyncio.Event()
 
         async def handler(message: Any) -> None:
             handled.append(message.id)
             if message.id == "m2":
+                second.set()
                 raise RuntimeError("boom")
 
         async with AsyncClient(self.server.url) as client:
             task = asyncio.ensure_future(
                 client.subscribe("q", handler, on_error=lambda m, e: failures.append(m.id))
             )
-            while len(handled) < 2:
-                await asyncio.sleep(0.01)
+            await second.wait()
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await task

@@ -447,7 +447,7 @@ mod secrets {
         assert!(c.auth.enabled);
         assert!(
             !format!("{c:?}").contains(TOKEN_A),
-            "o segredo vazou no Debug"
+            "the secret leaked in Debug"
         );
         let RootToken::Inline(secret) = &c.auth.root_token else {
             panic!("esperava token inline")
@@ -761,6 +761,20 @@ fn the_log_format_defaults_to_text_and_comes_from_yaml_or_env() {
     let bad = prod_with(&[("TABA_TELEMETRY_LOGS_FORMAT", "xml")]);
     assert!(
         matches!(bad, Err(ConfigError::InvalidValue { key, .. }) if key == "telemetry.logs.format")
+    );
+}
+
+/// UC: UC-OPS-032
+#[test]
+fn the_diagnostic_events_are_off_by_default_and_turned_on_by_their_own_key() {
+    assert!(!prod_with(&[]).unwrap().telemetry.logs_events);
+    let on = prod_with(&[("TABA_TELEMETRY_LOGS_EVENTS", "true")]).unwrap();
+    assert!(on.telemetry.logs_events);
+    // Independent of the level of the logs.
+    assert_eq!(on.telemetry.logs_level, None);
+    let bad = prod_with(&[("TABA_TELEMETRY_LOGS_EVENTS", "sometimes")]);
+    assert!(
+        matches!(bad, Err(ConfigError::InvalidValue { key, .. }) if key == "telemetry.logs.events")
     );
 }
 

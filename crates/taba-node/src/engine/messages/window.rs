@@ -249,12 +249,12 @@ impl Messages {
             return;
         }
         self.expiry_changed(name, state);
-        // Com o lado velho vazio, a janela abre um quarto de vaga cedendo o lado novo, e essa vaga vem toda da ponta
-        // velha (D194).
+        // With the old side empty, the window opens a quarter of the room by giving up the new side, and that room
+        // comes all from the old end (D194).
         state.index.make_room_for_old();
-        // Each round brings what the cursors left; it stops when a round brings nothing. A janela alterna as duas
-        // pontas, então cada uma lê só a metade da vaga (D193): ler a vaga inteira das duas jogava metade fora. Se uma
-        // ponta acaba, a próxima rodada pede o resto à outra.
+        // Each round brings what the cursors left; it stops when a round brings nothing. The window alternates the two
+        // ends, so each reads only half of the room (D193): reading the whole room from both threw half away. If
+        // one end runs out, the next round asks the other for the rest.
         for _ in 0..1024 {
             let Some(mut ask) = state.index.refill_ask() else {
                 return;

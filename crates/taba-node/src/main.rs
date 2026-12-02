@@ -8,8 +8,8 @@ use taba_node::config::Config;
 use taba_node::node::{self, Deps};
 use taba_node::{cli, telemetry};
 
-// O alocador do musl (a imagem é estática) serializa as threads num lock global e ocupava cerca de um quinto da CPU
-// do nó sob carga; o mimalloc tem cache por thread.
+// The musl allocator (the image is static) serializes the threads on a global lock and took about a fifth of the
+// node's CPU under load; mimalloc has a cache per thread.
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
@@ -49,6 +49,7 @@ async fn main() -> ExitCode {
     telemetry::init_logging(
         config.telemetry.logs_level.as_deref(),
         config.telemetry.logs_format,
+        config.telemetry.logs_events,
     );
 
     let deps = match Deps::production(&config) {
@@ -125,14 +126,14 @@ fn run_secrets_command(command: &Command) -> ExitCode {
         Command::Init { out, days } => secrets::init(out, now, *days).map(|files| {
             println!("Secrets folder created at {}", out.display());
             println!(
-                "  certificado do cluster: {}",
+                "  cluster certificate:    {}",
                 files.certificate.certificate.display()
             );
             println!(
                 "  certificate key:        {}",
                 files.certificate.key.display()
             );
-            println!("  token raiz:             {}", files.root_token.display());
+            println!("  root token:             {}", files.root_token.display());
             println!();
             println!("Mount the folder on every node (secrets.dir, default /etc/taba/secrets):");
             println!(

@@ -23,7 +23,7 @@ fn frames_have_increasing_seq_and_leave_the_queue_only_when_confirmed() {
     let (a, _) = queue.push(ready("a", true), now);
     let (b, _) = queue.push(ready("b", true), now);
     let (c, _) = queue.push(notify("a"), now);
-    assert!(a < b && b < c, "o seq cresce");
+    assert!(a < b && b < c, "the seq grows");
 
     // Without confirmation, the same frame goes out again, with the same seq.
     assert_eq!(

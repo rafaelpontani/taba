@@ -3,7 +3,7 @@ título: "Problemas conhecidos: abertos"
 resumo: "Os testes intermitentes e problemas conhecidos ainda abertos (ou reabertos): cada um com status, datas, a causa achada até agora, o próximo passo e o histórico de ocorrências e tentativas. Os corrigidos estão no 36f."
 tipo: referência
 status: parcial
-verificado-em: 2026-11-10 @ d6e1d66
+verificado-em: 2026-12-01 @ 29b8281
 fontes: [crates/taba-node/tests/backup.rs, connectors/pulumi/scripts/generate.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs]
 ---
 
@@ -33,23 +33,6 @@ Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto
 | 2026-11-23 | Falhou no pull request #131 sem mensagem; passou no #130 e no #132 no mesmo dia. |
 | 2026-11-26 | Passou ao executar de novo no #131. Os passos de download do `generate.sh` agora mostram seus erros. No Windows a verificação falhou duas vezes seguidas com o exemplo do token descartado (CRLF na documentação); a edição da documentação agora aceita CRLF e a verificação passou. |
 
-## KI-037: Dois testes do backup que consomem menos mensagens do que o bucket devolveu
-
-**Status:** Aberto · **Achado em:** 2026-11-17 · **Corrigido em:** —
-
-- **Teste:** `tests/backup.rs::a_full_disk_evicts_the_bodies_already_in_s3_and_reading_one_goes_back_to_the_bucket` (UC-BKP-028, UC-BKP-029) e `tests/backup.rs::after_a_crash_the_survivor_waits_for_the_heartbeats_to_expire_and_restores` (UC-BKP-022, UC-BKP-023, UC-BKP-026), os dois na mesma execução.
-- **Sintoma:** o primeiro termina com `assertion left == right failed, left: 1, right: 6` no `consume` depois da expulsão (uma mensagem de seis); o segundo com `waited 30 s for: the 6 messages to come back`. Visto no job `Server (build and tests, amd64)` do `release.yml` da v0.3.19-rc.1 (run 44198194183); o mesmo commit passou no `ci.yml` do pull request (#111) e no arm64.
-- **Causa:** não identificada. O que os dois têm em comum: os corpos voltam do S3 (por `Range` depois da expulsão, ou a restauração depois da queda) e um único `consume` devolve menos mensagens do que existem. No segundo teste cada `consume` esconde o que pegou por 300 s (`visibilityTimeout=300`), então depois de um lote parcial a espera nunca mais vê 6. A conferir: se um `consume` devolve o que está pronto enquanto os outros corpos ainda estão sendo lidos do bucket (então é o teste que precisa somar os lotes), ou se uma mensagem cujo corpo não voltou fica de fora (então é o servidor).
-- **Próximo passo:** `docker/hang-hunt.sh backup a_full_disk_evicts after_a_crash_the_survivor` até uma execução que falhe guardar o log; ler o que o `consume` fez com as outras cinco.
-- **Não fazer:** aumentar a espera ou repetir o `consume` antes de conhecer a causa.
-
-**Histórico**
-
-| Data | Evento |
-|---|---|
-| 2026-11-17 | Os dois falharam juntos na candidata v0.3.19-rc.1 (amd64); o job que falhou foi executado de novo. |
-
-
 ## KI-034: Um nó reiniciado na tabela junto com o antigo numa caça sobrecarregada
 
 **Status:** Aberto · **Achado em:** 2026-11-10 · **Corrigido em:** —
@@ -57,7 +40,7 @@ Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto
 - **Teste:** `tests/failures.rs::a_node_that_restarts_with_the_same_address_waits_for_the_vote_and_joins_as_a_new_node` (UC-CNC-002, UC-CNC-007, UC-FRZ-005, UC-CAN-014).
 - **Sintoma:** `the new node's request waited for the end of the vote`: uma tabela teve o nó antigo e o novo juntos por um instante. Uma vez em 80 execuções de `ROUNDS=10 KEEP_GOING=1 docker/hang-hunt.sh failures`, numa rodada em que a suíte completa (`cargo test`) também rodava na mesma máquina (a mesma rodada teve outras falhas e travamentos de sobrecarga). A mesma caça repetida com a máquina livre (80 execuções) não falhou.
 - **Causa:** não confirmada. Leitura do log guardado (2026-11-26, `target/hunt-failures-loaded/run_7_1.log`; o cluster deste teste é o do nó antigo `…72b8…`, reiniciado como `…7352…` na mesma porta do cluster): o voto alcançou o quórum às 36.635, um nó tirou o antigo da tabela às 38.308 (`node out of the cluster reason=Vote`, depois do `unregister` retido), e 3 ms depois o outro abriu **um voto novo contra o mesmo nó antigo** (`yes=1 healthy=2`): para ele o nó antigo ainda era membro. O nó novo se registrou na versão 5 e, 160 ms depois, um nó descartou uma versão 5 com `member change that does not fit the table: ignored`. É a assinatura de uma tabela que aceitou o ingresso como a sua versão 4 com o nó antigo ainda nela, e depois descartou a exclusão (versão 4, não está à frente) e o ingresso (versão 5, o nó já membro). A fase 1 de uma mudança de membros não confere a versão da tabela do participante: [D244](31-pendencias.md#d244). O log não diz qual nó escreve cada linha, então o caminho que deixou o participante atrás não foi confirmado.
-- **Próximo passo:** decidir a [D244](31-pendencias.md#d244); a próxima caça com o nó local nos avisos de `cluster/service` e `cluster/members` (qual nó escreve cada linha) confirmaria o caminho.
+- **Próximo passo:** decidir a [D244](31-pendencias.md#d244). O aviso de `cluster/members` agora nomeia seu nó e o teste falha com a versão da tabela que tinha os dois nós (`taba.members.changed`): a próxima caça que falhar confirma o caminho.
 - **Não fazer:** aumentar o prazo da chamada retida.
 
 **Histórico**
@@ -66,6 +49,7 @@ Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto
 |---|---|
 | 2026-11-10 | Uma falha numa caça sobrecarregada (a suíte completa rodando ao mesmo tempo); nenhuma na repetição limpa de 80 execuções. |
 | 2026-11-26 | Leitura do log guardado: uma tabela que aceitou o ingresso antes da exclusão e depois descartou os dois quadros (`does not fit the table ... version=5`). Registrado como D244 (fase 1 sem a versão da tabela); o servidor não mudou. |
+| 2026-12-01 | O teste não amostra mais as tabelas a cada 5 ms: cada versão de tabela que os nós 1 e 2 aplicam é um evento `taba.members.changed` com seus membros, e o teste confere todas (um estado mais curto que 5 ms podia passar entre duas amostras). O aviso `member change that does not fit the table` agora leva o `node` que o escreve e a mudança, que é o próximo passo acima. |
 
 ## KI-005: Teste de reinício da FIFO que espera 30 s numa execução combinada
 
@@ -75,7 +59,7 @@ Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto
 - **Sintoma:** `waited 30 s for: the folders of the previous lives to be restored` (o `TestNode` espera a restauração do disco que assume antes de devolver). Visto em 2 de 4 execuções combinadas (os binários `fifo`, `messages`, `volatile`, `operations`, `topics` e `auth` um depois do outro, e a suíte completa); sozinho passou 8 vezes seguidas, e 12 execuções do binário `fifo` inteiro e mais 5 combinadas com os logs ligados não falharam.
 - **Causa:** não confirmada. A leitura que encaixa (achada em 2026-11-10, sem uma execução que falhasse): o `Recovery::drop_lives` tentava **uma vez** apagar a pasta de cada vida restaurada. No Windows um arquivo que outro handle segura sem permitir a exclusão não pode ser apagado: o SQLite abre seus arquivos assim, e também pode um antivírus ou o indexador lendo um arquivo novo. Um handle ainda aberto por um instante (uma conexão ao banco da vida sendo fechada, uma varredura) fazia o `remove_dir_all` falhar, a pasta ficava, e a espera do `TestNode` pelas pastas sumirem se esgotava. Bate com o que foi visto (só no Windows, só em execuções combinadas, que gravam e varrem mais arquivos, e nunca sozinho), mas nenhuma execução que falhou foi guardada para mostrar o aviso `could not delete the folder of a restored life`.
 - **Correção (2026-11-10, no servidor, ainda não confirmada como a deste problema):** o `drop_lives` tenta de novo (mais 5 vezes, uns 3 s ao todo) enquanto a pasta ainda está lá, e diz quantas tentativas levou. Teste de Windows `tests/restore_lives.rs::the_folder_of_a_restored_life_is_deleted_even_if_a_file_in_it_is_held_for_a_moment` (UC-RTN-049): um arquivo seguro como o SQLite o segura faz a primeira remoção falhar, e a pasta some quando o handle fecha; com uma tentativa só, falha.
-- **Próximo passo:** nas próximas execuções combinadas no Windows, procurar `could not delete the folder of a restored life` ou `deleted after a retry` no log; se a falha voltar sem nenhum dos dois, a causa é outra (a restauração não terminou: `the folders of the previous lives stay`). Fica aberto até lá.
+- **Próximo passo:** a falha agora traz o evento `taba.restore.lives_dropped` do nó (`kept` ou `failed`, com seus campos). Antes disso, nas próximas execuções combinadas no Windows, procurar `could not delete the folder of a restored life` ou `deleted after a retry` no log; se a falha voltar sem nenhum dos dois, a causa é outra (a restauração não terminou: `the folders of the previous lives stay`). Fica aberto até lá.
 
 **Histórico**
 
@@ -86,6 +70,8 @@ Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto
 | 2026-10-22 | Três execuções completas (`cargo test -p taba-node --no-fail-fast`) falharam com o mesmo `waited 30 s` e uma, sem o teste novo de `messages.rs`, passou. Falhou em `messages.rs` › `stopping_saves_memory_to_disk_and_the_next_start_resumes_it` (duas vezes) e em `fifo.rs` › `a_restart_keeps_the_busy_groups_and_the_rows_that_deduplicate`; o binário `messages` sozinho passou 3 vezes seguidas e o teste sozinho, 3. A causa segue sem identificação (não é um teste só). |
 | 2026-10-23 | O `messages.rs` › `stopping_saves_memory_to_disk_and_the_next_start_resumes_it` falhou com o mesmo `waited 30 s for: the folders of the previous lives to be restored` em 2 de 6 execuções completas (`cargo test -p taba-node --no-fail-fast`, o binário `messages` levando 34 s em vez de 2 s), enquanto um cluster Docker com os dados de teste rodava na mesma máquina; o binário `messages` sozinho passou 5 vezes seguidas. Apareceu enquanto as mudanças de OpenAPI e de portas eram testadas, mas o sintoma, o teste e a espera são os das entradas de 2026-10-22, e nada da restauração do disco foi tocado. A causa continua não identificada. |
 | 2026-11-10 | Leitura do código: uma tentativa só de apagar a pasta de uma vida restaurada, que um handle sem permitir a exclusão faz falhar no Windows; a remoção agora tenta de novo (teste de Windows). Não confirmada como a causa: nenhuma execução que falhou foi guardada. |
+| 2026-12-01 | A espera do `TestNode` pelas pastas das vidas anteriores agora espera o evento `taba.restore.lives_dropped` do nó e falha na hora com o seu `outcome`: `kept` (com `sent`, `resolved`, `done`, `restoring`) ou `failed` (uma pasta não pôde ser apagada). A próxima falha diz qual caminho deixou as pastas, sem esperar 30 s. O `messages.rs` perdeu seu laço de polling de 25 ms: o início volta quando a vida está resolvida. |
+| 2026-12-01 | `the_folder_of_a_restored_life_is_deleted_even_if_a_file_in_it_is_held_for_a_moment` fechava o handle depois de 250 ms fixos, em outra thread: numa máquina lenta o handle podia fechar antes da primeira remoção, e o teste passava sem exercitar a nova tentativa. A remoção agora emite `taba.restore.life_removal_retry` antes de cada nova tentativa, e o teste só fecha o handle quando ele chega. 80 execuções locais de 8 processos ao mesmo tempo (40 do arquivo `restore_lives` inteiro), todas passaram. |
 
 ## Lições aprendidas
 

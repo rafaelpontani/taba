@@ -333,11 +333,6 @@ namespace Taba.Contract
                 seen.Sort(StringComparer.Ordinal);
                 return Fields("count", seen.Count.ToString(), "bodies", string.Join(",", seen));
             };
-            ops["sleep"] = async (c, p) =>
-            {
-                await Task.Delay(TimeSpan.FromSeconds(double.Parse(p["seconds"])));
-                return new Dictionary<string, string>();
-            };
             return ops;
         }
 

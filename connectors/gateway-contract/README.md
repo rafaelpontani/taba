@@ -92,7 +92,7 @@ One operation per line, `op key=value ... [as=name] [=> expectation ...]`. A lin
   `receive`, `drainAll`, `deleteMessage`, `deleteAll`, `changeVisibility`, `changeVisibilityAll`, `allowSnsToSend` (the queue
   policy that SNS needs on AWS). (SNS): `createTopic`, `deleteTopic`, `listTopics`, `getTopicAttributes`, `subscribe`,
   `unsubscribe`, `listSubscriptions`, `getSubscriptionAttributes`, `setSubscriptionAttributes`, `publish`, `publishBatch`.
-  Driver control: `sleep`, `useCredentials`. A change to an operation goes to **all six drivers**.
+  Driver control: `useCredentials`. A step never sleeps: it waits for a signal (a long polling with a longer `wait`, `drainAll` with its `timeout`). A change to an operation goes to **all six drivers**.
 
 ## What a driver prints
 

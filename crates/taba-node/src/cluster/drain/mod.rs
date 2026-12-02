@@ -32,7 +32,7 @@ impl Trigger {
     }
 }
 
-/// O `DrainStatus` do doc 06b.
+/// The `DrainStatus` of doc 06b.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DrainStatus {
     pub state: DrainState,
@@ -238,6 +238,10 @@ impl DrainController {
             && !stop.load(Ordering::Relaxed)
         {
             self.leaving.store(true, Ordering::Relaxed);
+            tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                "event.name" = "taba.drain.leaving",
+                node = %cluster.node_id(),
+            }, "drain: all memory is on disk, the node asks to leave the cluster");
             // Another member change in progress: the request waits its turn, within `drain.timeout`
             // (doc 04, section 6.8).
             let left = tokio::time::timeout_at(deadline.into(), async {

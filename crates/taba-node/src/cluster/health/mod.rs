@@ -86,7 +86,7 @@ impl Condition {
         }
     }
 
-    /// O `ConditionEntry` do doc 06d.
+    /// The `ConditionEntry` of doc 06d.
     pub fn entry(self) -> Value {
         json!({ "condition": self.as_str(), "severity": self.severity().as_str() })
     }

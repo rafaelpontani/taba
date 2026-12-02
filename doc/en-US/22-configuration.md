@@ -3,7 +3,7 @@ title: Configuration
 summary: How to configure the node (YAML file and TABA_* variables), the precedence, and the complete table of parameters with the effective default and what each one does.
 type: reference
 status: stable
-verified-on: 2026-10-29 @ 6e8cdf6
+verified-on: 2026-12-01 @ d2876a1
 sources: [crates/taba-node/src/config/params/mod.rs, crates/taba-node/src/config/mod.rs, crates/taba-node/src/config/source/mod.rs]
 ---
 
@@ -251,6 +251,7 @@ The node **does not start** (message in Portuguese, one per problem) when:
 | `telemetry.topics.max-topics` | `TABA_TELEMETRY_TOPICS_MAX_TOPICS` | **1000** (from the code) | Maximum number of per-topic series in `per-topic` mode; the excess is aggregated in `messaging.destination.name="_other"`. |
 | `telemetry.logs.level` | `TABA_TELEMETRY_LOGS_LEVEL` | **info** (from the code) | Minimum level of the structured logs: `trace`, `debug`, `info`, `warn` or `error`. |
 | `telemetry.logs.format` | `TABA_TELEMETRY_LOGS_FORMAT` | **text** | Format of the logs on `stdout`: `text` (plain text, no colors), `color` (text with ANSI colors, good for the terminal and `docker compose logs`) or `json` (one JSON line per event, for log collectors). Does not change what OTLP exports. `docker-compose.yml` uses `color`. |
+| `telemetry.logs.events` | `TABA_TELEMETRY_LOGS_EVENTS` | **false** | Also writes the diagnostic events (`debug`, target `taba::event`: when the node decided or finished something) whatever `telemetry.logs.level` is, on `stdout` and in OTLP. To investigate a problem without turning on every `debug` line ([13-observability.md](13-observability.md#diagnostic-events)). |
 | `stats.topics.top-groups` | `TABA_STATS_TOPICS_TOP_GROUPS` | **10** | How many groups (`topGroups`) `GET /metrics/topics/{topic}` returns. |
 | `stats.topics.cache-ttl` | `TABA_STATS_TOPICS_CACHE_TTL` | — | Validity of the aggregated result of `/metrics/topics` (avoids repeating the query to all nodes). With a single node there is no query to repeat: the parameter has no effect yet. ⚠️ **Accepted, but with no effect today** (the code reads the value and does not use it). |
 | `stats.topics.backlog.depth`<br>`stats.topics.backlog.age` | `TABA_STATS_TOPICS_BACKLOG_DEPTH`<br>`TABA_STATS_TOPICS_BACKLOG_AGE` | condition off<br>condition off | `depth` and `oldestAge` above which the topic enters the `backlog` condition. Without a value, the condition does not fire. |

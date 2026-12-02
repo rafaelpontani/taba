@@ -308,7 +308,7 @@ pub fn run(
                     let _ = write!(out, "{}", commands::help_text(&table, ""));
                     return 0;
                 }
-                _ => return report_usage(err, "faltou o comando"),
+                _ => return report_usage(err, "the command is missing"),
             }
         }
         commands::Invocation::Run(command, rest) => (command, rest),

@@ -297,7 +297,7 @@ fn a_node_syncs_only_the_blocks_it_is_responsible_for() {
             assert_eq!(
                 mine.contains(&block),
                 owners.contains(&id.as_str()),
-                "o bloco {block}"
+                "the block {block}"
             );
         }
     }

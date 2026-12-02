@@ -67,7 +67,7 @@ pub enum NodeError {
     #[error("OTLP export: {0}")]
     Otlp(String),
 
-    #[error("certificados do cluster: {0}")]
+    #[error("cluster certificates: {0}")]
     Tls(String),
 
     #[error("transport between nodes: {0}")]
@@ -369,7 +369,7 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
     };
     let client = bind("of the client API", deps.bind_ip, config.ports.api).await?;
     let operations = bind("of operations", deps.bind_ip, config.ports.operations).await?;
-    let cluster = bind("do cluster", deps.bind_ip, config.ports.cluster).await?;
+    let cluster = bind("of the cluster", deps.bind_ip, config.ports.cluster).await?;
     // The gateway for the AWS SDKs: one port, opened only when SQS or SNS is on (doc 39).
     let gateway_on = config.gateway.sqs.enabled || config.gateway.sns.enabled;
     let gateway = if gateway_on {
@@ -585,7 +585,10 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
             let pipeline =
                 Pipeline::start(settings, &telemetry.resource).map_err(NodeError::Otlp)?;
             let sender = otlp::metrics::Sender::new(settings).map_err(NodeError::Otlp)?;
-            pipeline.attach(config.telemetry.logs_level.as_deref());
+            pipeline.attach(
+                config.telemetry.logs_level.as_deref(),
+                config.telemetry.logs_events,
+            );
             Some((Arc::new(pipeline), sender, settings.metric_interval))
         }
         None => None,
@@ -703,13 +706,14 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
     }
     if let Some(store) = tls.clone() {
         // The folder is re-read from time to time and the certificate in use is watched.
-        let (cancel, interval, warning) = (
+        let (cancel, node, interval, warning) = (
             cancel.clone(),
+            shared.node_id(),
             config.tls.reload_interval,
             config.tls.expiry_warning,
         );
         tasks.spawn(async move {
-            store.run(interval, warning, cancel).await;
+            store.run(node, interval, warning, cancel).await;
             Ok(())
         });
     }
@@ -768,9 +772,9 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         });
     }
     {
-        let cancel = cancel.clone();
+        let (cancel, node) = (cancel.clone(), shared.node_id());
         tasks.spawn(async move {
-            sweeper.run_sweeper(cancel).await;
+            sweeper.run_sweeper(cancel, node).await;
             Ok(())
         });
     }

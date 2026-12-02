@@ -4,6 +4,7 @@ mod common;
 
 use std::time::Duration;
 
+use common::events::events;
 use common::{TestNode, error_code, series};
 use reqwest::Response;
 use serde_json::{Value, json};
@@ -258,10 +259,23 @@ async fn redeliveries_dead_letters_and_expirations_are_counted() {
     assert_eq!(take(&node, "orders", "visibilityTimeout=1").await.len(), 1);
     node.clock.advance(Duration::from_secs(2));
     assert_eq!(take(&node, "orders", "visibilityTimeout=1").await.len(), 1);
-    node.clock.advance(Duration::from_secs(60));
-    // The background sweep takes the exhausted message to the dead-letter and deletes the
-    // one that went past the `ttl`.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // The background sweep deletes the one that went past the `ttl` and starts the move of the exhausted
+    // message to the dead-letter, which ends later (register + commit).
+    let log = events();
+    let mark = log.cursor();
+    node.advance_and_wait(Duration::from_secs(60), "taba.retention.swept")
+        .await;
+    let id = node.node.node_id();
+    log.wait_after(
+        mark,
+        "taba.dead_letter.move_ended",
+        &[
+            ("node", &id),
+            ("messaging.destination.name", "orders"),
+            ("outcome", "moved"),
+        ],
+    )
+    .await;
 
     let text = node.metrics().await;
     assert_eq!(series(&text, "taba_delivery_redeliveries_total"), Some(1.0));
@@ -455,9 +469,7 @@ async fn long_polling_is_counted_while_waiting_and_by_outcome() {
         let url = node.client_url("/topics/orders/messages?waitTime=5");
         tokio::spawn(async move { client.get(url).send().await.unwrap() })
     };
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let text = node.metrics().await;
-    assert_eq!(series(&text, "taba_delivery_longpoll_waiting"), Some(1.0));
+    node.until_long_polls(1).await;
 
     publish(&node, "orders", "", "a").await;
     let response = waiting.await.unwrap();

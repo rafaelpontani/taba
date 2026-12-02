@@ -91,8 +91,8 @@ fn a_body_above_the_inline_limit_goes_to_the_bodies_table_and_leaves_with_its_me
     assert_eq!(store.body_bytes("orders").unwrap(), 8);
 }
 
-/// Um lote adiado: tudo que o lote escreveu fica depois do commit, o escopo de dentro fica com o de fora e a
-/// conexão volta ao normal depois (D192).
+/// A deferred batch: everything the batch wrote is kept after the commit, an inner scope joins the outer one and
+/// the connection is back to normal afterwards (D192).
 ///
 /// UC: UC-ARM-013
 #[test]
@@ -107,7 +107,7 @@ fn a_deferred_batch_keeps_every_write_and_leaves_the_connection_usable() {
                 .unwrap();
         }
         store.remove("orders", "a2").unwrap();
-        // Um escopo dentro de outro só roda: as escritas ficam com o de fora.
+        // A scope inside another just runs: its writes join the outer one.
         let ((), inner) = store.deferred(|| store.put("orders", &meta("a4"), b"x").unwrap());
         inner.wait().unwrap();
     });
@@ -125,7 +125,7 @@ fn a_deferred_batch_keeps_every_write_and_leaves_the_connection_usable() {
     );
 }
 
-/// O índice por posição do log de excluídos só nasce na primeira leitura de bloco (UC-ARM-002).
+/// The index by position of the excluded log is only created on the first block read (UC-ARM-002).
 ///
 /// UC: UC-ARM-002
 #[test]
@@ -429,7 +429,7 @@ fn a_tombstone_keeps_a_short_row_and_drops_the_body() {
     assert_eq!(store.count("f").unwrap(), 1);
 
     store.tombstone("f", &m, 9_000).unwrap();
-    assert!(store.body("f", "a1").is_err(), "o corpo saiu");
+    assert!(store.body("f", "a1").is_err(), "the body is gone");
     assert_eq!(store.count("f").unwrap(), 0, "the short row does not count");
     let rows = store.scan("f").unwrap();
     assert_eq!(rows.len(), 1);
@@ -444,7 +444,7 @@ fn a_tombstone_keeps_a_short_row_and_drops_the_body() {
 fn a_tombstone_works_for_a_message_that_had_no_row() {
     let tmp = tempfile::tempdir().unwrap();
     let store = store(tmp.path());
-    store.tombstone("f", &meta("so-memoria"), 5_000).unwrap();
+    store.tombstone("f", &meta("memory-only"), 5_000).unwrap();
     assert_eq!(store.scan("f").unwrap().len(), 1);
     assert_eq!(store.count("f").unwrap(), 0);
 }

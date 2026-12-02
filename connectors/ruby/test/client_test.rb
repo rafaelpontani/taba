@@ -494,9 +494,9 @@ class RetryTest < ClientCase
 
   # UC: UC-CNT-020
   def test_cancelling_the_token_cancels_the_call_without_a_client_error
-    @server.fallback(ScriptedServer::HANG)
     token = Taba::CancelToken.new
-    Thread.new { sleep 0.2; token.cancel }
+    # Cancelled when the request reaches the server: the call is in flight.
+    @server.fallback { |_request| token.cancel; ScriptedServer::HANG }
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     assert_raises(Taba::Cancelled) { @client.consume('q', wait_time: 20, cancel: token) }
     assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 5, 'the long polling waited for its timeout'
@@ -535,9 +535,9 @@ class HandlerTest < ClientCase
 
   # UC: UC-CNT-031
   def test_subscribe_returns_without_an_error_when_cancelled_during_the_long_polling
-    @server.fallback(ScriptedServer::HANG)
     cancel = Taba::CancelToken.new
-    Thread.new { sleep 0.2; cancel.cancel }
+    # Cancelled when the long polling reaches the server.
+    @server.fallback { |_request| cancel.cancel; ScriptedServer::HANG }
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     @client.subscribe('q', cancel: cancel) { |_m| }
     assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 5

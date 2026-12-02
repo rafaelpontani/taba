@@ -1444,7 +1444,7 @@ impl Messages {
         Ok(Published::Distributor { deliveries })
     }
 
-    // ---- Ack e invisibilidade ----
+    // ---- Ack and invisibility ----
 
     /// A topic's queue that accepts ack and `PUT visibility`: `404` if it does not exist, `409` if
     /// it is a distributor.
@@ -1741,7 +1741,7 @@ impl Messages {
         self.clock.now_millis()
     }
 
-    // ---- Consumo ----
+    // ---- Consumption ----
 
     /// Delivers up to `maxMessages` ready messages. With a `waitTime` greater than zero and nothing
     /// ready, it waits for a new message (long polling) and returns the first one that arrives.
@@ -2192,10 +2192,15 @@ impl Messages {
     /// One pass of the sweep over all the queues: deletes what expired by `ttl` and sends
     /// to the dead-letter what used up its deliveries. Each node does its own, propagating nothing.
     pub fn sweep(&self) {
+        self.sweep_pass();
+    }
+
+    /// The same pass; `false` when it did not run (the previous life's disk is still kept).
+    fn sweep_pass(&self) -> bool {
         // While the previous life's disk waits for the restart recovery it is not this node's: reading it here would
         // load its messages into the state of a topic, and holding its files would keep the move away from them.
         if self.keep_old_disk.load(Ordering::SeqCst) {
-            return;
+            return false;
         }
         let now = self.clock.now_millis();
         let mut names: Vec<String> = self
@@ -2221,6 +2226,7 @@ impl Messages {
                 Err(_) => self.drop_topic(&name),
             }
         }
+        true
     }
 
     /// On the FIFO queue: deletes the deduplication keys that left the window and the short rows with an
@@ -2287,8 +2293,13 @@ impl Messages {
 
     /// The sweep task, until `cancel`. The interval is `retention.sweep.interval`, but
     /// it never exceeds 1 s: the same pass takes to the dead-letter the message whose invisibility
-    /// expired, and whoever consumes the dead-letter should not wait for the whole interval.
-    pub async fn run_sweeper(self: Arc<Self>, cancel: tokio_util::sync::CancellationToken) {
+    /// expired, and whoever consumes the dead-letter should not wait for the whole interval. `node` names the
+    /// node in the events.
+    pub async fn run_sweeper(
+        self: Arc<Self>,
+        cancel: tokio_util::sync::CancellationToken,
+        node: String,
+    ) {
         let period = self.rules.sweep_interval.min(Duration::from_secs(1));
         let mut ticker = tokio::time::interval(period);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -2299,12 +2310,22 @@ impl Messages {
             tokio::select! {
                 () = cancel.cancelled() => return,
                 _ = ticker.tick() => {
+                    // Read before the pass: the pass sees this instant or a later one.
+                    let now = self.clock.now_millis();
                     let this = self.clone();
-                    let _ = tokio::task::spawn_blocking(move || {
-                        this.sweep();
+                    let ran = tokio::task::spawn_blocking(move || {
+                        let ran = this.sweep_pass();
                         this.flush_excluded();
+                        ran
                     })
                     .await;
+                    if matches!(ran, Ok(true)) {
+                        tracing::debug!(
+                            target: crate::telemetry::EVENT_TARGET,
+                            { "event.name" = "taba.retention.swept", node = %node, now },
+                            "sweep pass ended"
+                        );
+                    }
                     // The trim runs beside the sweep (its pauses take seconds); one at a time.
                     if last_trim.elapsed() >= EXCLUDED_TRIM_EVERY && trim.as_ref().is_none_or(|t| t.is_finished()) {
                         let this = self.clone();
@@ -2641,7 +2662,7 @@ impl Messages {
         self.started_ms
     }
 
-    // ---- Entrega ----
+    // ---- Delivery ----
 
     /// Takes the ready messages through the index (fairness between groups and the accordion effect),
     /// joining memory and disk.
@@ -2694,7 +2715,7 @@ impl Messages {
                                 Some(body) => (meta, body.into()),
                                 None => {
                                     // Row without a file (a crash in the middle of writing): lost.
-                                    tracing::error!(topic = %name, id = %id, "corpo sumiu do disco");
+                                    tracing::error!(topic = %name, id = %id, "the body is gone from the disk: the message is lost");
                                     let _ = self.store.remove(name, &id);
                                     state.index.remove(&id);
                                     continue;
@@ -3241,7 +3262,7 @@ impl Messages {
             results
         });
         drop(state);
-        // O commit é esperado sem o lock do tópico: as outras chamadas do tópico entram no mesmo commit (D192).
+        // The commit is awaited without the topic lock: the other calls of the topic join the same commit (D192).
         let results = self.after_commit(written, results);
         if !starts.is_empty() {
             let state = self.state_of(topic);
@@ -3259,12 +3280,13 @@ impl Messages {
         results
     }
 
-    /// Aplica operações decididas pelo quórum (o commit numa réplica) num escopo adiado (D192): o que elas gravam entra
-    /// na fila com o tópico preso, e ninguém espera o commit no banco (D196). Com mais de um responsável a durabilidade
-    /// vem das cópias, não do disco (doc 11): a escrita na fila já é visível para as leituras e vale o que vale uma
-    /// cópia em memória; uma thread de fundo a grava. Quando a fila de um banco está cheia, espera o commit dele (a
-    /// contrapressão). Antes, cada commit de réplica que não cabia na memória esperava o seu fsync segurando o tópico, e
-    /// as réplicas de um tópico gravavam uma mensagem por vez (PRB-088).
+    /// Applies operations decided by the quorum (the commit on a replica) in a deferred scope (D192): what they write
+    /// goes into the queue with the topic held, and nobody waits for the commit to the database (D196). With more than
+    /// one owner the durability comes from the copies, not from the disk (doc 11): the write in the queue is already
+    /// visible to the reads and is worth what a copy in memory is worth; a background thread writes it. When a
+    /// database's queue is full, it waits for its commit (the back pressure). Before, each replica commit that did not
+    /// fit in memory waited for its fsync while holding the topic, and the replicas of a topic wrote one message at a
+    /// time (PRB-088).
     pub fn apply_replicated(
         &self,
         work: impl FnOnce() -> Vec<Result<(), TabaError>>,
@@ -3282,8 +3304,8 @@ impl Messages {
         }
     }
 
-    /// Espera o commit das escritas de um lote adiado; se ele falhar, o que tinha dado certo no lote vira erro de
-    /// disco (a mensagem pode não estar no disco).
+    /// Waits for the commit of the writes of a deferred batch; if it fails, what had succeeded in the batch becomes a
+    /// disk error (the message may not be on disk).
     fn after_commit<T>(
         &self,
         written: storage::messages::Written,
@@ -3574,8 +3596,9 @@ impl Messages {
             closed
         });
         drop(state);
-        // A entrega não espera o commit (D193): o índice já a tem, as leituras veem a fila, e uma thread de fundo
-        // espera a gravação. Numa queda do processo antes dela, a mensagem volta com o contador e o prazo de antes.
+        // The delivery does not wait for the commit (D193): the index already has it, the reads see the queue, and a
+        // background thread waits for the write. In a process crash before it, the message comes back with the counter
+        // and the deadline it had before.
         written.detach();
         closed
     }
@@ -3652,7 +3675,7 @@ impl Messages {
                     self.ack_held(topic, &mut state, id, now)
                 })
                 .collect();
-            // As escritas da `expiry` daqui também esperam sem o lock (D193).
+            // The `expiry` writes from here also wait without the lock (D193).
             self.ready_changed(topic, &mut state);
             results
         });
@@ -3880,8 +3903,8 @@ impl Messages {
         if state.index.is_fifo() && self.fifo_held() {
             return Ok(Vec::new());
         }
-        // Os pares da `expiry` que a reserva escreve entram na fila sem esperar, e o commit é esperado sem o lock do
-        // tópico (D193): os outros consumidores do tópico não esperam a fila de escrita atrás dele.
+        // The `expiry` pairs the reservation writes go into the queue without waiting, and the commit is awaited
+        // without the topic lock (D193): the other consumers of the topic do not wait for the write queue behind it.
         let (taken, written) = self
             .store
             .deferred(|| self.take_held(view, &mut state, max, visibility_secs, now));
@@ -3889,8 +3912,8 @@ impl Messages {
         let Err(e) = written.wait() else {
             return taken;
         };
-        // The table write is part of the delivery: if it fails, the reservations are undone before the answer. Ninguém
-        // mais as tomou nesse meio-tempo (estão em processamento).
+        // The table write is part of the delivery: if it fails, the reservations are undone before the answer. Nobody
+        // else took them in the meantime (they are in processing).
         let state = self.state_of(name);
         let mut state = lock(&state);
         for candidate in taken.iter().flatten() {
@@ -3946,7 +3969,7 @@ impl Messages {
                                 (meta, body.into())
                             }
                             None => {
-                                tracing::error!(topic = %name, id = %id, "corpo sumiu do disco");
+                                tracing::error!(topic = %name, id = %id, "the body is gone from the disk: the message is lost");
                                 let _ = self.store.remove(name, &id);
                                 state.index.remove(&id);
                                 continue;

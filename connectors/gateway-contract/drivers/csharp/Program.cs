@@ -349,7 +349,6 @@ async Task<Result> Op(string name, Dictionary<string, string> p, Dictionary<stri
             await sqs.SetQueueAttributesAsync(G("queue"), new Dictionary<string, string> { ["Policy"] = policy });
             return R();
         }
-        case "sleep": await Task.Delay((int)(double.Parse(G("seconds")) * 1000)); return R();
         case "useCredentials": { var (ak, sk) = creds[G("name")]; MakeClients(new BasicAWSCredentials(ak, sk)); return R(); }
         case "createTopic":
         {

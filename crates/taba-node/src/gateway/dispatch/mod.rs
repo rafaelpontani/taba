@@ -108,7 +108,7 @@ fn not_enabled(service: Service) -> Response {
     };
     let body = serde_json::json!({
         "__type": "ServiceNotEnabled",
-        "message": format!("O gateway {name} está desligado neste nó ({key}=false)."),
+        "message": format!("The {name} gateway is off on this node ({key}=false)."),
     });
     build(
         StatusCode::NOT_FOUND,

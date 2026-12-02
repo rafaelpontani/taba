@@ -3,7 +3,7 @@ title: Known issues
 summary: "Index of the known issues: the open ones in a table, where the open (36a) and the fixed (36f) are, and the pattern every section follows."
 type: reference
 status: partial
-verified-on: 2026-11-10 @ d6e1d66
+verified-on: 2026-12-01 @ 29b8281
 sources: [AGENTS.md, docker/hang-hunt.sh, crates/taba-node/tests/common/cluster.rs]
 ---
 
@@ -33,7 +33,6 @@ A section is **never deleted**; it moves between the two files, and its row move
 | Code | Issue | Status | Found on |
 |---|---|---|---|
 | KI-038 | [The check of the Pulumi SDKs that stops with no message in CI](36a-known-issues.md#ki-038-the-check-of-the-pulumi-sdks-that-stops-with-no-message-in-ci) | Open | 2026-11-26 |
-| KI-037 | [Two backup tests that consume fewer messages than the bucket gave back](36a-known-issues.md#ki-037-two-backup-tests-that-consume-fewer-messages-than-the-bucket-gave-back) | Open | 2026-11-17 |
 | KI-034 | [A restarted node in the table together with the old one in an overloaded hunt](36a-known-issues.md#ki-034-a-restarted-node-in-the-table-together-with-the-old-one-in-an-overloaded-hunt) | Open | 2026-11-10 |
 | KI-005 | [A FIFO restart test that waits 30 s in a combined run](36a-known-issues.md#ki-005-a-fifo-restart-test-that-waits-30-s-in-a-combined-run) | Open | 2026-10-22 |
 

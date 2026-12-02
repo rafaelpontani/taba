@@ -307,7 +307,6 @@ fn supported(op: &str) -> bool {
             | "handle"
             | "subscribe"
             | "drain"
-            | "sleep"
     )
 }
 
@@ -530,10 +529,6 @@ fn run(op: &str, c: &Client, p: &Fields) -> Result<Fields, Error> {
                 ("count", seen.len().to_string()),
                 ("bodies", seen.join(",")),
             ]))
-        }
-        "sleep" => {
-            std::thread::sleep(Duration::from_secs_f64(num(p, "seconds").unwrap_or(0.0)));
-            Ok(Fields::new())
         }
         _ => Ok(Fields::new()),
     }

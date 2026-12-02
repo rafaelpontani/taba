@@ -541,6 +541,11 @@ impl Backup {
                     candidate,
                     "backup: the node does not answer, but its heartbeat in S3 is fresh (alive in another partition?); the exclusion waits for the heartbeat to expire"
                 );
+                tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                    "event.name" = "taba.backup.exclusion_held",
+                    node = %self.node_id(),
+                    candidate,
+                }, "the exclusion waits for the candidate's heartbeat in S3 to expire");
                 announced = true;
             }
             if self.cancel.is_cancelled() {

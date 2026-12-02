@@ -114,7 +114,7 @@ fn register_unregister_and_commit_use_camel_case() {
     unregister.validate().unwrap();
 
     let bad = OperationRef {
-        operation_id: "nao-e-guid".into(),
+        operation_id: "not-a-guid".into(),
     };
     assert_eq!(bad.validate().unwrap_err().details[0].field, "operationId");
 }

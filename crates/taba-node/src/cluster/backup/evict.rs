@@ -102,6 +102,11 @@ impl Backup {
                     "backup: disk at {}% or more; the memory-to-disk pass pauses until the eviction frees space",
                     self.rules.pause_at
                 );
+                tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                    "event.name" = "taba.backup.disk_pause",
+                    node = %self.node_id(),
+                    usage = self.usage(),
+                }, "the memory-to-disk pass pauses until the disk has room");
                 announced = true;
             }
             if Instant::now() >= deadline || self.cancel.is_cancelled() {

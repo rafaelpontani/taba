@@ -20,6 +20,7 @@ use crate::cluster::protocol::{Request, Response};
 use crate::cluster::restore::{self, Manifest, Status};
 use crate::core::error::TabaError;
 use crate::storage::messages::MessageStore;
+use crate::telemetry::EVENT_TARGET;
 
 /// How often the nodes ask each other about the restoration while it lasts.
 const POLL: Duration = Duration::from_millis(500);
@@ -202,6 +203,18 @@ impl Recovery {
                     &self.service.rules().restore,
                     forced,
                 );
+                let (decision, missing) = match &start {
+                    restore::Start::Go => ("go", 0),
+                    restore::Start::GoWithMissing(missing) => ("go_with_missing", missing.len()),
+                    restore::Start::Wait(missing) => ("wait", missing.len()),
+                    restore::Start::Held(missing) => ("held", missing.len()),
+                };
+                tracing::debug!(target: EVENT_TARGET, {
+                    "event.name" = "taba.restore.round",
+                    node = %me,
+                    decision,
+                    missing,
+                }, "restoration round decided");
                 let run = match start {
                     restore::Start::Go => true,
                     restore::Start::GoWithMissing(missing) => {
@@ -314,15 +327,28 @@ impl Recovery {
     /// Deletes the folders of the lives once the pass resolved everything it sent and the cluster is restored (doc
     /// 37, section 4.7). An incomplete pass leaves them for the next start.
     pub async fn drop_lives(&self, summary: &RestoreSummary) {
-        if !summary.complete() || self.service.restoration().is_restoring() {
+        let node = self.service.node_id();
+        let restoring = self.service.restoration().is_restoring();
+        if !summary.complete() || restoring {
             if summary.lives > 0 {
                 tracing::warn!(
                     ?summary,
                     "the folders of the previous lives stay: the restoration did not resolve everything"
                 );
             }
+            tracing::debug!(target: EVENT_TARGET, {
+                "event.name" = "taba.restore.lives_dropped",
+                node = %node,
+                outcome = "kept",
+                lives = summary.lives,
+                sent = summary.sent,
+                resolved = summary.resolved,
+                done = summary.done,
+                restoring,
+            }, "the folders of the previous lives stay");
             return;
         }
+        let mut failed = 0usize;
         let root = self.messages.storage_root().join(MessageStore::LIVES);
         for life in self.lives() {
             // On Windows a file that another handle still holds for a moment (the SQLite of the life being closed, an
@@ -334,12 +360,20 @@ impl Recovery {
                 if result.is_ok() || !life.dir.exists() {
                     break;
                 }
+                tracing::debug!(target: EVENT_TARGET, {
+                    "event.name" = "taba.restore.life_removal_retry",
+                    node = %node,
+                    life = %life.id,
+                    tries,
+                    wait_ms,
+                }, "the folder of a restored life could not be deleted yet; trying again");
                 tokio::time::sleep(Duration::from_millis(wait_ms)).await;
                 tries += 1;
                 result = std::fs::remove_dir_all(&life.dir);
             }
             match result {
                 Err(e) if life.dir.exists() => {
+                    failed += 1;
                     tracing::warn!(life = %life.id, tries, error = %e, "could not delete the folder of a restored life");
                 }
                 _ if tries > 1 => {
@@ -349,6 +383,13 @@ impl Recovery {
             }
         }
         let _ = std::fs::remove_dir(&root);
+        tracing::debug!(target: EVENT_TARGET, {
+            "event.name" = "taba.restore.lives_dropped",
+            node = %node,
+            outcome = if failed == 0 { "deleted" } else { "failed" },
+            lives = summary.lives,
+            failed,
+        }, "the folders of the previous lives were handled");
     }
 
     // ---- Who is present ----

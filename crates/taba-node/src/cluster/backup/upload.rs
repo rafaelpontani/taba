@@ -245,7 +245,14 @@ impl Backup {
         let bytes = builder.finish();
         let size = bytes.len() as u64;
         let put = self.store.put(&key, bytes).await;
-        self.note("PUT do segmento", &put);
+        self.note("segment PUT", &put);
+        tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+            "event.name" = "taba.backup.segment_sent",
+            node = %writer,
+            "messaging.destination.name" = %topic,
+            messages = entries.len(),
+            outcome = if put.is_ok() { "ok" } else { "failed" },
+        }, "a segment was sent to S3");
         if put.is_err() {
             return Err(());
         }
@@ -335,7 +342,7 @@ impl Backup {
         let mut failed = Vec::new();
         for key in pending {
             let result = self.store.delete(&key).await;
-            self.note("DELETE do segmento", &result);
+            self.note("segment DELETE", &result);
             match result {
                 Ok(()) => {
                     let _ = self.db.drop_segment(&key);
@@ -449,7 +456,7 @@ impl Backup {
             report.memory_remaining = moved.remaining;
         }
 
-        // Etapas 2 e 3.
+        // Steps 2 and 3.
         self.upload_everything(deadline, &mut report).await;
         report
     }
@@ -509,7 +516,7 @@ impl Backup {
             .store
             .get_range(&saved.segment, saved.offset, saved.len)
             .await;
-        self.note("GET do segmento", &raw);
+        self.note("segment GET", &raw);
         let raw = raw.ok().flatten()?;
         segment::decode_entry(&raw).ok().map(|(_, body)| body)
     }
@@ -573,7 +580,7 @@ impl Backup {
                     .max();
                 if newest.is_some_and(|at| at.saturating_add(ttl_ms).saturating_add(slack) < now) {
                     let deleted = self.store.delete(&object.key).await;
-                    self.note("DELETE do segmento vencido", &deleted);
+                    self.note("expired segment DELETE", &deleted);
                     if deleted.is_ok() {
                         let _ = self.db.drop_segment(&object.key);
                         self.counters

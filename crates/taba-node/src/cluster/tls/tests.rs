@@ -26,8 +26,7 @@ fn pair(dir: &Path, starts_in: Option<Duration>, days: u64) -> CertificateDer<'s
 fn issued_pair(ca_dir: &Path, node_dir: &Path) -> CertificateDer<'static> {
     let ca_key = KeyPair::generate().unwrap();
     let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
-    ca.distinguished_name
-        .push(DnType::CommonName, "ca-do-cluster");
+    ca.distinguished_name.push(DnType::CommonName, "cluster-ca");
     ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     let ca_cert = ca.self_signed(&ca_key).unwrap();
     std::fs::write(ca_dir.join("ca.crt"), ca_cert.pem()).unwrap();
@@ -129,7 +128,7 @@ fn a_crt_without_key_only_serves_to_trust_and_a_key_without_crt_is_incomplete() 
     std::fs::copy(&their_crt, dir.path().join("colega.crt")).unwrap();
 
     let set = load(dir.path()).unwrap();
-    assert!(set.trusts(&theirs, &[], now()), "confia no .crt avulso");
+    assert!(set.trusts(&theirs, &[], now()), "trusts the loose .crt");
     assert_eq!(
         set.presented(now()).unwrap().der.as_ref(),
         mine.as_ref(),

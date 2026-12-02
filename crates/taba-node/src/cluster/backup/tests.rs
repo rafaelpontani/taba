@@ -145,7 +145,8 @@ async fn put_beat(s3: &MemoryStore, id: &str, seq: u64, state: &str) {
 }
 
 /// UC: UC-BKP-020
-#[tokio::test]
+// The clock is paused: each sleep moves it exactly that much, however slow the machine is.
+#[tokio::test(start_paused = true)]
 async fn a_heartbeat_is_fresh_while_its_etag_changes_and_dead_when_it_stops() {
     let f = fixture();
     put_beat(&f.s3, "other", 1, "member").await;
@@ -248,11 +249,24 @@ async fn the_verdict_tells_a_live_cluster_from_a_dead_one_from_an_empty_bucket()
         other => panic!("expected a live cluster, got {other:?}"),
     }
     beater.abort();
-    tokio::time::sleep(Duration::from_millis(500)).await;
 
-    // Stopped beating: all expired, the node is the sole survivor.
+    // Stopped beating: once `dead_after` (400 ms on the real clock) passes with no change, all
+    // expired and the node is the sole survivor. Until then the verdict is still "alive".
     f.s3.delete(&keys::node("subindo")).await.unwrap();
-    assert_eq!(f.backup.wait_for_verdict().await, Verdict::AllDead);
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    let verdict = loop {
+        match f.backup.wait_for_verdict().await {
+            Verdict::Alive(_) => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the stopped beat never expired"
+                );
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            other => break other,
+        }
+    };
+    assert_eq!(verdict, Verdict::AllDead);
 
     // S3 down.
     f.s3.set_down(true);

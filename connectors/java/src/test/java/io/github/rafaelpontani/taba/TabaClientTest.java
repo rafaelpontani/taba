@@ -369,7 +369,7 @@ class TabaClientTest {
     void messagesComeBackAsBytesForJsonTextAndBase64() {
         String m1 = "{\"id\":\"m1\",\"body\":{\"pedido\": 9001, \"valor\": 1.0, \"grande\": 12345678901234567890},"
                 + "\"contentType\":\"application/json\",\"receiptToken\":\"rt-m1\",\"deliveryCount\":3,\"publishedAt\":\"p\","
-                + "\"invisibleUntil\":\"i\",\"groupId\":\"g\",\"deduplicationId\":\"d\",\"novo\":{\"campo\":[1,2]}}";
+                + "\"invisibleUntil\":\"i\",\"groupId\":\"g\",\"deduplicationId\":\"d\",\"new\":{\"field\":[1,2]}}";
         String m2 = "{\"id\":\"m2\",\"body\":\"olá ✓ \\u00e9\",\"contentType\":\"text/plain; charset=utf-8\",\"receiptToken\":\"rt-m2\"}";
         String m3 = "{\"id\":\"m3\",\"body\":\"AAEC/w==\",\"contentType\":\"application/octet-stream\",\"bodyEncoding\":\"base64\",\"receiptToken\":\"rt-m3\"}";
         String m4 = "{\"id\":\"m4\",\"body\":{\"a\":1},\"contentType\":\"application/vnd.taba+json\",\"receiptToken\":\"rt-m4\","
@@ -410,7 +410,7 @@ class TabaClientTest {
     /// UC: UC-CNT-028
     @Test
     void unknownFieldsInResponsesAreIgnoredAndTheContractVersionIsDeclared() {
-        server.fallback(reply(200, topicJson("a").replace("}", ",\"novo\":{\"campo\":[1,{\"x\":\"y\"}]},\"outro\":null}")));
+        server.fallback(reply(200, topicJson("a").replace("}", ",\"new\":{\"field\":[1,{\"x\":\"y\"}]},\"other\":null}")));
         assertEquals("a", client.getTopic("a").getName());
         assertEquals("1", TabaClient.CONTRACT_VERSION);
     }

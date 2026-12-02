@@ -38,7 +38,7 @@ pub static PARAMS: &[Param] = &[
     p("operations.port", Some("9090")),
     // Cluster port security
     p("secrets.dir", Some("/etc/taba/secrets")),
-    p("cluster.tls.enabled", Some("true")), // `false` só com replication.factor=1
+    p("cluster.tls.enabled", Some("true")), // `false` only with replication.factor=1
     p("cluster.tls.dir", None),             // derivado: <secrets.dir>/tls
     p("cluster.tls.reload-interval", Some("60s")),
     p("cluster.tls.expiry-warning", Some("30d")),
@@ -46,7 +46,7 @@ pub static PARAMS: &[Param] = &[
     p("auth.enabled", Some("auto")),
     p("auth.root-token", None),
     p("auth.root-token-file", None), // derivado: <secrets.dir>/root-token
-    p("auth.dev-token", None),       // só com replication.factor=1
+    p("auth.dev-token", None),       // only with replication.factor=1
     p("health.single-node-condition", Some("true")),
     p("auth.reload-interval", Some("60s")),
     // Stop and drain
@@ -143,6 +143,7 @@ pub static PARAMS: &[Param] = &[
     p("telemetry.topics.max-topics", None),
     p("telemetry.logs.level", None),
     p("telemetry.logs.format", Some("text")),
+    p("telemetry.logs.events", Some("false")),
     p("stats.topics.top-groups", Some("10")),
     p("stats.topics.cache-ttl", None),
     p("stats.topics.backlog.depth", None),

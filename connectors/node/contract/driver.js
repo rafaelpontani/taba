@@ -225,7 +225,6 @@ const operations = {
     return { count: String(seen.length), bodies: seen.sort().join(',') };
   },
 
-  async sleep(c, p) { await sleep(Number(p.seconds) * 1000); return {}; },
 };
 
 // ---- the run --------------------------------------------------------------------------------------------

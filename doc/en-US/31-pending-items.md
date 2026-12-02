@@ -3,7 +3,7 @@ title: Pending items
 summary: Everything that remains open in the project — design questions (D…), problems of logic, risk or limit (PRB-…) and the known limits, each with its evidence.
 type: reference
 status: partial
-verified-on: 2026-11-18 @ 351d6d5
+verified-on: 2026-12-01 @ 29b8281
 sources: [crates/taba-node/src, connectors, doc/en-US/30-decisions.md]
 ---
 
@@ -13,7 +13,7 @@ sources: [crates/taba-node/src, connectors, doc/en-US/30-decisions.md]
 >
 > **Legend:** `[ ]` open, undecided; `[~]` partially resolved (the text carries **only the questions still missing**, each with its sub-code); **Depends on** = the question can only be answered after another.
 >
-> **Maintained by hand**, in every language folder, in the commit of the change that opens, changes or closes an item. The next free codes follow the highest already used (today **D245** and **PRB-114**; D217 and PRB-108 are taken by plans still in development).
+> **Maintained by hand**, in every language folder, in the commit of the change that opens, changes or closes an item. The next free codes follow the highest already used (today **D247** and **PRB-114**; D217 and PRB-108 are taken by plans still in development).
 
 ## Known limits
 
@@ -392,6 +392,12 @@ Can be answered **now**, in any order: they do not depend on another question or
 - **State:** `[ ]` open · **Type:** design question
 
 **A participant accepts phase 1 of a member change at any version of its table.** `register` and `unregister` carry only the operation and the change: the participant checks that the change fits its table (`Membership::register_as`), not that its table is the one the coordinator has. A participant one change behind (it was left out of the previous change, or lost its commit, and the `membership` frame of that change has not arrived yet) commits the next change on top of the old table: the same version number, other members. When the frame of the change it missed arrives, its version is not ahead of the table's and `Membership::learn` drops it; the frame of the next change "does not fit the table" and is dropped too. The table stays different from the others' until something replaces it. A path that leaves a participant behind: the exclusion by vote (`ClusterService::unregister_node`) leaves out of its phase 1 the peers whose channel the coordinator sees as down, even one that has just answered the vote, while the join that follows sends its phase 1 to every member by call. It is the reading of [KI-034](36a-known-issues.md#ki-034-a-restarted-node-in-the-table-together-with-the-old-one-in-an-overloaded-hunt), not a confirmed one. Proposal: phase 1 carries the coordinator's table version and a participant at another version refuses it with `cluster.conflict`, so the coordinator rolls back and tries again once the participant has caught up through the frame (which waits in the outgoing queue until the `confirm`). The open point is compatibility: the structures of the cluster protocol have `deny_unknown_fields`, so during a rolling update a node of an earlier release refuses a `register` with the new field; the field would only go to the members that announced a version that understands it (`ClusterService::peer_supports`), and those versions are only known after a round of the upgrade. Alternatives: (a) that field, sent only to who supports it; (b) no field: a participant that drops a frame whose `operationId` it never applied asks a peer for the whole table (`list-nodes`) and replaces its own; (c) the exclusion by vote counts as down only the members that did not answer the vote, which closes the path above but not the general case.
+
+### D247
+
+- **State:** `[~]` partially resolved (the part decided is [D247 in the decisions](30-decisions.md#a-get-asks-the-owner-whose-channel-has-just-reopened-d247)) · **Type:** design question
+
+**D247.1: a `GET` without `waitTime` answers empty while an owner with ready messages has its channel down.** A `GET` asks for a `take` only the owners whose channel is up and not silent (`Signals::ready_peers`, `Channels::is_reachable`). While the channel of an owner that the table says has ready messages is down (a network blip, the owner falling before its exclusion), a `GET` without `waitTime` on this node answers with what it has locally, maybe nothing, and the client reads an empty answer as an empty queue: the reason why a `GET` with failures answers `503`, never empty ([12-delivery.md](12-delivery.md#what-happens-inside)). A `GET` with `waitTime` is not affected: it becomes a listener. Proposal: when nothing was delivered and an owner with ready messages was skipped because of its channel, answer `503` with `Retry-After`, as a `GET` with failures does. Against it: a node that fell keeps its messages out of reach until the exclusion, and every short `GET` on the others with an empty local list would answer `503` meanwhile instead of empty.
 
 ## 2. Blocked by another decision or step
 

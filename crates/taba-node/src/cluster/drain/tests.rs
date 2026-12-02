@@ -231,13 +231,21 @@ async fn a_long_poll_waiting_when_the_drain_starts_answers_empty() {
             )
             .await
     });
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // The `GET` is counted only once it sleeps in its topic's listener queue.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    while h.messages.observe_node().longpoll_waiting != 1 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "waited 60 s for the long poll"
+        );
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
     assert!(!poll.is_finished(), "still waiting for a message");
 
     h.controller.start_api();
     let result = tokio::time::timeout(Duration::from_secs(5), poll)
         .await
-        .expect("o drain acorda o long polling")
+        .expect("the drain wakes the long polling")
         .unwrap()
         .unwrap();
     assert!(result.is_empty());

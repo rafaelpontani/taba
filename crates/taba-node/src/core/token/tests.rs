@@ -15,7 +15,7 @@ fn sample(permissions: Vec<Permission>, prefixes: &[&str]) -> NewToken {
 #[test]
 fn the_token_is_tb_id_dot_a_256_bit_secret() {
     let new = sample(vec![Permission::Publish], &[]);
-    let (id, secret) = parse(&new.token).expect("formato tb_<id>.<segredo>");
+    let (id, secret) = parse(&new.token).expect("format tb_<id>.<secret>");
     assert_eq!(id, "01927f3a-0000-7000-8000-000000000001");
     assert_eq!(id, new.record.id);
     // 32 bytes in unpadded base64: 43 characters.

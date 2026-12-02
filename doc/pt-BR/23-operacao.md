@@ -3,7 +3,7 @@ título: Operação (runbook)
 resumo: Guia prático para quem roda um cluster Taba — subir, verificar, escalar, atualizar, retirar nós, diagnosticar cada condição de saúde, o que fazer em cada falha e o que não fazer.
 tipo: guia
 status: estável
-verificado-em: 2026-10-14 @ efeb47a
+verificado-em: 2026-12-01 @ d2876a1
 fontes: [docker-compose.yml, docker/haproxy.cfg, docker/cluster.sh, docker/validate.sh, crates/taba-node/src/cluster/health, crates/taba-node/src/cluster/drain, crates/taba-node/src/http/operations.rs]
 ---
 
@@ -202,7 +202,7 @@ Não é ponto de recuperação por tempo (não há versões de mensagens nem "vo
 - **Mínimo:** sonda `liveness` em `/health/live`, `readiness` em `/health/ready`; alerta em `worstCondition != "ok"` por mais de alguns minutos; `up == 0`; `quorumAvailable == false`.
 - **Prometheus:** raspe `GET /metrics` de **cada** nó (um alvo por nó). Alertas de exemplo em [13-observabilidade.md](13-observabilidade.md).
 - **Tópicos:** `taba-cli stats topics --condition backlog` (limiares `stats.topics.*` precisam estar configurados). ⚠️ A agregação **entre nós** das métricas de tópico não está implementada: consulte cada nó ou some no backend.
-- **Logs:** `telemetry.logs.format=json` para ingestão; `color` para terminal. Procure `error`: perda de mensagem (`taba.message.lost`), falha de bootstrap, drain que estourou o prazo.
+- **Logs:** `telemetry.logs.format=json` para ingestão; `color` para terminal. Procure `error`: perda de mensagem (`taba.message.lost`), falha de bootstrap, drain que estourou o prazo. Para acompanhar o que um nó decide (votações, varreduras, esperas) sem todas as linhas `debug`, `telemetry.logs.events=true` ([eventos de diagnóstico](13-observabilidade.md#eventos-de-diagnóstico)).
 
 ## Kubernetes
 

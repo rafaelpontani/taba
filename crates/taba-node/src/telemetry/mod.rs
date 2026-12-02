@@ -94,12 +94,39 @@ impl<S> Filter<S> for WhileAttached {
     }
 }
 
+/// The target of the diagnostic events (doc 13, "Diagnostic events"): `debug` records with an
+/// `event.name` of the form `taba.<area>.<event>` and the `node` that emitted them, that tell when the
+/// node decided or finished something. An operator turns them on alone with
+/// `telemetry.logs.events=true`, whatever `telemetry.logs.level` is; the tests wait for them instead
+/// of sleeping.
+pub const EVENT_TARGET: &str = "taba::event";
+
+/// An extra layer under the node's own (the tests' event collector).
+pub type ExtraLayer = Box<dyn Layer<SpanRegistry> + Send + Sync>;
+
 /// Turns on logging in the format of `telemetry.logs.format` (plain text, colored text or JSON), at the
 /// level of `telemetry.logs.level` (`info` while the default is still to be defined) and the OTLP
 /// layers (spans and logs), which only export after an [`otlp::Pipeline::attach`]. Calling again is
-/// harmless: the first call counts.
-pub fn init_logging(level: Option<&str>, format: LogFormat) {
-    let filter = EnvFilter::new(level.unwrap_or("info"));
+/// harmless: the first call counts. `events` (`telemetry.logs.events`) adds the diagnostic events
+/// ([`EVENT_TARGET`]) at `debug`.
+pub fn init_logging(level: Option<&str>, format: LogFormat, events: bool) {
+    init_logging_with(level, format, events, None);
+}
+
+/// The same, with an `extra` layer that sees every record whatever the level of the log lines (each
+/// layer brings its own filter).
+pub fn init_logging_with(
+    level: Option<&str>,
+    format: LogFormat,
+    events: bool,
+    extra: Option<ExtraLayer>,
+) {
+    let level = level.unwrap_or("info");
+    let filter = if events {
+        EnvFilter::new(format!("{level},{EVENT_TARGET}=debug"))
+    } else {
+        EnvFilter::new(level)
+    };
     let hub = otlp::hub();
     let fmt = match format {
         LogFormat::Json => tracing_subscriber::fmt::layer()
@@ -111,6 +138,7 @@ pub fn init_logging(level: Option<&str>, format: LogFormat) {
     }
     .with_filter(filter.and(filter_fn(|metadata| !is_node_span(metadata))));
     let _ = SpanRegistry::default()
+        .with(extra)
         .with(hub.trace_layer().with_filter(WhileAttached))
         .with(hub.log_layer())
         .with(fmt)

@@ -283,11 +283,6 @@ def op_drain(c, p):
     return {"count": str(len(seen)), "bodies": ",".join(sorted(seen))}
 
 
-def op_sleep(c, p):
-    time.sleep(float(p["seconds"]))
-    return {}
-
-
 OPERATIONS = {
     "createTopic": op_create_topic,
     "createOrUpdateTopic": op_create_or_update_topic,
@@ -307,7 +302,6 @@ OPERATIONS = {
     "subscribe": op_subscribe,
     "cancelConsume": op_cancel_consume,
     "drain": op_drain,
-    "sleep": op_sleep,
 }
 
 # ---- the run --------------------------------------------------------------------------------------------

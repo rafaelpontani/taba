@@ -193,9 +193,9 @@ async fn a_queue_without_consumers_is_deleted_by_the_sweeper_and_a_get_postpones
     assert_eq!(publish("efemera").await.unwrap().status(), 201);
 
     node.clock.advance(Duration::from_secs(59));
-    consume(&node, "/topics/efemera/messages").await; // adia o prazo
-    node.clock.advance(Duration::from_secs(59));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    consume(&node, "/topics/efemera/messages").await; // postpones the deadline
+    node.advance_and_wait(Duration::from_secs(59), "taba.volatile.swept")
+        .await;
     assert_eq!(
         topic(&node, "efemera").await.status(),
         200,
@@ -279,8 +279,8 @@ async fn volatile_and_the_type_are_immutable_but_the_idle_timeout_can_change() {
         error_code(patch(json!({ "volatile": false })).await.unwrap(), 400).await,
         "validation.immutable-field"
     );
-    node.clock.advance(Duration::from_secs(120));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    node.advance_and_wait(Duration::from_secs(120), "taba.volatile.swept")
+        .await;
     assert_eq!(
         topic(&node, "queue").await.status(),
         200,
@@ -299,8 +299,8 @@ async fn an_ordinary_queue_never_expires() {
         .send()
         .await
         .unwrap();
-    node.clock.advance(Duration::from_secs(30 * 86_400));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    node.advance_and_wait(Duration::from_secs(30 * 86_400), "taba.volatile.swept")
+        .await;
     assert_eq!(topic(&node, "orders").await.status(), 200);
     node.shutdown().await;
 }
@@ -325,9 +325,8 @@ async fn a_restarted_node_gives_the_volatile_queue_a_fresh_idle_period() {
 
     // The new node's clock starts at another instant: the queue's creation is left in the past.
     let node = start().await.unwrap();
-    node.clock.advance(Duration::from_secs(3600));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
     // The manual clock advanced after the start: only then does the 60 s deadline count.
+    node.clock.advance(Duration::from_secs(3600));
     wait_until_gone(&node, "queue").await;
     node.shutdown().await;
 }

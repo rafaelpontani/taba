@@ -84,7 +84,7 @@ async fn client_port_hides_cluster_routes_and_cluster_port_serves_only_cluster_r
         assert_eq!(
             error_code(response, 404).await,
             "route.not-found",
-            "{path} na porta do cluster"
+            "{path} on the cluster port"
         );
     }
 

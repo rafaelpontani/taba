@@ -50,5 +50,5 @@ fn a_state_record_overwrites_the_delivery_fields_of_the_segment_copy() {
 #[test]
 fn a_broken_journal_is_an_error_not_a_panic() {
     assert!(decode(b"").is_err());
-    assert!(decode(b"isto nao e json\n").is_err());
+    assert!(decode(b"this is not json\n").is_err());
 }

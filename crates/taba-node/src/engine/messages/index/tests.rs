@@ -119,7 +119,7 @@ fn the_group_size_weighs_ready_messages_by_the_configured_weight() {
     for n in 0..8 {
         index.insert(&format!("{n}"), Some("g"), n, 0, 0, 0);
     }
-    assert_eq!(index.group_band(&named("g")), Some(2)); // 0,5 × 8 = 4
+    assert_eq!(index.group_band(&named("g")), Some(2)); // 0.5 × 8 = 4
     for n in 0..4 {
         index.deliver(&format!("{n}"), 1_000, 0, 1);
     }
@@ -127,7 +127,7 @@ fn the_group_size_weighs_ready_messages_by_the_configured_weight() {
     assert_eq!(index.group_band(&named("g")), Some(2));
     index.deliver("4", 1_000, 0, 1);
     index.deliver("5", 1_000, 0, 1);
-    // 6 + 0,5 × 2 = 7.
+    // 6 + 0.5 × 2 = 7.
     assert_eq!(index.group_band(&named("g")), Some(2));
     index.deliver("6", 1_000, 0, 1);
     // 7 + 0,5 = 7,5.
@@ -260,7 +260,7 @@ fn groups_above_the_ceiling_share_one_counter() {
     for (n, group) in ["g1", "g2", "g3", "g4", "g1"].into_iter().enumerate() {
         index.insert(&format!("m{n}"), Some(group), n as u64, 0, 0, 0);
     }
-    assert_eq!(index.group_count(), 3, "g1, g2 e o contador compartilhado");
+    assert_eq!(index.group_count(), 3, "g1, g2 and the shared counter");
     assert_eq!(index.group_counts(&named("g1")), Some((2, 0)));
     assert_eq!(index.group_counts(&GroupKey::Overflow), Some((2, 0)));
     assert_eq!(index.entry_group("m2"), Some(&GroupKey::Overflow));

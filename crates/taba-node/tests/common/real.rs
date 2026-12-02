@@ -74,7 +74,7 @@ pub struct RealCluster {
 impl RealCluster {
     /// Starts `count` nodes, one after the other, each only after the previous one is in the cluster.
     pub async fn start(count: usize, tls_dir: Option<&Path>) -> Self {
-        taba_node::telemetry::init_logging(Some("info"), taba_node::config::LogFormat::Text);
+        super::events::install_logging();
         let mut cluster = Self {
             nodes: Vec::new(),
             tls_dir: tls_dir.map(Path::to_owned),
