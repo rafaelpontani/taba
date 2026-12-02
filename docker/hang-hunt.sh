@@ -22,7 +22,8 @@
 #   HANG_AFTER=70      seconds before a process counts as hung
 #   KEEP_GOING=0       1: do not stop at the first problem
 #   TEST_THREADS=15    `--test-threads` of each process
-#   TABA_TEST_LOG=...  log filter (RUST_LOG syntax); default `taba_node=trace` without the HTTP libraries
+#   TABA_TEST_LOG=...  log filter (RUST_LOG syntax); default `taba_node=trace` and the diagnostic events
+#                      (`taba::event=debug`, doc 13) without the HTTP libraries
 #   OUT=target/hang-hunt   where the logs and stacks go (relative to the repository root)
 #   PACKAGE=taba-node  the crate that owns the test file
 #   IMAGE=rust:1-bookworm  the container image
@@ -43,7 +44,7 @@ KEEP_GOING=${KEEP_GOING:-0}
 TEST_THREADS=${TEST_THREADS:-15}
 PACKAGE=${PACKAGE:-taba-node}
 IMAGE=${IMAGE:-rust:1-bookworm}
-TABA_TEST_LOG=${TABA_TEST_LOG:-taba_node=trace,hyper=warn,hyper_util=warn,reqwest=warn}
+TABA_TEST_LOG=${TABA_TEST_LOG:-taba_node=trace,taba::event=debug,hyper=warn,hyper_util=warn,reqwest=warn}
 
 # ---- Inside the container ----
 if [[ "${1:-}" == "--inner" ]]; then

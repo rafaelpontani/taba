@@ -331,7 +331,13 @@ impl Recovery {
             return;
         };
         let backup = port.backup();
-        for (topic, topic_id) in backup.scan_topics() {
+        let topics = backup.scan_topics();
+        tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+            "event.name" = "taba.restore.scan_started",
+            node = %self.service.node_id(),
+            topics = topics.len(),
+        }, "the scan of S3 at the start begins");
+        for (topic, topic_id) in topics {
             if self.service.cancel_token().is_cancelled() {
                 return;
             }

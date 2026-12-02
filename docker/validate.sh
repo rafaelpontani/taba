@@ -65,15 +65,26 @@ publish_many() {
   done
 }
 
-# Consumes and acknowledges whatever there is (until empty), recording it in $ACKED.
-drain_topic() {
-  local topic="$1" max_rounds="${2:-20}" round out
-  for round in $(seq 1 "$max_rounds"); do
-    out="$(cli consume "$topic" --max 10 --wait 3 --ack -o raw)"
-    [ -n "$out" ] || return 0
-    printf '%s\n' "$out" >> "$ACKED"
+# Consumes and acknowledges from topic "$1", recording what came in the file "$2", until the command "$4..." holds
+# (up to "$3" seconds). An empty answer is not the end: after a node leaves or comes back, a message can take a
+# while to be deliverable again. A failed consume stops the validation, unless CONSUME_TOLERATE=1 (the restore).
+consume_until() {
+  local topic="$1" into="$2" limit="$3" out
+  shift 3
+  local deadline=$((SECONDS + limit))
+  until "$@"; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    if ! out="$(cli consume "$topic" --max 10 --wait 3 --ack -o raw)"; then
+      [ "${CONSUME_TOLERATE:-0}" = 1 ] || die "consume $topic failed"
+      out=""
+    fi
+    [ -z "$out" ] || printf '%s\n' "$out" >> "$into"
   done
 }
+# The file "$1" has at least "$2" lines.
+has_lines() { [ "$(wc -l < "$1")" -ge "$2" ]; }
+# Every line of the file "$1" is in the file "$2".
+has_all() { [ -z "$(comm -23 <(sort -u "$1") <(sort -u "$2"))" ]; }
 
 # --- 1. the cluster forms ----------------------------------------------------------------------
 
@@ -106,8 +117,8 @@ taba_wait_members 2 120
 
 publish_many during 10 validation-crash
 ok "10 messages published with two nodes"
-drain_topic validation-crash 2
-[ "$(wc -l < "$ACKED")" -ge 10 ] || die "consuming with two nodes returned fewer than 10 messages"
+consume_until validation-crash "$ACKED" 120 has_lines "$ACKED" 10 \
+  || die "consuming with two nodes returned fewer than 10 messages"
 ok "consuming goes on with two nodes ($(wc -l < "$ACKED") acknowledged so far)"
 
 taba_start taba-2
@@ -125,7 +136,7 @@ taba_wait_stable 240
 # --- 5. nothing was lost ------------------------------------------------------------------------
 
 step "No acknowledged message was lost"
-drain_topic validation-crash 30
+consume_until validation-crash "$ACKED" 240 has_all "$PUBLISHED" "$ACKED" || true
 sort -u "$PUBLISHED" > /tmp/taba-published.txt
 sort -u "$ACKED" > /tmp/taba-acked.txt
 if ! diff -q /tmp/taba-published.txt /tmp/taba-acked.txt >/dev/null; then
@@ -158,9 +169,7 @@ ok "the nodes' disks were wiped: only the bucket keeps the messages"
 taba_compose up -d
 taba_wait_healthy 240
 BACKUP_ACKED="$(mktemp)"
-for round in $(seq 1 6); do
-  cli consume validation-backup --max 10 --wait 5 --ack -o raw >> "$BACKUP_ACKED" || true
-done
+CONSUME_TOLERATE=1 consume_until validation-backup "$BACKUP_ACKED" 240 has_all "$BACKUP_PUBLISHED" "$BACKUP_ACKED" || true
 sort -u "$BACKUP_PUBLISHED" > /tmp/taba-backup-published.txt
 sort -u "$BACKUP_ACKED" > /tmp/taba-backup-acked.txt
 if ! diff -q /tmp/taba-backup-published.txt /tmp/taba-backup-acked.txt >/dev/null; then

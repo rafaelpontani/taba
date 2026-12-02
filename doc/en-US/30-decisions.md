@@ -367,6 +367,12 @@ How the cluster resumes from disk after a total fall: [07-cluster.md](07-cluster
 |---|---|
 | D246 | **A test never waits for a fixed time: it waits for a state (`eventually`) or for an event the node emits, and the event is the same log record the operator reads in production.** The diagnostic events are `debug` records on the `taba::event` target, named `taba.<area>.<event>` (in English) and carrying the `node` that emitted them; `telemetry.logs.events=true` (default `false`) writes them on `stdout` and in OTLP whatever `telemetry.logs.level` is, a key of its own because `telemetry.logs.level` takes one level and OTLP reads it as its maximum. The tests read them through one collector per test binary (`tests/common/events.rs`: a cursor taken before acting, `wait_after` with the fields, a 60 s deadline that is only a safety net and fails with the node's latest events); they compare fields, never the text. An event is created only with the test that waits for it, with its row in [13-observability.md](13-observability.md#diagnostic-events); `tests/events.rs` fails if a test waits for a name the node does not emit or doc 13 does not list, and `verificar.mjs` fails if the node emits an `event.name` doc 13 does not list. Method: [25-testing.md](25-testing.md#waiting-for-a-signal-not-for-a-time). |
 
+## A GET asks the owner whose channel has just reopened (D247)
+
+| Code | Decision |
+|---|---|
+| D247 | **A `GET` asks for a `take` every owner with ready messages whose channel is up and not silent (`Channels::is_reachable`), including a channel that has just reopened and on which the peer has not spoken yet.** Before, it asked only the owners whose channel was live (`is_live`: the peer had already spoken on the link), and for the moment after a reconnection a `GET` without `waitTime` answered with the local messages only, maybe none, with ready messages on the other end ([KI-037](36f-known-issues.md#ki-037-two-backup-tests-that-consume-fewer-messages-than-the-bucket-gave-back)). The exclusion vote keeps `is_live`. Test: `tests/replication.rs::a_get_right_after_the_channels_reopen_still_asks_the_other_owners` (UC-ENT-017). What a `GET` answers while the channel is down is [D247.1](31-pending-items.md#d247). |
+
 ## Resolved problems (PRB)
 
 

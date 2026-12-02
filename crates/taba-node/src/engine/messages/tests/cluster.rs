@@ -734,6 +734,15 @@ async fn a_failed_table_write_undoes_a_reservation_of_the_owner() {
     assert_eq!(again[0].meta.delivery_count, 1);
 }
 
+/// Waits, on this thread, until `done` (60 s at most).
+fn until(done: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "waited 60 s");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// UC: UC-ARM-001
 #[tokio::test]
 async fn asking_whether_a_message_is_in_memory_does_not_hold_the_map_of_topics_while_it_waits_for_the_topic()
@@ -752,11 +761,15 @@ async fn asking_whether_a_message_is_in_memory_does_not_hold_the_map_of_topics_w
     // The replica asks about a message of that topic: it has to wait for the topic.
     let m = h.messages.clone();
     let asking = std::thread::spawn(move || m.is_in_memory("orders", &id));
-    std::thread::sleep(Duration::from_millis(100));
+    // It took its copy of the topic out of the map (one more owner than the map and `state`), or it holds the map
+    // while it reads: either way it is now at the topic's lock, which the publication holds.
+    until(|| Arc::strong_count(&state) > 2 || h.messages.states.try_write().is_err());
     // A topic is deleted: it waits to write in the map of topics.
     let m = h.messages.clone();
     let dropping = std::thread::spawn(move || m.drop_topic("other"));
-    std::thread::sleep(Duration::from_millis(100));
+    // The deletion either ended (the question did not keep the map) or waits for the map, and then a waiting writer
+    // blocks new readers.
+    until(|| dropping.is_finished() || h.messages.states.try_read().is_err());
     // Still holding its topic, the publication lists the other topics to demote messages. If the question held the
     // map while waiting for the topic, this read would queue behind the deletion for good.
     let (tx, rx) = std::sync::mpsc::channel();

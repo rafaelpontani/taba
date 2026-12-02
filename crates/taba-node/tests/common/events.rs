@@ -55,6 +55,12 @@ impl Event {
     }
 }
 
+/// Accepts the event of a pass that read the node's clock at `ms` or later (its `now` field): a pass
+/// that was already running when the test advanced the manual clock does not count.
+pub fn saw_clock(ms: u64) -> impl Fn(&Event) -> bool + Sync {
+    move |e| e.field("now").parse::<u64>().is_ok_and(|now| now >= ms)
+}
+
 impl std::fmt::Display for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{} {}", self.level, self.name())?;
@@ -138,6 +144,18 @@ impl EventLog {
         self.wait_within(after, name, fields, SAFETY_NET).await
     }
 
+    /// The same, and the event must also pass `accept` (a field compared as a number, [`saw_clock`]).
+    pub async fn wait_after_where(
+        &self,
+        after: Cursor,
+        name: &str,
+        fields: &[(&str, &str)],
+        accept: impl Fn(&Event) -> bool + Sync,
+    ) -> Event {
+        self.wait_until(after, name, fields, &accept, SAFETY_NET)
+            .await
+    }
+
     /// The same with another deadline (only the collector's own test uses a short one).
     pub async fn wait_within(
         &self,
@@ -146,17 +164,29 @@ impl EventLog {
         fields: &[(&str, &str)],
         deadline: Duration,
     ) -> Event {
+        self.wait_until(after, name, fields, &|_| true, deadline)
+            .await
+    }
+
+    async fn wait_until(
+        &self,
+        after: Cursor,
+        name: &str,
+        fields: &[(&str, &str)],
+        accept: &(dyn Fn(&Event) -> bool + Sync),
+        deadline: Duration,
+    ) -> Event {
         let until = tokio::time::Instant::now() + deadline;
         loop {
             // Registered before looking, so an event that arrives in between wakes it.
             let arrived = self.arrived.notified();
             tokio::pin!(arrived);
             arrived.as_mut().enable();
-            if let Some(found) = self.find(after, name, fields) {
+            if let Some(found) = self.find(after, name, fields, accept) {
                 return found;
             }
             if tokio::time::timeout_at(until, arrived).await.is_err() {
-                if let Some(found) = self.find(after, name, fields) {
+                if let Some(found) = self.find(after, name, fields, accept) {
                     return found;
                 }
                 panic!("{}", self.failure(after, name, fields, deadline));
@@ -164,10 +194,16 @@ impl EventLog {
         }
     }
 
-    fn find(&self, after: Cursor, name: &str, fields: &[(&str, &str)]) -> Option<Event> {
+    fn find(
+        &self,
+        after: Cursor,
+        name: &str,
+        fields: &[(&str, &str)],
+        accept: &(dyn Fn(&Event) -> bool + Sync),
+    ) -> Option<Event> {
         self.lock()[after.0..]
             .iter()
-            .find(|e| e.matches(name, fields))
+            .find(|e| e.matches(name, fields) && accept(e))
             .cloned()
     }
 
@@ -192,24 +228,35 @@ impl EventLog {
             wanted.join(" ")
         );
         let whose = node.map_or_else(|| "every node".to_owned(), |n| format!("node {n}"));
-        if seen.is_empty() {
-            out.push_str(&format!("no event of {whose} after the cursor"));
-        } else {
-            out.push_str(&format!(
-                "the latest events of {whose} after the cursor ({} in all):",
-                seen.len()
-            ));
-            for event in &seen[seen.len().saturating_sub(SHOWN_ON_FAILURE)..] {
-                out.push_str(&format!("\n  {event}"));
-            }
-        }
+        out.push_str(&tail(&seen, &whose));
         out
+    }
+
+    /// The latest events of every node after `after`, for the message of a wait on a state that did
+    /// not end (`eventually`): what the nodes decided meanwhile.
+    pub fn latest(&self, after: Cursor) -> String {
+        tail(&self.lock()[after.0..], "every node")
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Event>> {
         // A test that panicked while holding it does not take the others down.
         self.events.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+/// The last [`SHOWN_ON_FAILURE`] of `seen`, one per line, or a line saying there were none.
+fn tail(seen: &[Event], whose: &str) -> String {
+    if seen.is_empty() {
+        return format!("no event of {whose} after the cursor");
+    }
+    let mut out = format!(
+        "the latest events of {whose} after the cursor ({} in all):",
+        seen.len()
+    );
+    for event in &seen[seen.len().saturating_sub(SHOWN_ON_FAILURE)..] {
+        out.push_str(&format!("\n  {event}"));
+    }
+    out
 }
 
 /// The layer that feeds the [`EventLog`].

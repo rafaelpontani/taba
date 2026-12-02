@@ -34,11 +34,9 @@ receive queue=$q.url wait=0 => count=0
 send queue=$q.url body=again
 receive queue=$q.url max=1 wait=2 visibility=1 attrs=All as=r1 => count=1 body=again attr_ApproximateReceiveCount=1
 receive queue=$q.url wait=0 => count=0
-sleep seconds=2
-receive queue=$q.url max=1 wait=2 visibility=30 attrs=All as=r2 => count=1 body=again attr_ApproximateReceiveCount=2
+receive queue=$q.url max=1 wait=10 visibility=30 attrs=All as=r2 => count=1 body=again attr_ApproximateReceiveCount=2
 changeVisibility queue=$q.url handle=$r2.handle seconds=1
-sleep seconds=2
-receive queue=$q.url max=1 wait=2 visibility=30 as=r3 => count=1 body=again
+receive queue=$q.url max=1 wait=10 visibility=30 as=r3 => count=1 body=again
 deleteMessage queue=$q.url handle=$r3.handle
 receive queue=$q.url wait=0 => count=0
 
@@ -66,8 +64,7 @@ createQueue name={p}-batch as=qb
 sendBatch queue=$qb.url bodies=b1,b2,b3,b4 => ok=4 failed=0
 receive queue=$qb.url max=10 wait=2 visibility=30 as=rb => count=4 sorted=b1,b2,b3,b4
 changeVisibilityAll queue=$qb.url from=$rb seconds=1 => ok=4 failed=0
-sleep seconds=2
-receive queue=$qb.url max=10 wait=2 visibility=30 as=rb => count=4 sorted=b1,b2,b3,b4
+receive queue=$qb.url max=10 wait=10 visibility=30 as=rb => count=4 sorted=b1,b2,b3,b4
 deleteAll queue=$qb.url from=$rb => ok=4 failed=0
 receive queue=$qb.url max=10 wait=0 => count=0
 sendBatchTooMany queue=$qb.url count=11 => error=AWS.SimpleQueueService.TooManyEntriesInBatchRequest|TooManyEntriesInBatchRequest
@@ -94,14 +91,12 @@ deleteMessage queue=$qp.url handle=$r.handle
 createQueue name={p}-delay as=qd
 send queue=$qd.url body=later delay=2
 receive queue=$qd.url max=1 wait=0 visibility=30 => count=0
-sleep seconds=3
-receive queue=$qd.url max=1 wait=2 visibility=30 as=r => count=1 body=later
+receive queue=$qd.url max=1 wait=10 visibility=30 as=r => count=1 body=later
 deleteMessage queue=$qd.url handle=$r.handle
 createQueue name={p}-qdelay attrs=DelaySeconds:2 as=qq
 send queue=$qq.url body=queue-delayed
 receive queue=$qq.url max=1 wait=0 visibility=30 => count=0
-sleep seconds=3
-receive queue=$qq.url max=1 wait=2 visibility=30 as=r => count=1 body=queue-delayed
+receive queue=$qq.url max=1 wait=10 visibility=30 as=r => count=1 body=queue-delayed
 deleteMessage queue=$qq.url handle=$r.handle
 send queue=$qd.url body=zero delay=0
 receive queue=$qd.url max=1 wait=2 visibility=30 as=r => count=1 body=zero
@@ -117,7 +112,6 @@ sendBatch queue=$qc.url bodies=c1,c2,c3 => ok=3 failed=0
 receive queue=$qc.url max=1 wait=2 visibility=60 => count=1
 getQueueAttributes queue=$qc.url names=ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible => attr_ApproximateNumberOfMessages>=0 attr_ApproximateNumberOfMessagesNotVisible>=0
 purgeQueue queue=$qc.url
-sleep seconds=1
 receive queue=$qc.url max=10 wait=0 => count=0
 
 # --- errors the application tells apart ------------------------------------------------------------------------

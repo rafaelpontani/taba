@@ -352,8 +352,15 @@ async fn a_queue_that_waits_too_long_opens_the_vote_without_waiting_for_the_retr
         "node 1 asked the others for the vote"
     );
 
-    // Node 3 still reaches node 2 and votes no: no one leaves the table.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Node 3 still reaches node 2 and votes no: the vote closes rejected and no one leaves the table.
+    eventually_async("the vote to close rejected", || async {
+        total(
+            &node.metrics().await,
+            "taba_cluster_vote_total",
+            "taba_outcome=\"rejected\"",
+        ) >= 1.0
+    })
+    .await;
     assert_eq!(cluster.table(1).unwrap().version, version);
     assert_eq!(cluster.member_ids(1).len(), 3);
 
@@ -550,7 +557,21 @@ async fn there_is_no_ping_apart_from_the_channel_between_the_nodes() {
     let cluster = TestCluster::start_with(3, &[("TABA_CLUSTER_REUNION_INTERVAL", "600s")]).await;
     settled(&cluster).await;
     cluster.network.clear_calls();
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    // A few heartbeats on every pair, fewer than the 10 of the upgrade round.
+    let hosts: Vec<String> = (1..=3).map(host_of).collect();
+    eventually("three channel messages on every pair of nodes", || {
+        let calls = cluster.network.calls();
+        hosts.iter().all(|from| {
+            hosts.iter().filter(|to| *to != from).all(|to| {
+                calls
+                    .iter()
+                    .filter(|c| c.request == "channel" && c.from == *from && c.to.host == *to)
+                    .count()
+                    >= 3
+            })
+        })
+    })
+    .await;
     let kinds: std::collections::BTreeSet<&str> = cluster
         .network
         .calls()

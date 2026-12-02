@@ -5925,6 +5925,7 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Nível:** C  
 **Testes:**
   - `tests/replication.rs::a_get_on_any_node_delivers_what_the_other_nodes_own`
+  - `tests/replication.rs::a_get_right_after_the_channels_reopen_still_asks_the_other_owners`
 
 ---
 

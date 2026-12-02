@@ -17,6 +17,7 @@ use common::cluster::{
     eventually_async, host_of, name_owned_by, pause_sync, settled, start_isolated, total,
     wait_joined, wait_phase,
 };
+use common::events::events;
 use taba_node::cluster::members::MemberTable;
 use taba_node::cluster::protocol::{Ballot, Request, Response, VoteReason, VoteRequest};
 use taba_node::cluster::state::NodeState;
@@ -218,8 +219,17 @@ async fn a_commit_that_arrives_after_the_membership_frame_is_not_counted_again_a
 
     // The commit arrives afterwards: the operation was already counted (in the phase `channel`), and a commit with no
     // pending change is not a member join.
+    let log = events();
+    let mark = log.cursor();
     cluster.network.release_kind("commit");
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let handled = log
+        .wait_after(
+            mark,
+            "taba.members.commit_handled",
+            &[("node", &cluster.node_id(participant))],
+        )
+        .await;
+    assert_eq!(handled.field("pending"), "false", "{handled}");
     assert_eq!(
         sum_of(&cluster, &[participant], metric, as_join).await,
         joins,
@@ -248,7 +258,7 @@ async fn with_only_two_nodes_a_cut_excludes_nobody() {
             >= 2.0
     })
     .await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Both votes closed without the quorum: nothing else follows them.
     for number in [1, 2] {
         assert_eq!(cluster.table(number).unwrap().version, version);
         assert_eq!(cluster.member_ids(number).len(), 2);
@@ -602,30 +612,26 @@ async fn the_messages_of_the_excluded_node_wait_and_are_delivered_by_the_new_pri
             .any(|p| p.node_id == victim_for_wait && !p.up)
     })
     .await;
-    // Deadline of 10 s, like `eventually`: slow runners (arm64 on CI) take more than 5 s.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    let mut delivered: Vec<String> = Vec::new();
-    while tokio::time::Instant::now() < deadline {
-        for message in consume(
+    let delivered = std::sync::Mutex::new(Vec::<String>::new());
+    let consume_into = || async {
+        let batch = consume(
             cluster.node(1),
             "orders",
             "maxMessages=10&visibilityTimeout=300",
         )
-        .await
-        {
-            delivered.push(message["id"].as_str().unwrap().to_owned());
-        }
-        if others.iter().all(|id| delivered.contains(id)) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+        .await;
+        let mut delivered = delivered.lock().unwrap();
+        delivered.extend(batch.iter().map(|m| m["id"].as_str().unwrap().to_owned()));
+        delivered.clone()
+    };
+    eventually_async("the other nodes' messages to go out", || async {
+        let delivered = consume_into().await;
+        others.iter().all(|id| delivered.contains(id))
+    })
+    .await;
+    let delivered_now = delivered.lock().unwrap().clone();
     assert!(
-        others.iter().all(|id| delivered.contains(id)),
-        "the other nodes' messages go out"
-    );
-    assert!(
-        owned_by_victim.iter().all(|id| !delivered.contains(id)),
+        owned_by_victim.iter().all(|id| !delivered_now.contains(id)),
         "the fallen node's wait for the unregistration"
     );
 
@@ -667,25 +673,14 @@ async fn the_messages_of_the_excluded_node_wait_and_are_delivered_by_the_new_pri
     }
 
     // The ones that were waiting now go out, delivered by the new primary.
-    for _ in 0..200 {
-        for message in consume(
-            cluster.node(1),
-            "orders",
-            "maxMessages=10&visibilityTimeout=300",
-        )
-        .await
-        {
-            delivered.push(message["id"].as_str().unwrap().to_owned());
-        }
-        if owned_by_victim.iter().all(|id| delivered.contains(id)) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    assert!(
-        owned_by_victim.iter().all(|id| delivered.contains(id)),
-        "the new primary delivers the removed node's messages"
-    );
+    eventually_async(
+        "the new primary to deliver the removed node's messages",
+        || async {
+            let delivered = consume_into().await;
+            owned_by_victim.iter().all(|id| delivered.contains(id))
+        },
+    )
+    .await;
     cluster.shutdown().await;
 }
 
@@ -695,8 +690,11 @@ async fn a_node_that_restarts_with_the_same_address_waits_for_the_vote_and_joins
     let mut cluster = TestCluster::start_with(3, &[("TABA_DRAIN_ON_STOP", "false")]).await;
     settled(&cluster).await;
     let old_id = cluster.node_id(3);
+    let observers = [cluster.node_id(1), cluster.node_id(2)];
     let port = cluster.node(3).node.cluster_addr().port();
     cluster.network.clear_calls();
+    let log = events();
+    let mark = log.cursor();
 
     // The unregistration is held until the new node's join reaches a member: the vote stays in progress however
     // long the restart takes (a fixed delay was shorter than the restart under load: KI-030).
@@ -736,27 +734,25 @@ async fn a_node_that_restarts_with_the_same_address_waits_for_the_vote_and_joins
     .await;
     cluster.network.release_kind("unregister");
 
-    // At no instant does the table have the old and the new node together.
-    let mut both = false;
-    let mut joined = false;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-    while !joined {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the new node did not join"
-        );
-        for observer in [1, 2] {
-            if let Some(table) = cluster.table(observer) {
-                both |= table.member(&old_id).is_some() && table.member(&new_id).is_some();
-                joined |= table.member(&new_id).is_some() && table.member(&old_id).is_none();
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
+    // At no version does the table of a member have the old and the new node together: every table each one
+    // applied, until both added the new one.
+    for observer in &observers {
+        log.wait_after(
+            mark,
+            "taba.members.changed",
+            &[("node", observer), ("change", "add"), ("member", &new_id)],
+        )
+        .await;
     }
-    assert!(
-        !both,
-        "the new node's request waited for the end of the vote"
-    );
+    for table in log.after(mark).iter().filter(|e| {
+        e.name() == "taba.members.changed" && observers.iter().any(|o| e.field("node") == o)
+    }) {
+        let members: Vec<&str> = table.field("members").split(',').collect();
+        assert!(
+            !(members.contains(&old_id.as_str()) && members.contains(&new_id.as_str())),
+            "the new node's request waited for the end of the vote: {table}"
+        );
+    }
     // The restart is another ID: only the old one, excluded, goes into freezing, and the new one joined without waiting.
     let membership = cluster.node(1).node.cluster().unwrap().membership();
     let freezing = Duration::from_secs(300);
@@ -796,9 +792,23 @@ async fn a_node_that_falls_while_another_syncs_is_excluded_only_when_the_sync_en
     let gate = pause_sync(&cluster, third, "replay");
     wait_phase(cluster.node(third), "replay").await;
 
-    // Node 2 falls with node 3 syncing: the vote closes, but the unregistration waits.
+    // Node 2 falls with node 3 syncing: the vote closes, but the unregistration waits (its register is refused
+    // while a node syncs).
     cluster.network.isolate(&host_of(2));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    eventually_async(
+        "the unregistration to be refused while node 3 syncs",
+        || async {
+            sum_of(
+                &cluster,
+                &[1, third],
+                "taba_cluster_membership_changes_total",
+                "taba_operation=\"unregister\",taba_outcome=\"failed\",taba_phase=\"register\"",
+            )
+            .await
+                >= 1.0
+        },
+    )
+    .await;
     assert_eq!(
         cluster.member_ids(1).len(),
         3,

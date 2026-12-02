@@ -27,16 +27,16 @@ else
 fi
 
 # --- um nó qualquer cai -------------------------------------------------------------------------------------
-K -n "$NS" delete pod "$(fullname)-1" --wait=false >/dev/null
-sleep 5
+# The delete waits for the pod to be gone: until then the old pod could still count as ready.
+K -n "$NS" delete pod "$(fullname)-1" >/dev/null
 wait_nodes 3 600 && wait_healthy 600 && pass "UC-15.6b nó 1 reentrou (3 prontos, sem condições)" || fail "UC-15.6b nó 1 não reentrou"
 
 # --- o primeiro nó (ordinal 0) cai: volta como nó comum (os outros estão de pé) ---------------------------------
-K -n "$NS" delete pod "$(pod0)" --wait=false >/dev/null
+K -n "$NS" delete pod "$(pod0)" >/dev/null
 wait_nodes 3 600 && wait_healthy 600 && pass "UC-15.7 nó 0 (first-node) reentrou sem formar cluster novo" || fail "UC-15.7 nó 0 não reentrou"
 
 # --- dois nós caem ao mesmo tempo: sem quórum por instantes, depois recupera ----------------------------------------
-K -n "$NS" delete pod "$(fullname)-1" "$(fullname)-2" --wait=false >/dev/null
+K -n "$NS" delete pod "$(fullname)-1" "$(fullname)-2" >/dev/null
 wait_nodes 3 900 && wait_healthy 900 && pass "UC-15.8 dois nós caíram juntos e o cluster se recuperou" || fail "UC-15.8 cluster não se recuperou"
 
 tcli_up

@@ -225,6 +225,12 @@ wait_for() {
   return 1
 }
 
+# watch_sts FIELD FILE → writes each value of the StatefulSet's .status.FIELD to FILE as it changes: a watch, which
+# sees every change, not samples that can miss one. Run it with &, then kill $! (exec: $! is kubectl itself).
+watch_sts() {
+  exec kubectl ${KCTX:+--context "$KCTX"} -n "$NS" get sts "$(fullname)" -w -o "jsonpath={.status.$1}{\"\\n\"}" >"$2" 2>/dev/null
+}
+
 # tem_n_pods N → o StatefulSet tem exatamente N pods prontos
 ready_is() { [ "$(K -n "$NS" get sts "$(fullname)" -o jsonpath='{.status.readyReplicas}')" = "$1" ]; }
 

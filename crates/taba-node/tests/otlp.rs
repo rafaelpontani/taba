@@ -6,8 +6,6 @@
 
 mod common;
 
-use std::time::Duration;
-
 use serde_json::{Value, json};
 
 use common::cluster::TestCluster;
@@ -517,9 +515,9 @@ async fn always_off_exports_no_spans() {
             !c.metrics().is_empty()
         })
         .await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(collector.spans().is_empty());
+    // The stop sends what is still queued and waits for it: after it, no span can arrive any more.
     node.shutdown().await;
+    assert!(collector.spans().is_empty());
 }
 
 /// UC: UC-OPS-031, UC-OPS-043

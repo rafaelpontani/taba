@@ -6,9 +6,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::cluster::{
-    TestCluster, create_queue, eventually, eventually_async, settled, signals_of, total,
-};
+use common::cluster::{TestCluster, create_queue, eventually, settled, signals_of, total};
 use serde_json::json;
 use taba_node::cluster::protocol::{Signal, SignalFrame};
 
@@ -79,6 +77,8 @@ async fn the_ready_messages_of_a_window_become_one_notice_with_the_quantity() {
     settled(&cluster).await;
     let _listener = silent_listeners(&cluster, "avisos", &[2]).await;
 
+    let log = common::events::events();
+    let mark = log.cursor();
     publish(&cluster, "avisos", 24).await;
 
     let signals = signals_of(&cluster, 2);
@@ -93,8 +93,20 @@ async fn the_ready_messages_of_a_window_become_one_notice_with_the_quantity() {
         }
     })
     .await;
-    // Each owner (nodes 1 and 3) sent a single notice.
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    // Each owner (nodes 1 and 3) sent a single notice: its cycle ends with node 2 tried once.
+    for owner in [1, 3] {
+        let ended = log
+            .wait_after(
+                mark,
+                "taba.notify.cycle_ended",
+                &[
+                    ("node", &cluster.node_id(owner)),
+                    ("messaging.destination.name", "avisos"),
+                ],
+            )
+            .await;
+        assert_eq!(ended.field("notices"), "1", "{ended}");
+    }
     let received = notices(&cluster, 2, "in", "received").await;
     assert!(received <= 2.0, "one notice per owner, got {received}");
     cluster.shutdown().await;
@@ -116,21 +128,33 @@ async fn the_notice_goes_to_one_listener_at_a_time_and_passes_on_when_nobody_com
     let _listeners = silent_listeners(&cluster, "avisos", &[2, 3]).await;
 
     // With enough messages, node 1 owns some and opens its cycle.
+    let log = common::events::events();
+    let mark = log.cursor();
     publish(&cluster, "avisos", 30).await;
 
-    eventually_async("node 1's first notice", || async {
-        notices(&cluster, 1, "out", "sent").await >= 1.0
-    })
-    .await;
-    // One node at a time: while the first has time to come fetch, the second is not notified.
-    tokio::time::sleep(Duration::from_millis(250)).await;
-    assert_eq!(notices(&cluster, 1, "out", "sent").await, 1.0);
     // No one came: it moves on to the next, and with the nodes run out the cycle ends.
-    eventually_async("the notice to the second node", || async {
-        notices(&cluster, 1, "out", "sent").await >= 2.0
-    })
-    .await;
-    tokio::time::sleep(Duration::from_millis(900)).await;
+    let me = cluster.node_id(1);
+    let ended = log
+        .wait_after(
+            mark,
+            "taba.notify.cycle_ended",
+            &[("node", &me), ("messaging.destination.name", "avisos")],
+        )
+        .await;
+    assert_eq!(ended.field("reason"), "no_listener", "{ended}");
+    let sent: Vec<_> = log
+        .after(mark)
+        .into_iter()
+        .filter(|e| e.name() == "taba.notify.sent" && e.field("node") == me)
+        .collect();
+    assert_eq!(sent.len(), 2, "one notice to each listener: {sent:?}");
+    assert_ne!(sent[0].field("to"), sent[1].field("to"));
+    // One node at a time: the second is notified only after the first had its whole time to come fetch.
+    let after: u64 = sent[1].field("after_ms").parse().unwrap();
+    assert!(
+        after >= 2500,
+        "the second notice came {after} ms after the first"
+    );
     assert_eq!(notices(&cluster, 1, "out", "sent").await, 2.0);
     cluster.shutdown().await;
 }

@@ -11,6 +11,7 @@
 #        taba_up                        # starts it and waits for the three healthy nodes
 #        read -r ID TOKEN < <(taba_create_token my-test --permission publish,consume --prefix my-)
 #        taba_ensure_topic my-queue --type queue
+#        taba_wait_topic my-queue       # every node knows it (the balancer may send a client to any of them)
 #        taba_kill taba-2               # abrupt crash
 #        taba_wait_members 2 120        # the node was excluded by vote
 #        taba_start taba-2
@@ -24,6 +25,7 @@
 #                                                           # is replica N of the `taba` service)
 #        docker/cluster.sh wait-healthy|wait-stable [seconds]
 #        docker/cluster.sh wait-members <n> [seconds]
+#        docker/cluster.sh wait-topic <name> [seconds]
 #        docker/cluster.sh status
 #        docker/cluster.sh token <name> [options of 'taba-cli token create']   # prints "id secret"
 #        docker/cluster.sh topic <name> [options of 'taba-cli topic create']   # creates if missing
@@ -82,8 +84,8 @@ taba_cli() {
   if [ "${TABA_CLI_VERBOSE:-0}" = "1" ]; then
     taba_compose run --rm -T taba-cli "$@" | tr -d '\r'
   else
-    # O stderr do `compose run` é só barulho (contêineres criados e removidos), mas o erro do taba-cli também vai
-    # para ele: quando o comando falha, as últimas linhas que não são do compose aparecem, para dizer por quê.
+    # The stderr of `compose run` is only noise (containers created and removed), but the taba-cli error goes there
+    # too: when the command fails, the last lines that are not compose's are shown, to say why.
     local err status
     err="$(mktemp)"
     taba_compose run --rm -T taba-cli "$@" 2>"$err" | tr -d '\r'
@@ -193,6 +195,23 @@ taba_wait_stable() {
   taba_wait_for "all members are back, with no conditions (only node-frozen is accepted)" "${1:-240}" _taba_stable
 }
 
+# Whether the node answers the topic from its own table: the client API of the node itself (inside its container,
+# with the root token of the secrets volume), not the balancer.
+taba_node_has_topic() {
+  local container
+  container="$(taba_container "$1")"
+  [ -n "$container" ] || return 1
+  docker exec "$container" sh -c \
+    'wget -q -O /dev/null --header "Authorization: Bearer $(cat /etc/taba/secrets/root-token)" "http://127.0.0.1:8080/topics/$1"' \
+    _ "$2" >/dev/null 2>&1
+}
+_taba_every_node_has_topic() {
+  local node
+  for node in $TABA_NODES; do taba_node_has_topic "$node" "$1" || return 1; done
+}
+# Waits until every node knows the topic: a client the balancer sends to any of them finds it.
+taba_wait_topic() { taba_wait_for "every node knows the topic $1" "${2:-60}" _taba_every_node_has_topic "$1"; }
+
 # --- data ------------------------------------------------------------------------------------
 
 # Creates a token and prints "id secret" (the secret only appears in the creation response).
@@ -233,11 +252,12 @@ _taba_main() {
     wait-healthy) taba_wait_healthy "${1:-240}" ;;
     wait-stable) taba_wait_stable "${1:-240}" ;;
     wait-members) [ -n "${1:-}" ] || taba_die "usage: cluster.sh wait-members <n> [seconds]"; taba_wait_members "$1" "${2:-120}" ;;
+    wait-topic) [ -n "${1:-}" ] || taba_die "usage: cluster.sh wait-topic <name> [seconds]"; taba_wait_topic "$1" "${2:-60}" ;;
     status) taba_status ;;
     token) taba_create_token "$@" ;;
     topic) taba_ensure_topic "$@" ;;
     cli) TABA_CLI_VERBOSE=1 taba_cli "$@" ;;
-    ""|-h|--help) sed -n '2,35p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
+    ""|-h|--help) sed -n '2,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
     *) echo "unknown command: $cmd (see --help)" >&2; return 2 ;;
   esac
 }

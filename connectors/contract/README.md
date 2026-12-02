@@ -52,9 +52,10 @@ op key=value key=value ... [as=name] [=> expectation expectation ...]
 | `subscribe` | `topic count timeout visibility [failFirst=true]` | `count bodies` |
 | `cancelConsume` | `topic after` | `cancelled fast` |
 | `drain` | `topic count timeout` | `count bodies` (sorted) |
-| `sleep` | `seconds` | |
 
 `bodies` is the text of each message separated by `,`; a message whose content type is `application/octet-stream` shows as `b64:<base64>`. `handle` is consuming **with a handler** (`consume_with`, `consumeWith`, `consume(topic, handler)`...), so `slow` only works if the connector renews the invisibility by itself.
+
+A step never sleeps: it waits for a signal. A message that comes back after its invisibility is a `consume` with a longer `wait` (the node answers the long polling the instant the invisibility ends); what must arrive in the end is `drain` with its `timeout`.
 
 ## A driver
 

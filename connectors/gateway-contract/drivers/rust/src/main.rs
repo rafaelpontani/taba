@@ -528,10 +528,6 @@ async fn op(ctx: &mut Ctx, name: &str, p: &HashMap<String, String>, vars: &HashM
             );
             sqs.set_queue_attributes().queue_url(g("queue")).attributes(QueueAttributeName::Policy, policy).send().await.map(|_| Res::default()).map_err(fail)
         }
-        "sleep" => {
-            tokio::time::sleep(Duration::from_millis((g("seconds").parse::<f64>().unwrap_or(0.0) * 1000.0) as u64)).await;
-            Ok(Res::default())
-        }
         "useCredentials" => {
             let c = ctx.creds.get(&g("name")).cloned().ok_or_else(|| Failure::Other("unknown credentials".into()))?;
             let (a, b) = make_clients(&ctx.args, Some(c)).await;

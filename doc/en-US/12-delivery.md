@@ -3,7 +3,7 @@ title: Message delivery
 summary: How Taba delivers, confirms and redelivers messages — invisibility, ready list, delivery owner, long polling, node channel, ack, delivery limit, dead-letter and fair delivery across groups.
 type: explanation
 status: stable
-verified-on: 2026-11-03 @ cc4da15
+verified-on: 2026-12-01 @ 29b8281
 sources: [crates/taba-node/src/engine/messages, crates/taba-node/src/engine/messages/index, crates/taba-node/src/cluster/replication/messages_api.rs, crates/taba-node/src/cluster/replication/signals.rs, crates/taba-node/src/cluster/channel, crates/taba-node/src/http/messages]
 ---
 
@@ -149,7 +149,7 @@ A 3-node cluster (A, B, C), topic `pedidos` with 6 messages, each node primary o
 | Scenario | What happens |
 |---|---|
 | **1. Local list has a message** | The `GET` reaches A; A is the owner of m1: delivers it (alone on a plain queue, by quorum on FIFO) and returns. No other node is consulted. It is the common case with a full queue |
-| **2. Local list empty, another node has** | A emptied and announced "no ready in `pedidos`"; B and C have the table `{A: no, B: yes, C: yes}` in memory. A draws one (weighted by the reported quantity), calls `take` on B (`POST /cluster/topics/{topic}/messages/take`); B, the owner, does the register + commit and returns the message to A, which passes it on. If B already emptied, A tries C, up to `delivery.take.max-attempts` (default 3) |
+| **2. Local list empty, another node has** | A emptied and announced "no ready in `pedidos`"; B and C have the table `{A: no, B: yes, C: yes}` in memory. A draws one (weighted by the reported quantity), calls `take` on B (`POST /cluster/topics/{topic}/messages/take`); B, the owner, does the register + commit and returns the message to A, which passes it on. If B already emptied, A tries C, up to `delivery.take.max-attempts` (default 3). Only an owner whose channel is **up and not silent** is asked; a channel that has just reopened counts before the peer speaks on it (D247). One whose channel is down is skipped, so while it is down a `GET` without `waitTime` can answer with fewer messages, or none ([D247.1](31-pending-items.md#d247)) |
 | **3. No node has** | A becomes a **local listener** and tells the others, **once**, "`pedidos` has listeners on A". When a ready message arrives on B, B sees the listener on A and sends "there are new messages here"; A calls `take` on B and delivers to the listener. With no message until `waitTime`, it answers empty |
 
 ![Scenario 1: local list](../diagrams/img/en-US/consumption-scenario1-local-list.svg)

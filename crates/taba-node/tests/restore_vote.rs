@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use common::TestNode;
 use common::cluster::{TestCluster, eventually, settled};
+use common::events::events;
 use taba_node::cluster::protocol::MessageRecord;
 use taba_node::cluster::restore::{Manifest, ManifestMember, Status};
 use taba_node::config::DbSynchronous;
@@ -228,9 +229,19 @@ async fn conditions(node: &TestNode) -> String {
         .unwrap()
 }
 
-/// Gives the nodes time to poll each other a few times.
-async fn let_them_poll() {
-    tokio::time::sleep(Duration::from_millis(1800)).await;
+/// Waits for every node to poll the others and take `decision` (`wait`, `held`) in a round that started after this call.
+async fn let_them_poll(cluster: &TestCluster, decision: &str) {
+    let log = events();
+    let mark = log.cursor();
+    for number in 1..=cluster.nodes.len() {
+        let node = cluster.node_id(number);
+        log.wait_after(
+            mark,
+            "taba.restore.round",
+            &[("node", &node), ("decision", decision)],
+        )
+        .await;
+    }
 }
 
 /// UC: UC-RTN-031
@@ -250,7 +261,7 @@ async fn the_cluster_waits_for_the_expected_nodes_then_the_vote_restores_it_and_
 
     begin_all(&cluster);
     publish_fifo(cluster.node(1), "g", "k", r#"{"fifo":1}"#).await;
-    let_them_poll().await;
+    let_them_poll(&cluster, "wait").await;
 
     // Waiting for the expected node: the status has not changed, the FIFO receives and does not deliver, and the
     // condition is visible; the old messages did not start to come back.
@@ -328,7 +339,7 @@ async fn in_strict_mode_the_restoration_stays_held_after_g_until_the_operator_fo
     begin_all(&cluster);
     publish_fifo(cluster.node(2), "g", "k", r#"{"fifo":1}"#).await;
     cluster.clock.advance(Duration::from_secs(6 * 60));
-    let_them_poll().await;
+    let_them_poll(&cluster, "held").await;
 
     // `G` passed and the node did not come back: strict mode holds everything.
     assert!(all_have(&cluster, Status::Restoring));
@@ -523,7 +534,7 @@ async fn a_cluster_stuck_by_the_loss_of_two_nodes_is_released_by_force_and_forci
     begin_all(&cluster);
     publish_fifo(cluster.node(1), "g", "k", r#"{"fifo":1}"#).await;
     cluster.clock.advance(Duration::from_secs(6 * 60));
-    let_them_poll().await;
+    let_them_poll(&cluster, "held").await;
     assert!(all_have(&cluster, Status::Restoring), "stuck after G");
     assert!(!has(&cluster, PLAIN, &a.id));
     assert!(get(cluster.node(1), FIFO).await.is_empty());
@@ -588,7 +599,7 @@ async fn a_message_already_consumed_whose_log_is_on_a_node_that_never_came_back_
     plant_life(&cluster, 2, &o2, &members, None, &[]);
 
     begin_all(&cluster);
-    let_them_poll().await;
+    let_them_poll(&cluster, "wait").await;
     // Before `G` nothing is delivered again, whatever the message is.
     assert!(all_have(&cluster, Status::Restoring));
     assert!(!has(&cluster, PLAIN, &consumed.id));

@@ -368,6 +368,12 @@ Como o cluster retoma do disco depois de uma queda total: [07-cluster.md](07-clu
 |---|---|
 | D246 | **Um teste nunca espera um tempo fixo: espera um estado (`eventually`) ou um evento que o nó emite, e o evento é o mesmo registro de log que o operador lê em produção.** Os eventos de diagnóstico são registros `debug` no target `taba::event`, com nome `taba.<área>.<evento>` (em inglês) e o `node` que os emitiu; `telemetry.logs.events=true` (padrão `false`) os escreve no `stdout` e no OTLP qualquer que seja o `telemetry.logs.level`, uma chave própria porque o `telemetry.logs.level` aceita um nível só e o OTLP o lê como seu máximo. Os testes os leem por um coletor por binário de teste (`tests/common/events.rs`: um cursor marcado antes de agir, `wait_after` com os campos, um prazo de 60 s que é só rede de segurança e falha com os últimos eventos do nó); comparam campos, nunca o texto. Um evento só é criado com o teste que espera por ele, com sua linha em [13-observabilidade.md](13-observabilidade.md#eventos-de-diagnóstico); o `tests/events.rs` falha se um teste espera um nome que o nó não emite ou que o doc 13 não lista, e o `verificar.mjs` falha se o nó emite um `event.name` que o doc 13 não lista. Método: [25-testes.md](25-testes.md#esperar-um-sinal-não-um-tempo). |
 
+## Um GET consulta o dono cujo canal acabou de reabrir (D247)
+
+| Código | Decisão |
+|---|---|
+| D247 | **Um `GET` pede `take` a todo dono com mensagens prontas cujo canal está de pé e não silencioso (`Channels::is_reachable`), inclusive um canal que acabou de reabrir e no qual o par ainda não falou.** Antes, consultava só os donos com canal vivo (`is_live`: o par já tinha falado no link), e no momento depois de uma reconexão um `GET` sem `waitTime` respondia só com as mensagens locais, talvez nenhuma, com mensagens prontas do outro lado ([KI-037](36f-problemas-conhecidos.md#ki-037-dois-testes-do-backup-que-consomem-menos-mensagens-do-que-o-bucket-devolveu)). A votação de exclusão continua com `is_live`. Teste: `tests/replication.rs::a_get_right_after_the_channels_reopen_still_asks_the_other_owners` (UC-ENT-017). O que um `GET` responde enquanto o canal está caído é a [D247.1](31-pendencias.md#d247). |
+
 ## Problemas resolvidos (PRB)
 
 

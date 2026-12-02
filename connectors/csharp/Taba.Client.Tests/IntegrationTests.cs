@@ -237,6 +237,9 @@ namespace Taba.Tests
                 Assert.That(watch.Elapsed, Is.GreaterThanOrEqualTo(TimeSpan.FromSeconds(1.5)), "it waited the waitTime");
 
                 Task<IList<Message>> waiting = _client.ConsumeAsync(topic, new ConsumeOptions { WaitTime = 15, VisibilityTimeout = 30 });
+                // Not a condition of the result: a publish that arrives first is delivered at once too. The pause only
+                // makes the wake-up path likely; the node's waiting gauge is on the operations port, which the
+                // HAProxy does not expose.
                 await Task.Delay(500);
                 watch.Restart();
                 await _client.PublishRawJsonAsync(topic, "{\"arrived\":true}");

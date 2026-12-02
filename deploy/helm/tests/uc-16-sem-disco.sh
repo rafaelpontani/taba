@@ -17,8 +17,8 @@ topic_create uc16
 check "UC-16.4 publica 15 mensagens"                 publish_n uc16 15
 
 # --- um pod cai: volta com o disco vazio, as réplicas mantêm as mensagens -----------------------------------
-K -n "$NS" delete pod "$(fullname)-1" --wait=false >/dev/null
-sleep 5
+# The delete waits for the pod to be gone: until then the old pod could still count as ready.
+K -n "$NS" delete pod "$(fullname)-1" >/dev/null
 wait_nodes 3 600 && wait_healthy 600 && pass "UC-16.5 o nó 1 voltou com o disco vazio e o cluster está saudável" || fail "UC-16.5 o nó 1 não reentrou"
 
 # --- todos os pods caem: o disco de todos se perde e o backup restaura --------------------------------------------

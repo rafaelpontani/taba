@@ -519,10 +519,6 @@ func op(name string, p map[string]string, vars map[string]*result) (*result, err
 		policy := fmt.Sprintf(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"sns.amazonaws.com"},"Action":"sqs:SendMessage","Resource":"%s","Condition":{"ArnEquals":{"aws:SourceArn":"%s"}}}]}`, p["queueArn"], p["topic"])
 		_, err := sqsClient.SetQueueAttributes(ctx, &sqs.SetQueueAttributesInput{QueueUrl: aws.String(p["queue"]), Attributes: map[string]string{"Policy": policy}})
 		return res(), err
-	case "sleep":
-		f, _ := strconv.ParseFloat(p["seconds"], 64)
-		time.Sleep(time.Duration(f * float64(time.Second)))
-		return res(), nil
 	case "useCredentials":
 		c := creds[p["name"]]
 		makeClients(&c)

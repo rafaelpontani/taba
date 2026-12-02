@@ -11,6 +11,7 @@ use serde_json::json;
 
 use common::TestNode;
 use common::cluster::{TestCluster, eventually, eventually_async, host_of, wait_joined};
+use common::events::events;
 use taba_node::cluster::protocol::{MessageRecord, Response};
 use taba_node::cluster::recovery::Recovery;
 use taba_node::cluster::restore::Manifest;
@@ -760,12 +761,20 @@ async fn the_folder_of_a_restored_life_is_deleted_even_if_a_file_in_it_is_held_f
         std::fs::remove_file(&path).is_err(),
         "the held file cannot be deleted"
     );
-    let releaser = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(250));
+    // The handle closes only after the removal failed once and is about to try again.
+    let node = cluster.node_id(1);
+    let mark = events().cursor();
+    let release = async {
+        events()
+            .wait_after(
+                mark,
+                "taba.restore.life_removal_retry",
+                &[("node", &node), ("life", &old)],
+            )
+            .await;
         drop(held);
-    });
-    recovery.drop_lives(&summary).await;
-    releaser.join().unwrap();
+    };
+    tokio::join!(recovery.drop_lives(&summary), release);
     assert!(!dir.exists(), "the folder went once the handle was closed");
     cluster.shutdown().await;
 }

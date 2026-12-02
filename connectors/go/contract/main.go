@@ -496,11 +496,6 @@ var operations = map[string]operation{
 	"subscribe":        opSubscribe,
 	"cancelConsume":    opCancelConsume,
 	"drain":            opDrain,
-	"sleep": func(c *taba.Client, p map[string]string) (result, error) {
-		seconds, _ := strconv.ParseFloat(p["seconds"], 64)
-		time.Sleep(time.Duration(seconds * float64(time.Second)))
-		return result{}, nil
-	},
 }
 
 // ---- the run --------------------------------------------------------------------------------------------

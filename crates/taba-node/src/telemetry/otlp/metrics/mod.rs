@@ -239,7 +239,7 @@ impl Sender {
                 if response.status().is_success() {
                     Ok(())
                 } else {
-                    Err(format!("o coletor respondeu {}", response.status()))
+                    Err(format!("the collector answered {}", response.status()))
                 }
             }
             Self::Grpc { client, headers } => {

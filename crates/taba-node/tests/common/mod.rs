@@ -177,6 +177,7 @@ impl TestNodeBuilder {
             },
         };
         let storage_dir = config.storage.dir.clone();
+        let mark = events::events().cursor();
         let node = node::start(config, deps).await?;
         if profile {
             let shared = node.shared().clone();
@@ -190,17 +191,20 @@ impl TestNodeBuilder {
                 cluster.restoration().status() == taba_node::cluster::restore::Status::Restored
             })
             .await;
+            // The folders of the previous lives go once the restoration resolved them: the node says what it did
+            // with them, and anything but "deleted" would leave them for the next start (KI-005).
             let lives = storage_dir.join(taba_node::storage::messages::MessageStore::LIVES);
-            cluster::eventually(
-                "the folders of the previous lives to be restored",
-                move || {
-                    !lives
-                        .read_dir()
-                        .map(|mut e| e.next().is_some())
-                        .unwrap_or(false)
-                },
-            )
-            .await;
+            if lives.read_dir().is_ok_and(|mut e| e.next().is_some()) {
+                let id = node.node_id();
+                let dropped = events::events()
+                    .wait_after(mark, "taba.restore.lives_dropped", &[("node", &id)])
+                    .await;
+                assert_eq!(
+                    dropped.field("outcome"),
+                    "deleted",
+                    "the folders of the previous lives were not deleted: {dropped}"
+                );
+            }
         }
         let client = Client::builder().no_proxy().build().expect("HTTP client");
         Ok(TestNode {
@@ -284,6 +288,35 @@ impl TestNode {
             .send()
             .await
             .expect("request")
+    }
+
+    /// Advances the manual clock by `by` and waits for a pass of a background task of this node that
+    /// already saw the new instant: `taba.retention.swept` (the sweep: `ttl`, invisibility, dead-letter) or
+    /// `taba.volatile.swept` (a round of the manager of the volatile queues, with the checks it started).
+    pub async fn advance_and_wait(&self, by: std::time::Duration, pass: &str) {
+        use taba_node::core::clock::Clock;
+        let log = events::events();
+        let mark = log.cursor();
+        self.clock.advance(by);
+        let at = self.clock.now_millis();
+        let id = self.node.node_id();
+        log.wait_after_where(mark, pass, &[("node", &id)], events::saw_clock(at))
+            .await;
+    }
+
+    /// Waits until `/metrics` reads `value` in the series `wanted` (as [`series`] names it).
+    pub async fn until_series(&self, wanted: &str, value: f64) {
+        cluster::eventually_async(&format!("{wanted} = {value}"), || async {
+            series(&self.metrics().await, wanted) == Some(value)
+        })
+        .await;
+    }
+
+    /// Waits until `count` `GET`s sleep in long polling. A `GET` is counted only after it joined its topic's
+    /// listener queue, so a message published after this wakes it.
+    pub async fn until_long_polls(&self, count: u32) {
+        self.until_series("taba_delivery_longpoll_waiting", f64::from(count))
+            .await;
     }
 
     /// The text of `GET /metrics`.

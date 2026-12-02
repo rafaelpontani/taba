@@ -23,6 +23,7 @@ use taba_node::core::clock::ManualClock;
 use taba_node::node::NodeError;
 use taba_node::storage::backup::MemoryStore;
 
+use super::events::events;
 use super::{TestNode, TestNodeBuilder};
 
 pub const BALANCER_HOST: &str = "balancer";
@@ -55,8 +56,9 @@ pub fn host_of(number: usize) -> String {
     format!("10.0.0.{number}")
 }
 
-/// The deadline, in seconds, of `eventually` and `eventually_async`.
-pub const WAIT: u64 = 30;
+/// The deadline, in seconds, of `eventually` and `eventually_async`: the same safety net as a wait for an
+/// event (it only costs time when the test has already failed).
+pub const WAIT: u64 = super::events::SAFETY_NET.as_secs();
 
 /// Keeps a port busy between the fall of a node and its return, so the system does not hand it to a node of another
 /// test of the same process (known issue "A restarted test node that loses its port to another test").
@@ -82,13 +84,16 @@ pub fn balancer() -> PeerAddr {
 
 /// Waits for the condition to become true (up to `WAIT` s). The nodes work in their own tasks. The deadline is
 /// generous on purpose: it only costs time when the test has already failed, and a slow or overloaded runner
-/// (arm64 on CI) takes much longer than the developer sees on their machine.
+/// (arm64 on CI) takes much longer than the developer sees on their machine. A failure prints the events the
+/// nodes emitted meanwhile, so the message says what happened instead.
 pub async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
+    let mark = events().cursor();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(WAIT);
     while !condition() {
         assert!(
             tokio::time::Instant::now() < deadline,
-            "waited {WAIT} s for: {what}"
+            "waited {WAIT} s for: {what}; {}",
+            events().latest(mark)
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -100,11 +105,13 @@ where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = bool>,
 {
+    let mark = events().cursor();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(WAIT);
     while !condition().await {
         assert!(
             tokio::time::Instant::now() < deadline,
-            "waited {WAIT} s for: {what}"
+            "waited {WAIT} s for: {what}; {}",
+            events().latest(mark)
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -352,6 +359,28 @@ pub fn definitions_of(cluster: &TestCluster, number: usize) -> Arc<Definitions> 
 
 pub fn signals_of(cluster: &TestCluster, number: usize) -> Arc<Signals> {
     replication_of(cluster.node(number)).signals.clone()
+}
+
+/// How many times the drain of node `number` tried to leave and the register of its exit failed (the others refused or
+/// did not answer): the drain is still `draining` and tries again.
+pub fn leaves_refused(cluster: &TestCluster, number: usize) -> f64 {
+    cluster
+        .node(number)
+        .node
+        .cluster()
+        .expect("the node is in the cluster")
+        .telemetry()
+        .registry
+        .get(
+            &taba_node::telemetry::metrics::CLUSTER_MEMBERSHIP_CHANGES,
+            &[
+                ("taba.operation", "unregister"),
+                ("taba.phase", "register"),
+                ("taba.outcome", "failed"),
+                ("taba.reason", "drain"),
+            ],
+        )
+        .unwrap_or(0.0)
 }
 
 /// The sum of the `name{...}` series of the `/metrics` text whose label contains `label`.

@@ -249,8 +249,7 @@ OPERATIONS = {
       end
     end
     { 'count' => seen.size.to_s, 'bodies' => seen.sort.join(',') }
-  end,
-  'sleep' => ->(_c, p) { sleep(p['seconds'].to_f) && {} || {} }
+  end
 }.freeze
 
 # ---- the run --------------------------------------------------------------------------------------------

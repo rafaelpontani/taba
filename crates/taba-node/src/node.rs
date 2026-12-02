@@ -706,13 +706,14 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
     }
     if let Some(store) = tls.clone() {
         // The folder is re-read from time to time and the certificate in use is watched.
-        let (cancel, interval, warning) = (
+        let (cancel, node, interval, warning) = (
             cancel.clone(),
+            shared.node_id(),
             config.tls.reload_interval,
             config.tls.expiry_warning,
         );
         tasks.spawn(async move {
-            store.run(interval, warning, cancel).await;
+            store.run(node, interval, warning, cancel).await;
             Ok(())
         });
     }
@@ -771,9 +772,9 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         });
     }
     {
-        let cancel = cancel.clone();
+        let (cancel, node) = (cancel.clone(), shared.node_id());
         tasks.spawn(async move {
-            sweeper.run_sweeper(cancel).await;
+            sweeper.run_sweeper(cancel, node).await;
             Ok(())
         });
     }

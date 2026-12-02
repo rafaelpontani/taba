@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use common::events::events;
 use common::real::{
     RealCluster, add_named_pair, anonymous_client, cert_dir, client_of, connect, get, ip_of,
     new_pair, trust_certs_of,
@@ -183,6 +184,7 @@ async fn rotation_needs_no_restart_the_new_pair_is_trusted_first_and_presented_w
         .add_node(&[("TABA_CLUSTER_TLS_RELOAD_INTERVAL", "200ms")])
         .await;
     let addr = cluster.cluster_addr(1);
+    let node = cluster.node(1).node.node_id();
 
     // The client knows the server's certificate and already has pair B, which only starts in 3 s.
     let client_certs = tempfile::tempdir().unwrap();
@@ -206,31 +208,42 @@ async fn rotation_needs_no_restart_the_new_pair_is_trusted_first_and_presented_w
     );
 
     // The operator adds B to the server's folder: it starts trusting B (without restarting), but
-    // keeps presenting A.
+    // keeps presenting A. A reload that read the folder halfway does not count: the wait is for the
+    // one that took both pairs.
+    let mark = events().cursor();
     std::fs::write(certs.path().join("b.crt"), &b_pem).unwrap();
     std::fs::copy(
         client_certs.path().join("b.key"),
         certs.path().join("b.key"),
     )
     .unwrap();
-    tokio::time::sleep(Duration::from_millis(700)).await;
+    events()
+        .wait_after(
+            mark,
+            "taba.tls.reloaded",
+            &[("node", &node), ("outcome", "applied"), ("pairs", "2")],
+        )
+        .await;
     let (probe, _) = client_of(certs.path());
     let still_a = get(addr, probe.clone(), "/cluster/nodes").await.unwrap();
     assert_eq!(still_a.server_cert, a_der, "still presents A");
 
     // When B's date arrives, all start presenting B on their own: the client is accepted and the
-    // server presents B.
-    let mut accepted = false;
-    for _ in 0..80 {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+    // server presents B. B's start is a date on the real clock, so this polls the handshake (the
+    // deadline is only a safety net).
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
         if let Ok(reply) = get(addr, client_config.clone(), "/cluster/nodes").await
             && reply.status == 200
         {
-            accepted = true;
             break;
         }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "after B's start the client starts to be accepted"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert!(accepted, "after B's start the client starts to be accepted");
     // Each side picks the pair to present on its own clock, in seconds: the handshake that was accepted may have
     // crossed B's start (the server picked A an instant before the client picked B). The next one starts after it.
     let switched = get(addr, client_config.clone(), "/cluster/nodes")
@@ -249,8 +262,15 @@ async fn rotation_needs_no_restart_the_new_pair_is_trusted_first_and_presented_w
 
     // A reload with the broken folder is refused: the previous set applies.
     let (still, _) = client_of(certs.path());
+    let mark = events().cursor();
     std::fs::write(certs.path().join("junk.crt"), "this is not PEM").unwrap();
-    tokio::time::sleep(Duration::from_millis(700)).await;
+    events()
+        .wait_after(
+            mark,
+            "taba.tls.reloaded",
+            &[("node", &node), ("outcome", "refused")],
+        )
+        .await;
     assert_eq!(
         get(addr, still, "/cluster/nodes").await.unwrap().status,
         200,

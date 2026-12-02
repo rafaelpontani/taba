@@ -8,12 +8,13 @@
 //! idempotent by `operationId`.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::core::ring::Ring;
+use crate::telemetry::EVENT_TARGET;
 
 /// How many already-decided operations the node remembers, to repeat the answer of a repeated `commit` or
 /// `rollback` instead of saying the operation is unknown.
@@ -172,6 +173,8 @@ pub struct Membership {
     /// `write.pending.ttl`: after it a register with neither commit nor rollback disappears by itself.
     pending_ttl: Duration,
     virtual_nodes: u32,
+    /// The ID of the node that keeps this table, for the diagnostic events.
+    node: OnceLock<String>,
 }
 
 impl Membership {
@@ -180,7 +183,13 @@ impl Membership {
             inner: Mutex::new(Inner::default()),
             pending_ttl,
             virtual_nodes,
+            node: OnceLock::new(),
         }
+    }
+
+    /// The node that keeps this table (its ID never changes): it names the diagnostic events.
+    pub fn set_node(&self, node_id: &str) {
+        let _ = self.node.set(node_id.to_owned());
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -593,6 +602,11 @@ impl Membership {
         now: SystemTime,
     ) -> Result<MemberTable, MembershipError> {
         let excluded = matches!(change, Change::Exclude { .. });
+        let (kind, member) = match &change {
+            Change::Add(m) => ("add", m.node_id.clone()),
+            Change::Remove { node_id } => ("remove", node_id.clone()),
+            Change::Exclude { node_id } => ("exclude", node_id.clone()),
+        };
         let mut frozen = std::mem::take(&mut inner.frozen);
         let mut inner_departed = std::mem::take(&mut inner.departed);
         let mut excluded_members = std::mem::take(&mut inner.excluded);
@@ -638,6 +652,14 @@ impl Membership {
         table.version += 1;
         table.sort();
         let table = table.clone();
+        tracing::debug!(target: EVENT_TARGET, {
+            "event.name" = "taba.members.changed",
+            node = self.node.get().map_or("", String::as_str),
+            version = table.version,
+            change = kind,
+            member = %member,
+            members = %table.members.iter().map(|m| m.node_id.as_str()).collect::<Vec<_>>().join(","),
+        }, "the member table changed");
         inner.excluded = excluded_members;
         inner.departed = inner_departed;
         inner.frozen = frozen;
@@ -694,7 +716,7 @@ impl Membership {
                 }
             });
             if !fits {
-                tracing::warn!(%operation_id, version = current + 1, "member change that does not fit the table: ignored");
+                tracing::warn!(node = self.node.get().map_or("", String::as_str), %operation_id, version = current + 1, ?change, "member change that does not fit the table: ignored");
                 continue;
             }
             let Ok(table) = self.apply_change(inner, change.clone(), now) else {

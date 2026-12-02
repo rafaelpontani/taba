@@ -84,9 +84,8 @@ taba_ensure_topic csharp-fan-a --type queue
 taba_ensure_topic csharp-fan-b --type queue --fifo
 taba_ensure_topic csharp-fan --type distributor --prefix csharp-fan-
 
-# Creation only responds after the quorum, but the nodes sync the definition through messages: give it a
-# moment so HAProxy can land on any of them.
-sleep 2
+# HAProxy can send a test to any node: each one must know every queue.
+for topic in csharp-shared csharp-shared-fifo csharp-fan-a csharp-fan-b csharp-fan; do taba_wait_topic "$topic"; done
 
 # --- 3. the tests -------------------------------------------------------------------------------
 

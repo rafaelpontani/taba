@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use common::TestNode;
 use common::cluster::{TestCluster, eventually, host_of, pause_sync, start_isolated, wait_phase};
+use common::events::events;
 use taba_node::cluster::members::MemberState;
 use taba_node::cluster::protocol::{Request, Response, StreamQuery};
 use taba_node::cluster::state::NodeState;
@@ -272,6 +273,8 @@ async fn no_other_membership_change_takes_effect_until_the_syncing_node_is_ready
     wait_phase(cluster.node(third), "replay").await;
 
     // A fourth node asks to join, and node 2's drain asks to leave: both wait.
+    let log = events();
+    let mark = log.cursor();
     let fourth = {
         let builder = cluster.builder(4, false);
         cluster.spawn_node(builder).await.expect("starts")
@@ -284,7 +287,16 @@ async fn no_other_membership_change_takes_effect_until_the_syncing_node_is_ready
         .await
         .unwrap();
     assert_eq!(drain.status(), 202);
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    // The join's coordinator holds the request, and node 2's drain asks to leave: refused at the register, or waiting
+    // for its turn when node 2 is the one coordinating the join.
+    log.wait_after(
+        mark,
+        "taba.members.join_waiting",
+        &[("member", &cluster.node_id(fourth))],
+    )
+    .await;
+    log.wait_after(mark, "taba.drain.leaving", &[("node", &cluster.node_id(2))])
+        .await;
     let table = cluster.table(1).unwrap();
     assert_eq!(table.members.len(), 3, "nothing changed: {table:?}");
     assert!(table.member(&cluster.node_id(fourth)).is_none());
@@ -597,8 +609,18 @@ async fn a_node_that_lost_a_block_keeps_its_messages_until_the_whole_cluster_is_
     let number = start_isolated(&mut cluster, &[("TABA_REPLICATION_FACTOR", "2")]).await;
     let gate = pause_sync(&cluster, number, "replay");
     wait_phase(cluster.node(number), "replay").await;
-    // With the new node syncing, no one deletes anything: if it fails, the ring goes back to the previous one.
-    tokio::time::sleep(Duration::from_millis(700)).await;
+    // With the new node syncing, no one deletes anything: if it fails, the ring goes back to the previous one. Both
+    // old nodes run their cleanup and decide to wait.
+    let log = events();
+    let mark = log.cursor();
+    for n in 1..=2 {
+        log.wait_after(
+            mark,
+            "taba.sync.cleanup",
+            &[("node", &cluster.node_id(n)), ("outcome", "wait")],
+        )
+        .await;
+    }
     assert_eq!(held(cluster.node(1), "orders", &ids), 40);
     assert_eq!(held(cluster.node(2), "orders", &ids), 40);
 

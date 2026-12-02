@@ -5925,6 +5925,7 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Level:** C  
 **Tests:**
   - `tests/replication.rs::a_get_on_any_node_delivers_what_the_other_nodes_own`
+  - `tests/replication.rs::a_get_right_after_the_channels_reopen_still_asks_the_other_owners`
 
 ---
 

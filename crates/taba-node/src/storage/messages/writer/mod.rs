@@ -166,7 +166,7 @@ thread_local! {
 /// As escritas de um escopo adiado que ainda podem estar na fila: [`wait`](Self::wait) espera o commit delas.
 /// Largado sem esperar, espera do mesmo jeito (e só registra um erro).
 #[derive(Debug, Default)]
-#[must_use = "as escritas só estão garantidas depois de wait()"]
+#[must_use = "the writes are only guaranteed after wait()"]
 pub struct Written(Tickets);
 
 impl Written {

@@ -609,7 +609,7 @@ impl Backup {
         for (id, _, liveness) in self.observed() {
             if liveness == super::Liveness::Dead && !members.contains(&id) {
                 let deleted = self.store.delete(&keys::node(&id)).await;
-                self.note("DELETE do batimento morto", &deleted);
+                self.note("dead heartbeat DELETE", &deleted);
             }
         }
     }

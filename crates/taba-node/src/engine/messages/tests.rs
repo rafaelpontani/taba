@@ -57,6 +57,19 @@ fn harness() -> Harness {
     harness_with(&[])
 }
 
+/// Waits until `count` `GET`s sleep in long polling. A `GET` is counted only after it joined its topic's listener
+/// queue, so a message published after this wakes them, in the order they arrived.
+async fn until_waiting(h: &Harness, count: i64) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    while h.messages.observe_node().longpoll_waiting != count {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "waited 60 s for {count} GETs in long polling"
+        );
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}
+
 fn queue(name: &str) -> CreateTopic {
     CreateTopic {
         name: name.into(),
@@ -720,7 +733,7 @@ async fn long_polling_returns_as_soon_as_a_message_arrives() {
         let h = h.clone();
         tokio::spawn(async move { consume(&h, "orders", q(Some("5"), None, Some("20"))).await })
     };
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    until_waiting(&h, 1).await;
     assert!(!waiter.is_finished(), "still waiting");
     publish_ok(&h, "orders", "1");
 
@@ -761,7 +774,7 @@ async fn long_polling_notices_a_message_whose_invisibility_ends() {
         let h = h.clone();
         tokio::spawn(async move { consume(&h, "orders", q(None, None, Some("20"))).await })
     };
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    until_waiting(&h, 1).await;
     h.clock.advance(Duration::from_secs(1));
     let got = tokio::time::timeout(Duration::from_secs(5), waiter)
         .await
@@ -779,7 +792,7 @@ async fn deleting_the_topic_ends_a_long_poll_with_not_found() {
         let h = h.clone();
         tokio::spawn(async move { consume_err(&h, "orders", q(None, None, Some("20"))).await })
     };
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    until_waiting(&h, 1).await;
     h.topics.delete("orders").await.unwrap();
     let code = tokio::time::timeout(Duration::from_secs(5), waiter)
         .await
@@ -983,7 +996,7 @@ async fn visibility_zero_releases_the_message_at_once_and_wakes_a_long_poll() {
         let h = h.clone();
         tokio::spawn(async move { consume(&h, "orders", q(None, None, Some("20"))).await })
     };
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    until_waiting(&h, 1).await;
 
     let up = h
         .messages
@@ -1299,7 +1312,7 @@ async fn the_background_sweeper_moves_messages_without_anyone_consuming() {
     let sweeper = {
         let messages = h.messages.clone();
         let cancel = cancel.clone();
-        tokio::spawn(async move { messages.run_sweeper(cancel).await })
+        tokio::spawn(async move { messages.run_sweeper(cancel, "node".to_owned()).await })
     };
     // Whoever waits on the dead-letter (long polling) is woken by the move.
     let got = tokio::time::timeout(
@@ -1887,7 +1900,7 @@ async fn any_get_counts_with_or_without_messages_and_a_long_poll_counts_from_its
     let messages = h.messages.clone();
     let poll =
         tokio::spawn(async move { messages.consume("queue", q(None, None, Some("2"))).await });
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    until_waiting(&h, 1).await;
     // The `GET` is still waiting, and the instant was already recorded at the start.
     h.clock.advance(Duration::from_secs(40));
     assert!(
@@ -2339,25 +2352,25 @@ async fn waiting_gets_are_served_in_the_order_they_arrived() {
         })
     };
     let first = spawn_wait(&h);
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    until_waiting(&h, 1).await;
     let second = spawn_wait(&h);
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    until_waiting(&h, 2).await;
     let third = spawn_wait(&h);
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    until_waiting(&h, 3).await;
 
+    // Each publication wakes only the first in the listener queue. A `GET` woken out of turn would find nothing,
+    // go back to the end of the queue and take a later message, which the ids below catch.
     let a = publish_ok(&h, "orders", "1");
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(
-        first.is_finished(),
+    assert_eq!(
+        first.await.unwrap().unwrap()[0].id,
+        a,
         "the first in the listener queue takes the message"
     );
-    assert!(!second.is_finished() && !third.is_finished());
-    assert_eq!(first.await.unwrap().unwrap()[0].id, a);
+    until_waiting(&h, 2).await;
 
     let b = publish_ok(&h, "orders", "2");
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(second.is_finished() && !third.is_finished());
     assert_eq!(second.await.unwrap().unwrap()[0].id, b);
+    until_waiting(&h, 1).await;
 
     let c = publish_ok(&h, "orders", "3");
     assert_eq!(third.await.unwrap().unwrap()[0].id, c);
@@ -2377,9 +2390,9 @@ async fn one_publish_with_several_messages_wakes_the_next_waiting_get_too() {
         })
     };
     let first = spawn_wait(&h);
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    until_waiting(&h, 1).await;
     let second = spawn_wait(&h);
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    until_waiting(&h, 2).await;
     publish_ok(&h, "orders", "1");
     publish_ok(&h, "orders", "2");
     let got_first = tokio::time::timeout(Duration::from_secs(2), first)

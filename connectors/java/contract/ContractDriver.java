@@ -402,10 +402,6 @@ public final class ContractDriver {
             Collections.sort(seen);
             return fields("count", String.valueOf(seen.size()), "bodies", String.join(",", seen));
         });
-        ops.put("sleep", (c, p) -> {
-            Thread.sleep((long) (Double.parseDouble(p.get("seconds")) * 1000));
-            return new HashMap<>();
-        });
         return ops;
     }
 

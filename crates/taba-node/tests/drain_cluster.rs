@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use common::cluster::{NO_VOTE, QUIET, TestCluster, eventually, eventually_async, signals_of};
+use common::events::events;
 use common::{TestNode, error_code};
 use taba_node::cluster::protocol::Keepalive;
 
@@ -227,7 +228,10 @@ async fn canceling_before_the_node_left_keeps_it_in_the_cluster() {
     cluster.network.isolate("10.0.0.3");
     let node3 = cluster.node(3);
     start_drain(node3).await;
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    eventually("node 3's leave to fail", || {
+        common::cluster::leaves_refused(&cluster, 3) >= 1.0
+    })
+    .await;
     assert_eq!(drain_state(node3).await, "draining");
     assert_eq!(cluster.table(3).unwrap().members.len(), 3);
 
@@ -286,34 +290,22 @@ async fn after_leaving_the_node_returns_as_a_new_node_with_a_new_id() {
 #[tokio::test]
 async fn canceling_a_drain_that_is_leaving_is_a_conflict() {
     let cluster = TestCluster::start(3).await;
-    // The unregistration commit gets stuck: the exit is decided but does not finish.
-    cluster.network.set_delay(Duration::from_millis(150));
+    // The unregistration is held at the peers: the exit is decided but does not finish.
+    cluster.network.hold_kind("unregister");
     let node3 = cluster.node(3);
+    let log = events();
+    let mark = log.cursor();
     start_drain(node3).await;
-    let mut conflict = false;
-    for _ in 0..40 {
-        let response = node3
-            .client
-            .delete(node3.operations_url("/node/drain"))
-            .send()
-            .await
-            .unwrap();
-        if response.status() == 409 {
-            assert_eq!(error_code(response, 409).await, "drain.conflict");
-            conflict = true;
-            break;
-        }
-        // The cancellation went through (the drain was still emptying the memory): it starts again.
-        if drain_state(node3).await == "active" {
-            start_drain(node3).await;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert!(
-        conflict,
-        "there should have been a window with the exit in progress"
-    );
-    cluster.network.set_delay(Duration::ZERO);
+    log.wait_after(mark, "taba.drain.leaving", &[("node", &cluster.node_id(3))])
+        .await;
+    let response = node3
+        .client
+        .delete(node3.operations_url("/node/drain"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(error_code(response, 409).await, "drain.conflict");
+    cluster.network.release_kind("unregister");
     cluster.shutdown().await;
 }
 
@@ -341,7 +333,14 @@ async fn a_draining_node_answers_take_empty_and_the_peers_stop_asking() {
         cluster.network.lose_kind(host, "unregister", 1_000_000);
     }
     start_drain(node3).await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    // The signal of the drain reached the peers: from here on they do not ask it for a `take`.
+    let id3 = cluster.node_id(3);
+    eventually("the peers know node 3 drains", || {
+        [1, 2]
+            .iter()
+            .all(|&n| signals_of(&cluster, n).is_draining(&id3))
+    })
+    .await;
     assert_eq!(drain_state(node3).await, "draining");
 
     // A `take` that still arrives is answered empty, even with ready messages.
@@ -424,8 +423,12 @@ async fn while_it_drains_the_node_writes_every_new_replica_straight_to_disk() {
     for host in ["10.0.0.1", "10.0.0.2"] {
         cluster.network.lose_kind(host, "unregister", 1_000_000);
     }
+    let log = events();
+    let mark = log.cursor();
     start_drain(node3).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // The node asks to leave only once all its memory is on disk.
+    log.wait_after(mark, "taba.drain.leaving", &[("node", &cluster.node_id(3))])
+        .await;
     assert_eq!(messages.pending(), 0, "the memory all went to disk");
     let disk_before = messages.storage_stats().disk_messages;
     assert!(disk_before > 0);

@@ -1252,6 +1252,13 @@ impl ClusterMessages {
                 if let Err(error) = &moved {
                     tracing::warn!(topic = %job.topic, id = %job.id, %error, "move to the dead-letter not completed");
                 }
+                tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                    "event.name" = "taba.dead_letter.move_ended",
+                    node = %me.service.node_id(),
+                    "messaging.destination.name" = %job.topic,
+                    "message.id" = %job.id,
+                    outcome = if moved.is_ok() { "moved" } else { "failed" },
+                }, "the move to the dead-letter ended");
                 let messages = me.messages.clone();
                 let _ = tokio::task::spawn_blocking(move || {
                     messages.dead_letter_done(&job.topic, &job.id, moved.is_ok());

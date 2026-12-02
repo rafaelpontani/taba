@@ -22,6 +22,7 @@ use super::service::ClusterService;
 use super::state::{DrainState, NodeState};
 use super::transport::CallError;
 use crate::core::error::ErrorCode;
+use crate::telemetry::EVENT_TARGET;
 
 /// The cluster keeps at least this many active nodes after each drain of the upgrade.
 pub const MIN_ACTIVE_AFTER_DRAIN: usize = 3;
@@ -381,7 +382,19 @@ impl ClusterService {
             }),
             drain_deadline: self.rules().upgrade_drain_deadline,
         };
-        match decide(&view) {
+        let decision = decide(&view);
+        let (outcome, detail) = match &decision {
+            Decision::Idle => ("idle", ""),
+            Decision::Wait(reason) => ("wait", *reason),
+            Decision::Drain(node_id) => ("drain", node_id.as_str()),
+            Decision::Stalled(node_id) => ("stalled", node_id.as_str()),
+        };
+        tracing::debug!(
+            target: EVENT_TARGET,
+            { "event.name" = "taba.upgrade.decided", node = %me, outcome, detail },
+            "upgrade round decided"
+        );
+        match decision {
             Decision::Idle | Decision::Wait(_) => {
                 if view.pending.is_none() {
                     upgrade.set_stalled(None);

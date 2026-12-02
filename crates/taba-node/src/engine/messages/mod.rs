@@ -2192,10 +2192,15 @@ impl Messages {
     /// One pass of the sweep over all the queues: deletes what expired by `ttl` and sends
     /// to the dead-letter what used up its deliveries. Each node does its own, propagating nothing.
     pub fn sweep(&self) {
+        self.sweep_pass();
+    }
+
+    /// The same pass; `false` when it did not run (the previous life's disk is still kept).
+    fn sweep_pass(&self) -> bool {
         // While the previous life's disk waits for the restart recovery it is not this node's: reading it here would
         // load its messages into the state of a topic, and holding its files would keep the move away from them.
         if self.keep_old_disk.load(Ordering::SeqCst) {
-            return;
+            return false;
         }
         let now = self.clock.now_millis();
         let mut names: Vec<String> = self
@@ -2221,6 +2226,7 @@ impl Messages {
                 Err(_) => self.drop_topic(&name),
             }
         }
+        true
     }
 
     /// On the FIFO queue: deletes the deduplication keys that left the window and the short rows with an
@@ -2287,8 +2293,13 @@ impl Messages {
 
     /// The sweep task, until `cancel`. The interval is `retention.sweep.interval`, but
     /// it never exceeds 1 s: the same pass takes to the dead-letter the message whose invisibility
-    /// expired, and whoever consumes the dead-letter should not wait for the whole interval.
-    pub async fn run_sweeper(self: Arc<Self>, cancel: tokio_util::sync::CancellationToken) {
+    /// expired, and whoever consumes the dead-letter should not wait for the whole interval. `node` names the
+    /// node in the events.
+    pub async fn run_sweeper(
+        self: Arc<Self>,
+        cancel: tokio_util::sync::CancellationToken,
+        node: String,
+    ) {
         let period = self.rules.sweep_interval.min(Duration::from_secs(1));
         let mut ticker = tokio::time::interval(period);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -2299,12 +2310,22 @@ impl Messages {
             tokio::select! {
                 () = cancel.cancelled() => return,
                 _ = ticker.tick() => {
+                    // Read before the pass: the pass sees this instant or a later one.
+                    let now = self.clock.now_millis();
                     let this = self.clone();
-                    let _ = tokio::task::spawn_blocking(move || {
-                        this.sweep();
+                    let ran = tokio::task::spawn_blocking(move || {
+                        let ran = this.sweep_pass();
                         this.flush_excluded();
+                        ran
                     })
                     .await;
+                    if matches!(ran, Ok(true)) {
+                        tracing::debug!(
+                            target: crate::telemetry::EVENT_TARGET,
+                            { "event.name" = "taba.retention.swept", node = %node, now },
+                            "sweep pass ended"
+                        );
+                    }
                     // The trim runs beside the sweep (its pauses take seconds); one at a time.
                     if last_trim.elapsed() >= EXCLUDED_TRIM_EVERY && trim.as_ref().is_none_or(|t| t.is_finished()) {
                         let this = self.clone();
@@ -2694,7 +2715,7 @@ impl Messages {
                                 Some(body) => (meta, body.into()),
                                 None => {
                                     // Row without a file (a crash in the middle of writing): lost.
-                                    tracing::error!(topic = %name, id = %id, "corpo sumiu do disco");
+                                    tracing::error!(topic = %name, id = %id, "the body is gone from the disk: the message is lost");
                                     let _ = self.store.remove(name, &id);
                                     state.index.remove(&id);
                                     continue;
@@ -3946,7 +3967,7 @@ impl Messages {
                                 (meta, body.into())
                             }
                             None => {
-                                tracing::error!(topic = %name, id = %id, "corpo sumiu do disco");
+                                tracing::error!(topic = %name, id = %id, "the body is gone from the disk: the message is lost");
                                 let _ = self.store.remove(name, &id);
                                 state.index.remove(&id);
                                 continue;

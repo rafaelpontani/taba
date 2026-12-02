@@ -589,10 +589,10 @@ test('every operation is asynchronous and returns a promise', () =>
 /// UC: UC-CNT-020
 test('aborting the signal cancels the call without a client error', () =>
   withClient({}, async (client, server) => {
-    server.fallback({ hang: true });
     const controller = new AbortController();
+    // Aborted when the request reaches the server: the call is in flight.
+    server.fallback(() => { controller.abort(); return { hang: true }; });
     const pending = client.consume('q', { waitTime: 20, signal: controller.signal });
-    setTimeout(() => controller.abort(), 50);
     await assert.rejects(pending, (e) => !(e instanceof TabaError) && e.name === 'AbortError');
     assert.equal(server.requests.length, 1);
 
@@ -629,9 +629,9 @@ test('subscribe acks only what the handler accepted and stops on abort', () =>
 /// UC: UC-CNT-031
 test('subscribe ends without an error when aborted during the long polling', () =>
   withClient({}, async (client, server) => {
-    server.fallback({ hang: true });
     const controller = new AbortController();
-    setTimeout(() => controller.abort(), 50);
+    // Aborted when the long polling reaches the server.
+    server.fallback(() => { controller.abort(); return { hang: true }; });
     await client.subscribe('q', undefined, async () => {}, { signal: controller.signal });
     assert.equal(server.requests.length, 1);
   }));

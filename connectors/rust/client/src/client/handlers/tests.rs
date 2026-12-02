@@ -84,8 +84,12 @@ fn consume_with_renews_the_visibility_while_the_handler_runs_and_lets_it_change(
     client
         .consume_with("orders", &options, |d| {
             assert_eq!(d.lease_seconds(), 1);
-            // The renewal comes every third of 1 s.
-            std::thread::sleep(Duration::from_millis(550));
+            // The renewal comes every third of 1 s: the handler returns once it has come, well before the next.
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while !methods(&mock).iter().any(|m| m == "PUT") {
+                assert!(std::time::Instant::now() < deadline, "no renewal in 10 s");
+                std::thread::sleep(Duration::from_millis(5));
+            }
             Ok(())
         })
         .unwrap();

@@ -358,11 +358,6 @@ def op_allowSnsToSend(p):
     return {}
 
 
-def op_sleep(p):
-    time.sleep(float(p["seconds"]))
-    return {}
-
-
 def op_useCredentials(p):
     make_clients(CREDS[p["name"]])
     return {}

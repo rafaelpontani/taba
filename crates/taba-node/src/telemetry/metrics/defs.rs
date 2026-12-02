@@ -75,7 +75,7 @@ pub static PROCESS_THREAD_COUNT: Def = def(
     "process.thread.count",
     Kind::UpDownCounter,
     "{thread}",
-    "Threads do sistema operacional do processo.",
+    "Operating system threads of the process.",
 );
 pub static PROCESS_OPEN_FILES: Def = def(
     "process.open_file_descriptor.count",
@@ -351,7 +351,7 @@ pub static WRITE_RECEIVED: Def = def(
     "taba.write.received",
     Kind::Counter,
     "{message}",
-    "Registros, commits e rollbacks recebidos.",
+    "Registers, commits and rollbacks received.",
 );
 pub static WRITE_PENDING: Def = def(
     "taba.write.pending",

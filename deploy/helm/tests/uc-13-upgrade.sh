@@ -14,17 +14,16 @@ check "UC-13.3 publica 14 mensagens"                 publish_n uc13 14
 
 SECRET_RV=$(K -n "$NS" get secret "$(secrets_name)" -o jsonpath='{.metadata.resourceVersion}')
 OLD_REV=$(K -n "$NS" get sts "$(fullname)" -o jsonpath='{.status.currentRevision}')
-MIN_READY=3
-( while :; do
-    r=$(K -n "$NS" get sts "$(fullname)" -o jsonpath='{.status.readyReplicas}' 2>/dev/null)
-    echo "${r:-0}" >>"${TMPDIR:-/tmp}/uc13-ready.$$"; sleep 2
-  done ) &
-SAMPLER=$!
+# Every ready count the StatefulSet goes through, from a watch (samples could miss a brief drop).
+SEEN="${TMPDIR:-/tmp}/uc13-ready.$$"
+watch_sts readyReplicas "$SEEN" &
+WATCH=$!
 log "helm upgrade: muda message.max-bytes (checksum da config muda → rollout)"
 H upgrade "$REL" "$CHART" -n "$NS" -f "$CI/uc-13-upgrade.yaml" --set "image.tag=$TAG" --set config.message.max-bytes=2MB --wait --timeout 15m >&2
 UP=$?
-kill "$SAMPLER" 2>/dev/null; wait "$SAMPLER" 2>/dev/null
-MIN_READY=$(sort -n "${TMPDIR:-/tmp}/uc13-ready.$$" | head -n1); rm -f "${TMPDIR:-/tmp}/uc13-ready.$$"
+kill "$WATCH" 2>/dev/null; wait "$WATCH" 2>/dev/null
+# No readyReplicas (an empty line) is zero ready.
+MIN_READY=$(sed 's/^$/0/' "$SEEN" | sort -n | head -n1); rm -f "$SEEN"
 
 check "UC-13.4 helm upgrade concluiu"                test "$UP" = 0
 check "UC-13.5 o StatefulSet trocou de revisão"      test "$(K -n "$NS" get sts "$(fullname)" -o jsonpath='{.status.currentRevision}')" != "$OLD_REV"

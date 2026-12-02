@@ -3,7 +3,7 @@ title: "Known issues: fixed"
 summary: "The intermittent tests and known issues already fixed, kept as history and for when one comes back: each with its cause, fix, verification and the history of occurrences and attempts. The open ones are in 36a."
 type: reference
 status: partial
-verified-on: 2026-11-17 @ f30a4f9
+verified-on: 2026-12-01 @ 29b8281
 sources: [connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
@@ -18,6 +18,7 @@ This file holds the sections of the issues already **fixed**, as history and for
 | KI-041 | [A chaos run that did nothing because every first publication waited for a mute node](#ki-041-a-chaos-run-that-did-nothing-because-every-first-publication-waited-for-a-mute-node) | Fixed | 2026-11-28 | 2026-11-28 |
 | KI-040 | [The Java drivers of the gateway contract that do not find the Maven dependency plugin](#ki-040-the-java-drivers-of-the-gateway-contract-that-do-not-find-the-maven-dependency-plugin) | Fixed | 2026-11-26 | 2026-11-26 |
 | KI-039 | [A drained node checked for the old message after the synchronization had brought it back](#ki-039-a-drained-node-checked-for-the-old-message-after-the-synchronization-had-brought-it-back) | Fixed | 2026-11-26 | 2026-11-26 |
+| KI-037 | [Two backup tests that consume fewer messages than the bucket gave back](#ki-037-two-backup-tests-that-consume-fewer-messages-than-the-bucket-gave-back) | Fixed | 2026-11-17 | 2026-12-01 |
 | KI-036 | [A grep -q at the end of a pipe that fails a check that passed](#ki-036-a-grep--q-at-the-end-of-a-pipe-that-fails-a-check-that-passed) | Fixed | 2026-11-17 | 2026-11-17 |
 | KI-035 | [Java drivers of the gateway contract that share the whole Maven folder](#ki-035-java-drivers-of-the-gateway-contract-that-share-the-whole-maven-folder) | Fixed | 2026-11-17 | 2026-11-17 |
 | KI-033 | [A pending register on the secondary checked before it arrived](#ki-033-a-pending-register-on-the-secondary-checked-before-it-arrived) | Fixed | 2026-11-10 | 2026-11-10 |
@@ -104,6 +105,23 @@ This file holds the sections of the issues already **fixed**, as history and for
 | Date | Event |
 |---|---|
 | 2026-11-26 | Failed once in the CI of pull request #134; cause read from `rejoin_as_new` and confirmed by checking after the node is active (fails every time); the test checks a message only the node had; 60 runs with no failure. |
+
+## KI-037: Two backup tests that consume fewer messages than the bucket gave back
+
+**Status:** Fixed · **Found on:** 2026-11-17 · **Fixed on:** 2026-12-01
+
+- **Test:** `tests/backup.rs::a_full_disk_evicts_the_bodies_already_in_s3_and_reading_one_goes_back_to_the_bucket` (UC-BKP-028, UC-BKP-029) and `tests/backup.rs::after_a_crash_the_survivor_waits_for_the_heartbeats_to_expire_and_restores` (UC-BKP-022, UC-BKP-023, UC-BKP-026), both in the same run; the hunt also caught `a_message_acked_before_the_journal_reaches_the_bucket_does_not_come_back_from_s3` (UC-BKP-046) with the same cause.
+- **Symptom:** the first ends with `assertion left == right failed, left: 1, right: 6` on the `consume` after the eviction (one message of six); the second with `waited 30 s for: the 6 messages to come back`; the third with an empty `consume` (`index out of bounds: the len is 0`). Seen in the `Server (build and tests, amd64)` job of the `release.yml` of v0.3.19-rc.1 (run 44198194183), and 3 times in 144 runs of the `backup` binary under `docker/hang-hunt.sh` (8 processes at once).
+- **Cause:** a `GET` without `waitTime` asks for a `take` only the owners whose channel is live (`Signals::ready_peers`). Under load the channels of the test's cluster dropped and reopened (every direction within 4 ms) 20 to 30 ms before the `GET`: the peers had not spoken on the new links yet, so the `GET` skipped both owners and answered with what the node had itself (nothing, in the kept log: `local=0 peers=[]` with 6 messages on the other two nodes). The bodies coming back from S3 were not involved. The tests expected one `GET` to bring every message; the second hid each partial batch for 300 s, so it could never count 6 again.
+- **Fix (2026-12-01, in the tests):** `consume_until` adds the batches up until every message came (a state, not a number of tries), in the three tests and in the five others of `backup.rs` that expected every message from one `GET` (`publishing_never_waits_for_s3…`, `the_journal_keeps_the_last_state…`, which the verification hunt caught twice, `a_message_consumed_before_the_delay…`, `a_planned_stop_flushes_everything…` and `volatile_queues_and_dead_letters_are_backed_up_too`). The behavior of the server is documented in [12-delivery.md](12-delivery.md#the-three-scenarios), and the server was fixed too: a `GET` now asks an owner whose channel has just reopened ([D247](30-decisions.md#a-get-asks-the-owner-whose-channel-has-just-reopened-d247), test `tests/replication.rs::a_get_right_after_the_channels_reopen_still_asks_the_other_owners`, which failed 3 times in 3 without the fix and passed 20 in 20 with it, 4 processes at once). What a `GET` answers while the channel is down is [D247.1](31-pending-items.md#d247).
+- **Verification:** the hunt of the whole `backup` binary (25 rounds of 8 processes, with the full suite running on the same machine in rounds 5 to 7) had no failure of the tests of this issue; the two failures of `the_journal_keeps_the_last_state…` it caught were the same single `consume`, fixed. After that fix, 15 more rounds of 8 processes (120 runs) passed with no failure.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-11-17 | Both failed together in the candidate v0.3.19-rc.1 (amd64); the failed job was run again. |
+| 2026-12-01 | `docker/hang-hunt.sh backup` failed 2 times in 18 rounds (and a third test with the same shape); with temporary `HUNT` lines in `consume`, `take_remote` and `take_for_peer`, the next hunt failed in round 1 and the log showed the skipped owners right after the channels reopened. Tests changed to add the batches up; D247 opened. |
 
 ## KI-036: A grep -q at the end of a pipe that fails a check that passed
 

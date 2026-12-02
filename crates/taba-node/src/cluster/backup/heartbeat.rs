@@ -21,7 +21,10 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+// The monotonic clock of tokio: the same as `std`'s in production, and one a test can pause.
+use tokio::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
@@ -115,7 +118,7 @@ impl Backup {
             let beat = self.me(seq);
             let body = serde_json::to_vec(&beat).expect("o batimento serializa");
             let put = self.store.put(&keys::node(&beat.id), body).await;
-            self.note("PUT do batimento", &put);
+            self.note("heartbeat PUT", &put);
         }
         self.observe().await;
     }
@@ -276,7 +279,7 @@ impl Backup {
     pub async fn leave(&self) {
         self.beating.store(false, Ordering::SeqCst);
         let deleted = self.store.delete(&keys::node(&self.node_id())).await;
-        self.note("DELETE do batimento", &deleted);
+        self.note("heartbeat DELETE", &deleted);
     }
 
     /// The node came back from the drain as a new node: the heartbeat starts again.

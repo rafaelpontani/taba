@@ -42,16 +42,16 @@ consume_count uc12 100000 >/dev/null 2>&1 || true   # esvazia o que o gerador de
 topic_create uc12b
 publish_n uc12b 20
 log "voltando o alvo para 1000 req/s por nó: o HPA deve reduzir 1 nó por vez"
+# Every replica count the StatefulSet goes through, from a watch (samples could miss a brief drop below the floor).
+SEEN="${TMPDIR:-/tmp}/uc12-replicas.$$"
+watch_sts replicas "$SEEN" &
+WATCH=$!
 H upgrade "$REL" "$CHART" -n "$NS" -f "$CI/uc-12-autoscaling-keda.yaml" --set "image.tag=$TAG" --wait --timeout 5m >/dev/null 2>&1
-MIN_SEEN=4
-for ((i = 0; i < 90; i++)); do
-  n=$(K -n "$NS" get sts "$SO" -o jsonpath='{.status.replicas}')
-  [ "${n:-4}" -lt "$MIN_SEEN" ] && MIN_SEEN=$n
-  [ "$n" = 3 ] && break
-  sleep 5
-done
-check "UC-12.8 reduziu para o piso de 3 nós"         test "$MIN_SEEN" = 3
-check "UC-12.9 nunca abaixo de 3"                    test "$(K -n "$NS" get sts "$SO" -o jsonpath='{.status.replicas}')" -ge 3
+replicas_is() { [ "$(K -n "$NS" get sts "$SO" -o jsonpath='{.status.replicas}')" = "$1" ]; }
+check "UC-12.8 reduziu para o piso de 3 nós"         wait_for 450 replicas_is 3
+kill "$WATCH" 2>/dev/null; wait "$WATCH" 2>/dev/null
+MIN_SEEN=$(grep -E '^[0-9]+$' "$SEEN" | sort -n | head -n1); rm -f "$SEEN"
+check "UC-12.9 nunca abaixo de 3"                    test "${MIN_SEEN:-0}" -ge 3
 check "UC-12.10 cluster saudável depois do scale-down" wait_healthy 300
 check "UC-12.11 as 20 mensagens sobreviveram (drenadas para outro nó)" test "$(consume_count uc12b 20)" = 20
 check "UC-12.12 PVC do nó removido foi apagado (whenScaled=Delete)" bash -c "test -z \"\$(kubectl ${KCTX:+--context $KCTX} -n $NS get pvc -o name | grep 'data-$SO-3')\""
