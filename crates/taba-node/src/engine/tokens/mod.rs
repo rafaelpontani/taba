@@ -458,7 +458,7 @@ impl Tokens {
         Ok(record)
     }
 
-    /// Revoga: a partir daqui o token responde `401`.
+    /// Revokes: from here on the token gets `401`.
     pub async fn revoke(&self, id: &str) -> Result<(), TabaError> {
         let _writer = self.writer.lock().await;
         self.get(id)?;

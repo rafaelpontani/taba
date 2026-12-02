@@ -22,7 +22,7 @@ async fn pairs_over_the_ceiling_wait_in_the_expiry_table_and_come_back_on_time()
         let got = consume(&h, "orders", q(Some("1"), Some(&visibility), None)).await;
         taken.push(got.into_iter().next().unwrap());
     }
-    assert_eq!(rows(&h, "orders"), 4, "duas na lista, quatro na tabela");
+    assert_eq!(rows(&h, "orders"), 4, "two in the list, four in the table");
 
     // The ack deletes the row in the same commit: no stale entry is left.
     h.messages

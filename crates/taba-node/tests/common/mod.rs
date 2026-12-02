@@ -328,7 +328,7 @@ impl TestNode {
             .await
             .expect("request");
         assert_eq!(response.status(), 200);
-        response.text().await.expect("corpo")
+        response.text().await.expect("body")
     }
 
     /// The value of `GET /metrics/topics...` as JSON.
@@ -340,7 +340,7 @@ impl TestNode {
             .await
             .expect("request");
         assert_eq!(response.status(), 200, "{path_and_query}");
-        response.json().await.expect("corpo JSON")
+        response.json().await.expect("JSON body")
     }
 
     pub async fn shutdown(self) {
@@ -374,12 +374,12 @@ pub async fn error_code(response: Response, expected_status: u16) -> String {
         .to_str()
         .unwrap()
         .to_owned();
-    let body: serde_json::Value = response.json().await.expect("corpo JSON");
+    let body: serde_json::Value = response.json().await.expect("JSON body");
     // The body goes in the message: without it, an unexpected error does not say what it was.
     assert_eq!(status, expected_status, "response body: {body}");
     assert_eq!(
         body["requestId"], header_id,
-        "requestId do corpo e X-Request-Id divergem"
+        "the body's requestId and X-Request-Id differ"
     );
     assert!(body["message"].is_string());
     body["code"].as_str().expect("code").to_owned()

@@ -3,7 +3,7 @@ título: Chart Helm — casos de uso
 resumo: Os modos de operação do chart Helm do Taba (mínimo, desenvolvimento, segredos próprios, Ingress, backup em S3 embutido (SeaweedFS) ou externo, restauração, coletores, OTLP, autoscaling com KEDA, upgrade, configuração avançada, falhas e sem disco permanente), cada um com seus values, o resultado esperado e os testes em bash que o provam.
 tipo: guia
 status: estável
-verificado-em: 2026-10-16 @ 4faa639
+verificado-em: 2026-12-01 @ ef4bfb4
 fontes: [deploy/helm/tests, deploy/helm/taba/ci, deploy/helm/taba/values.yaml]
 ---
 
@@ -307,5 +307,5 @@ As recusas (`emptyDir` sem backup, autoscaling lendo o disco pelos PVCs, `medium
 ## Fontes e provas
 
 - Scripts e valores de teste: `deploy/helm/tests/` (`lib.sh`, `run.sh`, `00-static.sh`, `uc-*.sh`) e `deploy/helm/taba/ci/`.
-- Um caso de uso é "provado" quando o seu script termina com `0 falhas`; os `SKIP` ficam explícitos na saída e no resumo do `run.sh`.
+- Um caso de uso é "provado" quando o seu script termina com `0 failures`; os `SKIP` ficam explícitos na saída e no resumo do `run.sh`.
 - Execução registrada (2026-10-16, `kind` 0.30 com Kubernetes 1.34, imagens `rafaelpontani/taba:rc` e `taba-cli:rc`, KEDA 2.17.2): `00-static.sh` 103 testes e UC-01 a UC-15 sem falhas; o único `SKIP` é o UC-04.8 (sem controlador de Ingress no kind). O UC-16 foi acrescentado depois e executado em 2026-11-11 (`kind` 0.30 com Kubernetes 1.34, imagens `rc`): `00-static.sh` 137 testes, UC-16 11 testes e, de novo, UC-01 e UC-07 (o modo com PVC), sem falhas. Nada foi exercitado ainda num cluster de produção, com outro CNI ou com discos reais cheios (o gatilho de disco do KEDA é provado só por renderização).

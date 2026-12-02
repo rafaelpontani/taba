@@ -201,7 +201,7 @@ async fn the_registration_of_a_visibility_is_checked_against_the_message() {
     );
     assert_eq!(
         c.h.messages
-            .check_visibility("orders", "nao-exists", VisibilityCheck::Receipt, "tok")
+            .check_visibility("orders", "missing", VisibilityCheck::Receipt, "tok")
             .unwrap_err()
             .code,
         ErrorCode::MessageNotFound
@@ -229,7 +229,7 @@ async fn on_a_plain_queue_a_copy_that_is_not_the_owner_only_checks_that_the_mess
     assert!(check(VisibilityCheck::Delivery, "x").is_ok());
     assert_eq!(
         c.h.messages
-            .check_visibility("orders", "nao-exists", VisibilityCheck::Receipt, "tok")
+            .check_visibility("orders", "missing", VisibilityCheck::Receipt, "tok")
             .unwrap_err()
             .code,
         ErrorCode::MessageNotFound

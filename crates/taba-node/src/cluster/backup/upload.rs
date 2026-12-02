@@ -456,7 +456,7 @@ impl Backup {
             report.memory_remaining = moved.remaining;
         }
 
-        // Etapas 2 e 3.
+        // Steps 2 and 3.
         self.upload_everything(deadline, &mut report).await;
         report
     }

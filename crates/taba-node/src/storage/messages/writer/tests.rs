@@ -22,7 +22,7 @@ fn store(dir: &Path) -> MessageStore {
     MessageStore::new(dir, DbSynchronous::Normal)
 }
 
-/// Lê direto do banco, sem a fila: o que já foi gravado.
+/// Reads straight from the database, without the queue: what was already written.
 fn committed(store: &MessageStore, topic: &str, id: &str) -> bool {
     let disk = store.disk(topic, false).unwrap().unwrap();
     disk.read(|conn| {
@@ -36,8 +36,9 @@ fn committed(store: &MessageStore, topic: &str, id: &str) -> bool {
         == 1
 }
 
-/// Dentro de um escopo adiado a escrita só entra na fila: o banco ainda não a tem, mas quem lê pelo `id` (de
-/// qualquer thread) já vê a linha e o corpo, e quem lê por faixa espera a fila. Depois do commit, está no banco.
+/// Inside a deferred scope the write only goes into the queue: the database does not have it yet, but whoever reads by
+/// `id` (from any thread) already sees the row and the body, and whoever reads by range waits for the queue. After the
+/// commit, it is in the database.
 ///
 /// UC: UC-ARM-013
 #[test]
@@ -64,15 +65,15 @@ fn a_queued_write_is_seen_by_every_read_before_its_commit() {
         .join()
         .unwrap();
     });
-    // A leitura por faixa espera a fila: a contagem já é a do commit.
+    // The read by range waits for the queue: the count is already the one of the commit.
     assert_eq!(store.count("orders").unwrap(), 1);
     written.wait().unwrap();
     assert!(committed(&store, "orders", "a1"));
     assert!(!committed(&store, "orders", "seed"));
 }
 
-/// Várias threads escrevendo no mesmo tópico ao mesmo tempo, cada uma esperando a rodada em que a sua escrita entrou:
-/// as escritas de cada uma chegam em ordem e nenhuma se perde.
+/// Several threads writing to the same topic at the same time, each waiting for the round its write went into: each
+/// one's writes arrive in order and none is lost.
 ///
 /// UC: UC-ARM-013
 #[test]
@@ -112,8 +113,8 @@ fn concurrent_writers_share_commits_and_lose_nothing() {
     }
 }
 
-/// Uma escrita recusada pelo banco é erro só para quem a fez: as outras do mesmo commit ficam, e quem esperou um lote
-/// adiado com ela recebe o erro.
+/// A write refused by the database is an error only for whoever made it: the others of the same commit stay, and
+/// whoever waited for a deferred batch with it gets the error.
 ///
 /// UC: UC-ARM-013
 #[test]
@@ -141,13 +142,13 @@ fn a_refused_write_fails_only_its_caller_and_the_rest_of_the_round_commits() {
     assert!(committed(&store, "orders", "a1"));
     assert!(committed(&store, "orders", "a2"));
     assert!(!committed(&store, "orders", "bad"));
-    // A fila continua: a próxima escrita grava.
+    // The queue goes on: the next write is written.
     store.put("orders", &meta("after"), b"y").unwrap();
     assert!(committed(&store, "orders", "after"));
 }
 
-/// As leituras pelo `id` vão pelas conexões só de leitura: não esperam a conexão de escrita, nem quando ela está
-/// presa numa escrita longa.
+/// The reads by `id` go through the read-only connections: they do not wait for the write connection, not even when it
+/// is stuck in a long write.
 ///
 /// UC: UC-ARM-013
 #[test]
@@ -156,7 +157,7 @@ fn a_read_by_id_does_not_wait_for_the_writer() {
     let store = store(tmp.path());
     store.put("orders", &meta("a1"), b"x").unwrap();
     let disk = store.disk("orders", false).unwrap().unwrap();
-    // A conexão de escrita fica presa (uma escrita longa); a leitura vai pelas conexões de leitura.
+    // The write connection is stuck (a long write); the read goes through the read connections.
     let held = disk.conn();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::scope(|s| {
@@ -171,9 +172,9 @@ fn a_read_by_id_does_not_wait_for_the_writer() {
     });
 }
 
-/// Um banco de antes tem os índices `messages_group_dedup` e `messages_delete_at` inteiros: ao abrir, eles viram
-/// parciais (só as linhas com `deduplication_id` e com `delete_at`), e as linhas curtas do ack FIFO ainda saem pela
-/// varredura.
+/// A database from before has the full indexes `messages_group_dedup` and `messages_delete_at`: on opening, they become
+/// partial (only the rows with `deduplication_id` and with `delete_at`), and the short rows of the FIFO ack still leave
+/// through the sweep.
 ///
 /// UC: UC-ARM-030
 #[test]
@@ -217,9 +218,10 @@ fn ids(rows: Vec<ScanRow>) -> Vec<String> {
     rows.into_iter().map(|row| row.id).collect()
 }
 
-/// As páginas e a `expiry` não esperam a fila (D193): com a conexão de escrita presa e escritas na fila, a página
-/// já mostra a mensagem nova, tira a removida, filtra pelos metadados novos e pelos pares da fila (um gravado e um
-/// apagado), e a paginação em pedaços passa por tudo. Depois do commit, as mesmas respostas.
+/// The pages and the `expiry` do not wait for the queue (D193): with the write connection stuck and writes in the
+/// queue, the page already shows the new message, drops the removed one, filters by the new metadata and by the queue's
+/// pairs (one written and one deleted), and paging in pieces goes through everything. After the commit, the same
+/// answers.
 ///
 /// UC: UC-ARM-013
 #[test]
@@ -309,7 +311,7 @@ fn a_page_merges_the_queue_without_waiting_for_the_writer() {
     check();
 }
 
-/// Todas as páginas de `query` em pedaços de `query.limit`, do começo ao fim.
+/// Every page of `query` in pieces of `query.limit`, from start to end.
 fn walk(store: &MessageStore, query: &PageQuery) -> Vec<String> {
     let mut walked = Vec::new();
     let mut cursor: Option<String> = None;
@@ -330,15 +332,15 @@ fn walk(store: &MessageStore, query: &PageQuery) -> Vec<String> {
     }
 }
 
-/// Com a fila maior que a página, a página copia da fila só o começo da faixa e para na borda da cópia (D194): as
-/// páginas, em qualquer tamanho, sentido e filtro, dão o mesmo que depois do commit.
+/// With the queue larger than the page, the page copies from the queue only the start of the range and stops at the
+/// edge of the copy (D194): the pages, in any size, direction and filter, give the same as after the commit.
 ///
 /// UC: UC-ARM-013
 #[test]
 fn a_page_over_a_queue_larger_than_the_page_matches_the_committed_one() {
     let tmp = tempfile::tempdir().unwrap();
     let store = store(tmp.path());
-    // No banco, os pares; na fila, os ímpares novos e mudanças nos pares.
+    // In the database, the even ones; in the queue, new odd ones and changes to the even ones.
     for i in (0..300).step_by(2) {
         store
             .put("orders", &meta(&format!("m{i:03}")), b"x")
@@ -386,7 +388,7 @@ fn a_page_over_a_queue_larger_than_the_page_matches_the_committed_one() {
             }
         }
     }
-    // Uma faixa fechada nas duas pontas, com a borda da cópia caindo no meio dela.
+    // A range closed at both ends, with the edge of the copy falling in the middle of it.
     queries.push(PageQuery {
         after: Some("m040".into()),
         before: Some("m250".into()),
@@ -416,8 +418,8 @@ fn a_page_over_a_queue_larger_than_the_page_matches_the_committed_one() {
     });
 }
 
-/// A instrução da página, guardada na conexão, roda com faixas e limites diferentes sem o SQLite recompilá-la: um
-/// `LIMIT ?` solto a fazia ser recompilada a cada execução (D194).
+/// The page statement, cached in the connection, runs with different ranges and limits without SQLite recompiling it: a
+/// bare `LIMIT ?` made it recompile at every run (D194).
 ///
 /// UC: UC-ARM-013
 #[test]
@@ -441,7 +443,7 @@ fn the_page_statement_is_not_prepared_again_on_each_run() {
             .read(|conn| {
                 let mut stmt = conn.prepare_cached(&sql)?;
                 for (i, limit) in [1i64, 7, 64, 3].into_iter().enumerate() {
-                    // Do começo da faixa para o fim, no sentido da página.
+                    // From the start of the range to the end, in the direction of the page.
                     let (start, far) = if desc {
                         (format!("m{:03}", 19 - i), "m000")
                     } else {
@@ -459,7 +461,7 @@ fn the_page_statement_is_not_prepared_again_on_each_run() {
     }
 }
 
-/// Uma escrita desligada ([`Written::detach`]) chega ao banco sem ninguém esperar por ela.
+/// A detached write ([`Written::detach`]) reaches the database with nobody waiting for it.
 ///
 /// UC: UC-ARM-013
 #[test]
@@ -475,8 +477,8 @@ fn a_detached_write_reaches_the_database_without_anyone_waiting() {
     }
 }
 
-/// Depois de `release_files` (o nó parou), uma leitura atrasada não reabre o banco: a pasta do tópico fica livre
-/// para ser movida (a vida anterior de um nó iniciado no mesmo disco), e uma escrita é recusada.
+/// After `release_files` (the node stopped), a late read does not reopen the database: the topic folder is free to be
+/// moved (the previous life of a node started on the same disk), and a write is refused.
 ///
 /// UC: UC-ARM-013
 #[test]

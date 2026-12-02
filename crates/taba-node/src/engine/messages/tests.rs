@@ -174,7 +174,7 @@ async fn publishing_validates_content_type_and_body() {
         ..Default::default()
     };
     assert_eq!(
-        publish_err(&h, "orders", with(Some("nao-e-media-type"), b"x")),
+        publish_err(&h, "orders", with(Some("not-a-media-type"), b"x")),
         ErrorCode::ValidationInvalidContentType
     );
     assert_eq!(
@@ -1884,7 +1884,7 @@ async fn the_clock_runs_from_the_creation_and_is_reset_by_each_get() {
     let h = harness();
     h.topics.create(volatile_queue("queue", 60)).await.unwrap();
     h.clock.advance(Duration::from_secs(59));
-    consume(&h, "queue", q(None, None, None)).await; // reinicia o prazo
+    consume(&h, "queue", q(None, None, None)).await; // restarts the deadline
     h.clock.advance(Duration::from_secs(59));
     assert!(h.messages.expire_idle().await.is_empty());
     h.clock.advance(Duration::from_secs(1));
@@ -1915,13 +1915,13 @@ async fn any_get_counts_with_or_without_messages_and_a_long_poll_counts_from_its
 async fn publishing_does_not_count_as_a_consumer() {
     let h = harness();
     h.topics
-        .create(volatile_queue("so-produtor", 60))
+        .create(volatile_queue("producer-only", 60))
         .await
         .unwrap();
     h.clock.advance(Duration::from_secs(40));
-    publish_ok(&h, "so-produtor", "1");
+    publish_ok(&h, "producer-only", "1");
     h.clock.advance(Duration::from_secs(20));
-    assert_eq!(h.messages.expire_idle().await, ["so-produtor"]);
+    assert_eq!(h.messages.expire_idle().await, ["producer-only"]);
 }
 
 /// UC: UC-VOL-005, UC-RET-017
@@ -2555,7 +2555,7 @@ async fn an_ack_leaves_a_short_row_that_keeps_deduplicating_and_is_invisible_to_
     assert_eq!(row.deduplication_id.as_deref(), Some("k"));
     assert_eq!(row.group_id.as_deref(), Some("g1"));
     assert_eq!((row.delivery_count, row.receipt_token), (0, None));
-    assert!(h.store.body("f", &id).is_err(), "o corpo saiu");
+    assert!(h.store.body("f", &id).is_err(), "the body is gone");
     assert_eq!(
         h.messages.usage("f"),
         (0, 0),

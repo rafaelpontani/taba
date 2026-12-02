@@ -28,3 +28,10 @@ reason = "fast-xml-parser 4.x XMLBuilder (fix only in 5.x); test-only driver (D2
 id = "GHSA-w5hq-g745-h8pq"
 ignoreUntil = 2027-05-16T00:00:00Z
 reason = "uuid 9.x of the AWS SDK JS 3.445 (fix only in 11.x); test-only driver (D227)"
+
+# fast-xml-parser: fixed only in 5.12.1 (the SDK asks for 4.x); quadratic CPU in the validator on a malformed answer of
+# the local node.
+[[IgnoredVulns]]
+id = "GHSA-7cfw-w2rf-f3jc"
+ignoreUntil = 2027-05-16T00:00:00Z
+reason = "fast-xml-parser 4.x validator (fix only in 5.x); test-only driver (D227)"

@@ -705,7 +705,7 @@ impl Signals {
         self.lock().draining.contains(node)
     }
 
-    // ---- Membros ----
+    // ---- Members ----
 
     /// The member table changed: forgets what was known of those that left and adjusts the channels (the one of
     /// whoever joined opens with the snapshot; the one of whoever left is dropped with the queues).

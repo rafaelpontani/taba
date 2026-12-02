@@ -67,7 +67,7 @@ pub enum NodeError {
     #[error("OTLP export: {0}")]
     Otlp(String),
 
-    #[error("certificados do cluster: {0}")]
+    #[error("cluster certificates: {0}")]
     Tls(String),
 
     #[error("transport between nodes: {0}")]
@@ -369,7 +369,7 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
     };
     let client = bind("of the client API", deps.bind_ip, config.ports.api).await?;
     let operations = bind("of operations", deps.bind_ip, config.ports.operations).await?;
-    let cluster = bind("do cluster", deps.bind_ip, config.ports.cluster).await?;
+    let cluster = bind("of the cluster", deps.bind_ip, config.ports.cluster).await?;
     // The gateway for the AWS SDKs: one port, opened only when SQS or SNS is on (doc 39).
     let gateway_on = config.gateway.sqs.enabled || config.gateway.sns.enabled;
     let gateway = if gateway_on {

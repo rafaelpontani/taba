@@ -375,7 +375,7 @@ async fn a_folder_whose_pair_is_not_valid_stops_the_node_from_starting() {
         .try_start()
         .await;
     let error = result.err().expect("the node should not start").to_string();
-    assert!(error.contains("certificados do cluster"), "{error}");
+    assert!(error.contains("cluster certificates"), "{error}");
 }
 
 /// UC: UC-SEG-008

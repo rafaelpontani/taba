@@ -229,7 +229,7 @@ async fn the_size_limit_counts_bytes_and_a_topic_may_exceed_the_general_one() {
         body
     };
     let response = publish_raw(&node, "small", "", None, blob(100)).await;
-    assert_eq!(response.status(), 201, "exatamente o limite");
+    assert_eq!(response.status(), 201, "exactly the limit");
     let response = publish_raw(&node, "small", "", None, blob(101)).await;
     assert_eq!(error_code(response, 413).await, "message.too-large");
 

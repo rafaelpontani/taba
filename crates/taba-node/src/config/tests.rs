@@ -447,7 +447,7 @@ mod secrets {
         assert!(c.auth.enabled);
         assert!(
             !format!("{c:?}").contains(TOKEN_A),
-            "o segredo vazou no Debug"
+            "the secret leaked in Debug"
         );
         let RootToken::Inline(secret) = &c.auth.root_token else {
             panic!("esperava token inline")

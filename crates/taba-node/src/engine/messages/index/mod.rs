@@ -453,9 +453,9 @@ impl TopicIndex {
                     .cloned()
             })
             .filter(keeps_oldest);
-        // Sai a borda do lado em que o novo ID entra (D194): a publicação nova (lado novo) não come o lado velho, que
-        // é o próximo a ser entregue. Alternar os lados esvaziava o lado velho a cada publicação, e cada entrega
-        // seguinte reabastecia a janela com uma vaga só, lendo páginas do banco por mensagem.
+        // The border of the side the new ID enters by leaves (D194): the new publish (new side) does not eat the old
+        // side, which is the next to be delivered. Alternating the sides emptied the old side at every publish, and
+        // every following delivery refilled the window with a single room, reading database pages per message.
         let incoming_new = self.cursor_new.as_deref().is_some_and(|c| incoming >= c);
         let incoming_old = self.cursor_old.as_deref().is_some_and(|c| incoming <= c)
             || first.as_deref().is_some_and(|f| incoming < f);
@@ -559,23 +559,23 @@ impl TopicIndex {
             || ask.room >= (self.rules.ready_cap / 4).max(1)
     }
 
-    /// O lado velho já percorrido não tem nenhum ID na janela: a mensagem pronta mais velha pode estar fora dela.
+    /// The old side already walked has no ID in the window: the oldest ready message may be outside it.
     pub fn old_side_empty(&self) -> bool {
         self.cursor_old
             .as_deref()
             .is_none_or(|c| self.window.first().is_none_or(|first| first.as_str() > c))
     }
 
-    /// O reabastecimento lê só a ponta velha: o lado velho esvaziou e a janela tem o lado novo (D194). Na primeira
-    /// montagem (sem cursores) as duas pontas são lidas.
+    /// The refill reads only the old end: the old side emptied and the window has the new side (D194). On the first
+    /// build (no cursors) both ends are read.
     pub fn refill_old_only(&self) -> bool {
         self.cursor_new.is_some() && !self.window.is_empty() && self.old_side_empty()
     }
 
-    /// Com o lado velho vazio, a janela cede a borda do lado novo até ficar com um quarto livre, e o reabastecimento
-    /// seguinte traz um lote da ponta velha (D194). Sem isso, cada publicação ocupava a vaga que uma entrega abria (a
-    /// mensagem mais nova entra pelo lado novo), e o lado velho era reabastecido um ID por vez, com uma leitura das
-    /// mensagens por entrega. Os IDs que saem são achados de novo pelo cursor novo.
+    /// With the old side empty, the window gives up the border of the new side until a quarter is free, and the next
+    /// refill brings a batch from the old end (D194). Without it, each publish took the room a delivery opened (the
+    /// newest message enters by the new side), and the old side was refilled one ID at a time, with one read of the
+    /// messages per delivery. The IDs that leave are found again by the new cursor.
     pub fn make_room_for_old(&mut self) {
         if self.rules.fifo || !self.refill_old_only() || self.gap_ready() == 0 {
             return;
@@ -590,7 +590,7 @@ impl TopicIndex {
             }) else {
                 return;
             };
-            // Com o lado velho vazio, a pronta mais velha está na lacuna: o primeiro da janela também pode sair.
+            // With the old side empty, the oldest ready one is in the gap: the first of the window may leave too.
             self.window_drop(&border);
             self.unclaim(&border);
         }

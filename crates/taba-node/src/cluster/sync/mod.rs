@@ -409,7 +409,7 @@ impl Syncer {
         })))
     }
 
-    // ---- Sincronizar ----
+    // ---- Synchronizing ----
 
     /// Only for the tests: the synchronization stops on entering `phase` and goes on when the semaphore
     /// gains a permit. It lets the test act (publish, acknowledge, change the table) with the node
@@ -1081,7 +1081,7 @@ impl Syncer {
         }
     }
 
-    // ---- Eventos ----
+    // ---- Events ----
 
     /// Processes the database events, always the oldest, until empty. With `cutover`, when the
     /// database empties the node switches to normal mode under the same lock as the reception.

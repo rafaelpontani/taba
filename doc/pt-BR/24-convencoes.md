@@ -3,7 +3,7 @@ título: Convenções
 resumo: As regras de quem altera o código — idioma, estrutura de pastas, regras de código Rust, convenções da API e da configuração, testes, documentação, diagramas, commits — e o checklist ao terminar uma mudança.
 tipo: guia
 status: estável
-verificado-em: 2026-12-01 @ d2876a1
+verificado-em: 2026-12-01 @ ef4bfb4
 fontes: [AGENTS.md, Cargo.toml, crates/taba-node/src, crates/taba-node/tests, .releaserc.json, doc/diagrams]
 ---
 
@@ -88,6 +88,7 @@ Resumo (detalhes em [25-testes.md](25-testes.md)):
 - Cada teste **cita os casos de uso** que cobre numa linha `/// UC: UC-XXX-NNN` logo acima do `#[test]`. O `uc_coverage` falha se o código não existir.
 - Teste unitário no `tests.rs` irmão; integração em `tests/`; cluster em `tests/` com `TestCluster`; conectores têm testes próprios que também citam `UC`.
 - **Nomes de teste em inglês** e descritivos (`creating_a_queue_returns_201_with_location_and_the_defaults`).
+- **Um teste nunca espera um tempo fixo**: espera um estado ou um evento de diagnóstico que o nó emite, com timeout só como rede de segurança ([como](25-testes.md#esperar-um-sinal-não-um-tempo), D246).
 
 ## Comandos do dia a dia
 

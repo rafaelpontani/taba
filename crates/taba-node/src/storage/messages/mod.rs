@@ -7,11 +7,11 @@
 //! neither. A topic folder from before this layout still has `${id}.body` files: they are read when the row
 //! has no body, and removed with the message, but nothing writes a file any more.
 //!
-//! **Um escritor, commit em grupo (D192):** cada banco tem uma conexão de escrita. As escritas quentes (publicar,
-//! entregar, confirmar, os pares da `expiry`) passam pela fila de escrita do tópico (`writer`), que grava tudo o que
-//! espera numa transação; as outras pegam a conexão de escrita depois de a fila esvaziar. As leituras usam conexões
-//! só de leitura, em paralelo com a escrita, e veem o que ainda está na fila. Os métodos são síncronos: o `engine`
-//! os chama fora do executor assíncrono (`spawn_blocking`).
+//! **One writer, group commit (D192):** each database has one write connection. The hot writes (publish, deliver, ack,
+//! the `expiry` pairs) go through the topic's write queue (`writer`), which writes everything waiting in one
+//! transaction; the others take the write connection after the queue drains. The reads use read-only connections, in
+//! parallel with the write, and see what is still in the queue. The methods are synchronous: the `engine` calls them
+//! off the async executor (`spawn_blocking`).
 
 use std::collections::HashMap;
 use std::io;
@@ -42,8 +42,8 @@ const BODY_EXT: &str = "body";
 pub const DEFAULT_BODY_INLINE_MAX: usize = 256;
 /// The page cache of each topic's database, in the negative form of `PRAGMA cache_size` (KiB): 32 MB.
 const TOPIC_CACHE_KIB: i64 = -32 * 1024;
-/// Páginas do WAL a partir das quais a própria escrita faz o checkpoint: só uma rede de segurança (uns 400 MB), porque a
-/// fila de escrita já pede o checkpoint em segundo plano (`writer`), e o feito na escrita segurava o escritor (D192).
+/// WAL pages from which the write itself runs the checkpoint: only a safety net (about 400 MB), because the write queue
+/// already asks for the checkpoint in the background (`writer`), and the one run in the write held the writer (D192).
 const TOPIC_CHECKPOINT_PAGES: i64 = 100_000;
 
 /// Everything known about a message except the body: it is what goes into the database row.
@@ -145,11 +145,11 @@ fn scan_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScanRow> {
     })
 }
 
-/// A linha de uma página lida por `id` (a que a fila pendente fez o SQL deixar de fora).
+/// The row of a page read by `id` (the one the pending queue made the SQL leave out).
 const SCAN_BY_ID: &str = "SELECT id, group_id, age_base, delivery_count, invisible_until, deduplication_id, \
                           published_at, delete_at FROM messages WHERE id = ?1 AND delete_at IS NULL";
 
-/// O `ScanRow` de uma mensagem viva que ainda está na fila de escrita.
+/// The `ScanRow` of a live message that is still in the write queue.
 fn scan_of(meta: &MessageMeta) -> ScanRow {
     ScanRow {
         id: meta.id.clone(),
@@ -163,7 +163,7 @@ fn scan_of(meta: &MessageMeta) -> ScanRow {
     }
 }
 
-/// A linha passa nos filtros da página que não são a faixa nem a `expiry`.
+/// The row passes the page's filters other than the range and the `expiry`.
 fn page_fits(query: &PageQuery, row: &ScanRow) -> bool {
     (query.tombstones || row.delete_at_ms.is_none())
         && (!query.delivered || row.delivery_count > 0)
@@ -176,9 +176,9 @@ fn page_fits(query: &PageQuery, row: &ScanRow) -> bool {
         })
 }
 
-/// O SQL de [`MessageStore::page`]: os parâmetros são o começo e o fim da faixa, o grupo (se houver um com nome) e o
-/// limite. O fim é exclusivo, ou inclusivo quando a faixa para na borda da cópia da fila (`PendingView::edge`); com
-/// `table`, ficam de fora as linhas com par na `expiry`.
+/// The SQL of [`MessageStore::page`]: the parameters are the start and the end of the range, the group (if there is a
+/// named one) and the limit. The end is exclusive, or inclusive when the range stops at the edge of the queue copy
+/// (`PendingView::edge`); with `table`, the rows with a pair in the `expiry` are left out.
 fn page_sql(query: &PageQuery, table: bool, far_included: bool) -> String {
     let mut sql = String::from(
         "SELECT id, group_id, age_base, delivery_count, invisible_until, deduplication_id, \
@@ -204,9 +204,9 @@ fn page_sql(query: &PageQuery, table: bool, far_included: bool) -> String {
     if table {
         sql.push_str(" AND NOT EXISTS (SELECT 1 FROM expiry WHERE expiry.id = messages.id)");
     }
-    // `? + 0`, não `?`: com um parâmetro solto no LIMIT, o SQLite recompila a instrução a cada execução (o planejador
-    // usa o valor), o que custava 6% da CPU do consumo com o backlog em disco. O mesmo nos outros LIMIT do banco do
-    // tópico.
+    // `? + 0`, not `?`: with a bare parameter in the LIMIT, SQLite recompiles the statement at every run (the planner
+    // uses the value), which cost 6% of the CPU of consuming with the backlog on disk. The same in the other LIMITs of
+    // the topic database.
     sql.push_str(if query.desc {
         " ORDER BY id DESC LIMIT ? + 0"
     } else {
@@ -215,15 +215,15 @@ fn page_sql(query: &PageQuery, table: bool, far_included: bool) -> String {
     sql
 }
 
-/// A mensagem tem par gravado na `expiry`.
+/// The message has a pair written in the `expiry`.
 fn expiry_has(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     conn.prepare_cached("SELECT EXISTS (SELECT 1 FROM expiry WHERE id = ?1)")?
         .query_row(params![id], |row| row.get(0))
 }
 
-/// O escopo atômico de uma operação: uma transação própria quando a conexão está livre, e nada quando já há uma
-/// aberta (a rodada da fila de escrita, `writer`). Um ponto de salvamento dentro do lote custaria um subjournal
-/// por página tocada (23% do CPU de um servidor publicando em lote); o lote já é atômico.
+/// The atomic scope of an operation: a transaction of its own when the connection is free, and nothing when one is
+/// already open (the round of the write queue, `writer`). A savepoint inside the batch would cost a subjournal per page
+/// touched (23% of the CPU of a server publishing in batches); the batch is already atomic.
 pub(super) struct Scope<'c> {
     conn: &'c Connection,
     own: bool,
@@ -295,8 +295,8 @@ const SCHEMA: &str = "
         at_ms    INTEGER NOT NULL
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS excluded_at ON excluded (at_ms);
-    -- O índice por posição (`excluded_position`) não nasce aqui: só a leitura de um bloco o usa, e mantê-lo custa
-    -- uma inserção aleatória por ack. É criado na primeira leitura de bloco (`excluded_rows`).
+    -- The index by position (`excluded_position`) is not created here: only the read of a block uses it, and keeping
+    -- it costs a random insert per ack. It is created on the first block read (`excluded_rows`).
     CREATE TABLE IF NOT EXISTS topic_meta (
         key   TEXT PRIMARY KEY NOT NULL,
         value TEXT NOT NULL
@@ -333,10 +333,11 @@ const FIFO_INDEXES: &str = "
     CREATE INDEX IF NOT EXISTS messages_position ON messages (position);
 ";
 
-/// Os índices que passaram a ser parciais (D192): só as linhas da fila FIFO têm `deduplication_id`, e só a linha curta
-/// do ack FIFO tem `delete_at`; nas outras, cada escrita e cada remoção pagavam uma entrada inútil. Um banco de antes
-/// tem a versão inteira, que sai aqui para `FIFO_INDEXES` criar a parcial (uma vez). Uma versão anterior que abra o
-/// banco depois acha o índice pelo nome e não o recria; as consultas dela continuam corretas.
+/// The indexes that became partial (D192): only the rows of the FIFO queue have `deduplication_id`, and only the short
+/// row of the FIFO ack has `delete_at`; in the others, each write and each removal paid a useless entry. A database
+/// from before has the full version, which is dropped here so that `FIFO_INDEXES` creates the partial one (once). An
+/// older version that opens the database afterwards finds the index by name and does not recreate it; its queries stay
+/// correct.
 const PARTIAL_INDEXES: [&str; 2] = ["messages_group_dedup", "messages_delete_at"];
 
 fn drop_full_indexes(conn: &Connection) -> rusqlite::Result<()> {
@@ -436,18 +437,18 @@ fn topic_of_dir(dir: &str) -> Option<String> {
 #[derive(Debug)]
 struct TopicDisk {
     dir: PathBuf,
-    /// A conexão de escrita: a da líder da fila e a das escritas que não passam por ela.
+    /// The write connection: the one of the queue's leader and of the writes that do not go through it.
     conn: Mutex<Connection>,
-    /// A fila de escrita (`writer`) e a vez de quem espera por ela.
+    /// The write queue (`writer`) and the turn of whoever waits for it.
     queue: Mutex<writer::Queue>,
     turn: Condvar,
-    /// As conexões só de leitura, guardadas para a próxima leitura.
+    /// The read-only connections, kept for the next read.
     readers: Mutex<Vec<Connection>>,
-    /// Um checkpoint em segundo plano está rodando.
+    /// A background checkpoint is running.
     checkpointing: AtomicBool,
-    /// A thread que espera as escritas desligadas (`Written::detach`) está rodando.
+    /// The thread that waits for the detached writes (`Written::detach`) is running.
     flushing: AtomicBool,
-    /// O maior corpo guardado na linha (ver [`DEFAULT_BODY_INLINE_MAX`]).
+    /// The largest body kept in the row (see [`DEFAULT_BODY_INLINE_MAX`]).
     inline_max: usize,
     /// Exclusions of messages that were only in memory, waiting to be written in one transaction
     /// (see `excluded`).
@@ -476,7 +477,7 @@ impl TopicDisk {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// A conexão de escrita para uma escrita que não passa pela fila: depois de tudo o que já está nela.
+    /// The write connection for a write that does not go through the queue: after everything already in it.
     fn exclusive(self: &Arc<Self>) -> MutexGuard<'_, Connection> {
         self.flush();
         self.conn()
@@ -549,7 +550,7 @@ pub struct MessageStore {
     topic_ids: OnceLock<Resolver>,
     /// The largest body kept in the row (see [`DEFAULT_BODY_INLINE_MAX`]).
     inline_max: usize,
-    /// O nó parou e fechou os bancos ([`release_files`](Self::release_files)): nenhum banco abre de novo.
+    /// The node stopped and closed the databases ([`release_files`](Self::release_files)): no database opens again.
     released: AtomicBool,
 }
 
@@ -598,9 +599,9 @@ impl MessageStore {
         MessageStore::new(dir, self.synchronous).with_body_inline_max(self.inline_max)
     }
 
-    /// Closes the topic databases the store holds open. Daí em diante nenhum banco abre de novo: uma tarefa do nó
-    /// parado que ainda lê (um `reown` depois do drain) seguraria os arquivos, e um nó iniciado no mesmo disco no
-    /// mesmo processo (os testes) não conseguiria movê-los para a pasta da vida anterior.
+    /// Closes the topic databases the store holds open. From then on no database opens again: a task of the stopped
+    /// node that still reads (a `reown` after the drain) would hold the files, and a node started on the same disk in
+    /// the same process (the tests) could not move them to the previous life's folder.
     pub fn release_files(&self) {
         self.flush_writes();
         let _ = self.flush_excluded();
@@ -608,7 +609,7 @@ impl MessageStore {
         self.topics().clear();
     }
 
-    /// Espera as filas de escrita de todos os tópicos chegarem ao banco.
+    /// Waits for the write queues of every topic to reach the database.
     pub fn flush_writes(&self) {
         let disks: Vec<Arc<TopicDisk>> = self
             .topics
@@ -740,9 +741,9 @@ impl MessageStore {
         Ok(Some(disk))
     }
 
-    /// Roda `work` num escopo adiado (D192): as escritas da fila feitas dentro dele só entram na fila, e o
-    /// [`Written`] devolvido espera o commit delas. O motor solta o lock do tópico antes de esperar, e as chamadas
-    /// que chegam nesse meio-tempo entram no mesmo commit. Uma leitura dentro do escopo vê o que ele escreveu.
+    /// Runs `work` in a deferred scope (D192): the queue writes made inside it only go into the queue, and the returned
+    /// [`Written`] waits for their commit. The engine releases the topic lock before waiting, and the calls that arrive
+    /// in the meantime join the same commit. A read inside the scope sees what it wrote.
     pub fn deferred<R>(&self, work: impl FnOnce() -> R) -> (R, Written) {
         writer::deferred(work)
     }
@@ -750,7 +751,8 @@ impl MessageStore {
     /// Writes the message: the row and the body in one transaction (or one statement, when the body fits in the row).
     pub fn put(&self, topic: &str, meta: &MessageMeta, body: &[u8]) -> io::Result<()> {
         let disk = self.disk(topic, true)?.expect("created");
-        // Antes de entrar na fila: quem pergunta se o `id` existe não pula o banco (`known_without_disk`).
+        // Before going into the queue: whoever asks whether the `id` exists does not skip the database
+        // (`known_without_disk`).
         disk.may_hold_messages.store(true, Ordering::SeqCst);
         disk.submit(Op::Put {
             meta: meta.clone(),
@@ -818,8 +820,8 @@ impl MessageStore {
         let Some(disk) = self.disk(topic, false)? else {
             return Ok(Vec::new());
         };
-        // Sem esperar a fila: os pares dela entram por cima do banco, e um `id` com par na fila deixa de valer pelo
-        // do banco (D193).
+        // Without waiting for the queue: its pairs go on top of the database, and an `id` with a pair in the queue no
+        // longer counts by the database's (D193).
         disk.read_pending(
             (Bound::Unbounded, Bound::Unbounded),
             false,
@@ -855,7 +857,7 @@ impl MessageStore {
         let Some(disk) = self.disk(topic, false)? else {
             return Ok(None);
         };
-        // O par pode estar na fila: vale o último dela, sem esperar o commit (D193).
+        // The pair may be in the queue: its last one counts, without waiting for the commit (D193).
         if let Some(until) = disk.pending_expiry(id) {
             return Ok(until);
         }
@@ -961,9 +963,9 @@ impl MessageStore {
         })
     }
 
-    /// A page of the topic's live messages (see [`PageQuery`]), without the body. Não espera a fila de escrita
-    /// (D193): o que está nela por cima do banco, num instantâneo fixado com a fila parada. A página volta cheia
-    /// (`limit` linhas) só quando pode haver mais depois da última.
+    /// A page of the topic's live messages (see [`PageQuery`]), without the body. It does not wait for the write queue
+    /// (D193): what is in it goes on top of the database, in a snapshot taken with the queue stopped. The page comes
+    /// back full (`limit` rows) only when there may be more after the last one.
     pub fn page(&self, topic: &str, query: &PageQuery) -> io::Result<Vec<ScanRow>> {
         use rusqlite::types::Value;
         let Some(disk) = self.disk(topic, false)? else {
@@ -975,13 +977,13 @@ impl MessageStore {
         if query.limit == 0 {
             return Ok(Vec::new());
         }
-        // A faixa caminha a partir de `start` (exclusivo) até `far` (exclusivo).
+        // The range walks from `start` (exclusive) to `far` (exclusive).
         let (start, far) = if query.desc {
             (query.before.as_deref(), query.after.as_deref())
         } else {
             (query.after.as_deref(), query.before.as_deref())
         };
-        // Sem par nenhum gravado, a subconsulta não tem o que achar.
+        // With no pair written at all, the subquery has nothing to find.
         let table = query.off_table && disk.may_hold_expiry.load(Ordering::SeqCst);
         let (sql_open, sql_edge) = (page_sql(query, table, false), page_sql(query, table, true));
         let group_arg: Option<Value> = query
@@ -989,14 +991,14 @@ impl MessageStore {
             .as_deref()
             .filter(|group| !group.is_empty())
             .map(|group| Value::Text(group.to_owned()));
-        // Os limites abertos viram os extremos do texto: nenhum `id` é vazio, e todos ficam abaixo de U+10FFFF.
+        // The open limits become the ends of the text: no `id` is empty, and all are below U+10FFFF.
         let bound = |b: Option<&str>, open: &str| Value::Text(b.unwrap_or(open).to_owned());
         let edges = if query.desc {
             ("\u{10FFFF}", "")
         } else {
             ("", "\u{10FFFF}")
         };
-        // Um trecho: até `limit` linhas depois de `start`, até `far` ou até a borda da cópia da fila.
+        // A stretch: up to `limit` rows after `start`, up to `far` or up to the edge of the queue copy.
         let segment = |conn: &Connection,
                        view: &PendingView,
                        start: Option<&str>,
@@ -1021,7 +1023,7 @@ impl MessageStore {
             let in_table = |id: &str| matches!(view.expiry.get(id), Some(Some(_)));
             let mut out: Vec<ScanRow> = Vec::new();
             let mut cursor = start.map(str::to_owned);
-            // Onde a última leitura cheia do banco parou: depois dela o banco pode ter mais.
+            // Where the last full read of the database stopped: after it the database may have more.
             let mut horizon: Option<String>;
             loop {
                 let rows = fetch(cursor.as_deref())?;
@@ -1053,7 +1055,7 @@ impl MessageStore {
             };
             let seen: std::collections::HashSet<String> =
                 out.iter().map(|r| r.id.clone()).collect();
-            // O que a fila escreveu e o banco ainda não tem (ou tem com valores que o filtro do SQL tirou).
+            // What the queue wrote and the database does not have yet (or has with values the SQL filter took out).
             for (id, pending) in &view.rows {
                 let (Pending::Row { meta, .. } | Pending::Meta(meta)) = pending else {
                     continue;
@@ -1076,7 +1078,7 @@ impl MessageStore {
                 }
                 out.push(row);
             }
-            // A linha que o SQL deixou de fora por um par que a fila apaga.
+            // The row the SQL left out because of a pair the queue deletes.
             if table {
                 for (id, until) in &view.expiry {
                     if until.is_some()
@@ -1103,8 +1105,8 @@ impl MessageStore {
             out.truncate(limit);
             Ok(out)
         };
-        // Os trechos são disjuntos e seguem a ordem da página; cada um lê o seu instantâneo, como as páginas
-        // seguidas que o motor lê.
+        // The stretches are disjoint and follow the page order; each reads its own snapshot, like the consecutive pages
+        // the engine reads.
         let mut out: Vec<ScanRow> = Vec::new();
         let mut from: Option<String> = start.map(str::to_owned);
         loop {
@@ -1268,7 +1270,7 @@ impl MessageStore {
         let source = self.disk(from, true)?.expect("created");
         let target = self.disk(to, true)?.expect("created");
         let body = self.body(from, &meta.id)?;
-        // As duas filas esvaziam antes de pegar qualquer conexão de escrita: quem espera a fila não segura nenhuma.
+        // Both queues drain before taking any write connection: whoever waits for the queue holds none.
         source.flush();
         target.flush();
         target.insert_row(&mut target.conn(), meta, &body)?;

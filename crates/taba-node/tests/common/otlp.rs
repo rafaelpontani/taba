@@ -201,7 +201,7 @@ impl Collector {
                 .tls_config(tonic::transport::ServerTlsConfig::new().identity(
                     tonic::transport::Identity::from_pem(cert.as_bytes(), key.as_bytes()),
                 ))
-                .expect("TLS do coletor");
+                .expect("the collector's TLS");
         }
         let routes = server
             .add_service(MetricsServiceServer::new(Grpc(captured.clone())))

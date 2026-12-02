@@ -138,10 +138,10 @@ impl Services for CtxServices<'_, '_> {
                 started.elapsed().as_millis()
             )),
             Err(e) if e.status == 401 || e.status == 403 => Err(format!(
-                "{url} respondeu {} ({}): confira o token",
+                "{url} answered {} ({}): check the token",
                 e.status, e.code
             )),
-            Err(e) if e.status > 0 => Err(format!("{url} respondeu {} ({})", e.status, e.code)),
+            Err(e) if e.status > 0 => Err(format!("{url} answered {} ({})", e.status, e.code)),
             Err(e) => Err(format!("failed: {}", e.message)),
         }
     }

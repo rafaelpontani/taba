@@ -1,4 +1,4 @@
-//! `GET /metrics/topics`, `/metrics/topics/{topic}` e `/metrics/topics/{topic}/groups` (doc 06b,
+//! `GET /metrics/topics`, `/metrics/topics/{topic}` and `/metrics/topics/{topic}/groups` (doc 06b,
 //! doc 11).
 
 mod common;
@@ -231,7 +231,7 @@ async fn group_by_a_tag_gives_one_row_per_value_with_the_sums() {
     );
     assert_eq!(rows[0]["tag"], "time");
     assert_eq!(rows[0]["value"], "fin");
-    assert_eq!(rows[0]["topics"], 4, "a, b e as duas dead-letters");
+    assert_eq!(rows[0]["topics"], 4, "a, b and the two dead-letters");
     assert_eq!(rows[0]["published"], 3);
     assert_eq!(rows[0]["publishedBytes"], 5);
     assert_eq!(rows[0]["depth"], 3);

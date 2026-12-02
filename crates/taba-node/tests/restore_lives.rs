@@ -137,7 +137,7 @@ async fn restart_third_with(
             builder
         })
         .await
-        .expect("o processo reinicia");
+        .expect("the process restarts");
     std::mem::forget(dir);
     (number, storage.join(MessageStore::LIVES).join(old_id))
 }

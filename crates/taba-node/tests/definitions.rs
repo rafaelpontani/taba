@@ -498,7 +498,7 @@ async fn create_token(node: &TestNode) -> (String, String) {
         .await
         .expect("request");
     assert_eq!(response.status(), 201);
-    let body: serde_json::Value = response.json().await.expect("corpo");
+    let body: serde_json::Value = response.json().await.expect("body");
     (
         body["id"].as_str().expect("id").to_owned(),
         body["token"].as_str().expect("token").to_owned(),

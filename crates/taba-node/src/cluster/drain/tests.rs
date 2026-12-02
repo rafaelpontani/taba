@@ -245,7 +245,7 @@ async fn a_long_poll_waiting_when_the_drain_starts_answers_empty() {
     h.controller.start_api();
     let result = tokio::time::timeout(Duration::from_secs(5), poll)
         .await
-        .expect("o drain acorda o long polling")
+        .expect("the drain wakes the long polling")
         .unwrap()
         .unwrap();
     assert!(result.is_empty());

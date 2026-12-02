@@ -57,7 +57,7 @@ pub struct Member {
     pub node_id: String,
     /// The node's internal IPs.
     pub addresses: Vec<String>,
-    /// A porta do cluster.
+    /// The cluster port.
     pub port: u16,
     pub state: MemberState,
 }

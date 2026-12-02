@@ -32,7 +32,7 @@ impl Trigger {
     }
 }
 
-/// O `DrainStatus` do doc 06b.
+/// The `DrainStatus` of doc 06b.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DrainStatus {
     pub state: DrainState,

@@ -184,7 +184,7 @@ async fn a_message_consumed_before_the_delay_never_reaches_s3_and_the_rest_does(
 
     // The window closes: the remaining 4 go to S3, and only after the PUT do they leave the outbox.
     cluster.clock.advance(Duration::from_secs(61));
-    eventually("o outbox esvaziar", || outbox_total(&cluster) == 0).await;
+    eventually("the outbox to drain", || outbox_total(&cluster) == 0).await;
     assert_eq!(messages_in_bucket(&s3, "orders").await, 4);
     cluster.shutdown().await;
 }
@@ -298,7 +298,7 @@ async fn every_node_beats_in_the_bucket_with_a_growing_sequence_and_leaves_on_dr
     assert_eq!(first["id"], id.as_str());
     assert!(first["addresses"].as_array().is_some_and(|a| !a.is_empty()));
     let seq = first["seq"].as_u64().unwrap();
-    eventually("o seq crescer", || {
+    eventually("the seq to grow", || {
         s3.peek(&key)
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
             .is_some_and(|v| v["seq"].as_u64().unwrap() > seq)
@@ -621,7 +621,7 @@ async fn three_of_five_nodes_fall_and_the_survivors_find_the_missing_messages_in
 #[tokio::test]
 async fn a_message_acked_before_the_journal_reaches_the_bucket_does_not_come_back_from_s3() {
     let s3 = Arc::new(MemoryStore::new());
-    // O journal não sai sozinho durante o teste: é a janela em que o bucket ainda não sabe do ack.
+    // The journal is not sent by itself during the test: that is the window in which the bucket does not know the ack yet.
     let env = [("TABA_BACKUP_META_INTERVAL", "1h")];
     let cluster = TestCluster::start_with_backup(3, &env, s3.clone()).await;
     common::cluster::settled(&cluster).await;
@@ -649,7 +649,7 @@ async fn a_message_acked_before_the_journal_reaches_the_bucket_does_not_come_bac
         "the test needs the removal to be missing from the journal"
     );
 
-    // A saída de um membro leva cada nó a procurar no bucket o que deveria ter e não tem.
+    // A member leaving makes each node look in the bucket for what it should have and does not.
     for node in &cluster.nodes {
         assert_eq!(
             backup_of(node).recover_missing().await,
@@ -865,7 +865,7 @@ async fn with_s3_down_at_start_the_nodes_start_with_a_warning_and_the_cluster_wo
     assert_eq!(status["s3Reachable"], false);
     // S3 comes back: the feature turns on by itself.
     s3.set_down(false);
-    eventually("o batimento no bucket", || {
+    eventually("the heartbeat in the bucket", || {
         !s3.keys("taba/nodes/").is_empty()
     })
     .await;
@@ -1092,7 +1092,7 @@ async fn tokens_go_to_the_bucket_one_file_each_and_a_revoked_token_disappears() 
     let created: Value = response.json().await.unwrap();
     let id = created["id"].as_str().unwrap().to_owned();
     let key = format!("taba/tokens/{id}.json");
-    eventually("o token no bucket", || s3.peek(&key).is_some()).await;
+    eventually("the token in the bucket", || s3.peek(&key).is_some()).await;
     let stored: Value = serde_json::from_slice(&s3.peek(&key).unwrap()).unwrap();
     assert_eq!(stored["token"]["name"], "ci");
     assert!(

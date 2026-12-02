@@ -51,7 +51,7 @@ const fn histogram(
     }
 }
 
-// ---- Processo e host ----
+// ---- Process and host ----
 
 pub static PROCESS_UPTIME: Def = def(
     "process.uptime",
@@ -90,7 +90,7 @@ pub static NODE_CONNECTIONS: Def = def(
     "Open HTTP connections, by port.",
 );
 
-// ---- Armazenamento ----
+// ---- Storage ----
 
 pub static STORAGE_MEMORY_USAGE: Def = def(
     "taba.storage.memory.usage",
@@ -141,7 +141,7 @@ pub static STORAGE_DISK_ERRORS: Def = def(
     "Disk input/output failures.",
 );
 
-// ---- API HTTP ----
+// ---- HTTP API ----
 
 pub static HTTP_SERVER_DURATION: Def = histogram(
     "http.server.request.duration",
@@ -186,7 +186,7 @@ pub static AUTH_TOKENS: Def = def(
     "Access tokens this node knows.",
 );
 
-// ---- Entrega ----
+// ---- Delivery ----
 
 pub static DELIVERY_READY: Def = def(
     "taba.delivery.ready",

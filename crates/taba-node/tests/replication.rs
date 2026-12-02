@@ -895,7 +895,7 @@ async fn a_long_poll_on_one_node_is_woken_by_a_message_that_arrives_at_another()
 
     let body = tokio::time::timeout(Duration::from_secs(5), waiter)
         .await
-        .expect("o long polling deveria acordar")
+        .expect("the long polling should wake up")
         .unwrap()
         .unwrap();
     assert_eq!(body["messages"][0]["id"], id);
@@ -1321,7 +1321,7 @@ async fn a_lost_ready_signal_is_corrected_by_the_periodic_repeat() {
     assert_eq!(
         got.len(),
         published.len(),
-        "o estado repetido corrigiu a tabela"
+        "the repeated state fixed the table"
     );
     cluster.shutdown().await;
 }

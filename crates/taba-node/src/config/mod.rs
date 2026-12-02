@@ -674,7 +674,7 @@ impl Config {
                 storage.dir.display()
             ));
         }
-        // Um log que não guarda nada deixaria toda vida anterior fora da janela: a restauração seria calada.
+        // A log that keeps nothing would leave every earlier life outside the window: the restore would be silent.
         if storage.excluded_max_bytes == 0 {
             problems.push("storage.excluded.max-size must be greater than zero".into());
         }
@@ -840,7 +840,7 @@ impl Config {
             problems.push(e.message);
         }
 
-        // Observabilidade e rate limits
+        // Observability and rate limits
         let telemetry = Telemetry {
             prometheus_enabled: s.get("telemetry.prometheus.enabled")?,
             topics_mode: s.get("telemetry.topics.mode")?,

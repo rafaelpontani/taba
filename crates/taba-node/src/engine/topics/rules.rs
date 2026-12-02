@@ -24,7 +24,7 @@ pub struct TopicRules {
     pub idle_timeout_default: u64,
     /// `topics.volatile.max-count`: the ceiling of volatile queues for `autoCreate`; `None`, no ceiling.
     pub volatile_max_count: Option<u32>,
-    /// `api.pagination.default-limit` e `max-limit`.
+    /// `api.pagination.default-limit` and `max-limit`.
     pub default_limit: u32,
     pub max_limit: u32,
 }

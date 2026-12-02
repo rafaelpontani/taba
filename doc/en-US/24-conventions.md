@@ -3,7 +3,7 @@ title: Conventions
 summary: The rules for whoever changes the code — language, folder structure, Rust code rules, API and configuration conventions, tests, documentation in several languages, diagrams, commits — and the checklist when finishing a change.
 type: guide
 status: stable
-verified-on: 2026-12-01 @ d2876a1
+verified-on: 2026-12-01 @ ef4bfb4
 sources: [AGENTS.md, Cargo.toml, crates/taba-node/src, crates/taba-node/tests, .releaserc.json, doc/diagrams]
 ---
 
@@ -88,6 +88,7 @@ Summary (details in [25-testing.md](25-testing.md)):
 - Each test **cites the use cases** it covers on a `/// UC: UC-XXX-NNN` line right above the `#[test]`. `uc_coverage` fails if the code does not exist.
 - Unit test in the sibling `tests.rs`; integration in `tests/`; cluster in `tests/` with `TestCluster`; connectors have their own tests that also cite `UC`.
 - **Test names in English** and descriptive (`creating_a_queue_returns_201_with_location_and_the_defaults`).
+- **A test never waits for a fixed time**: it waits for a state or for a diagnostic event the node emits, with a timeout only as a safety net ([how](25-testing.md#waiting-for-a-signal-not-for-a-time), D246).
 
 ## Everyday commands
 

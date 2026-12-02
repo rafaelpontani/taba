@@ -320,7 +320,7 @@ async fn logs_carry_trace_id_span_id_severity_and_the_event_name() {
         })
         .unwrap();
     assert_eq!(record.severity_text, "DEBUG");
-    assert_eq!(record.severity_number, 5, "DEBUG no OpenTelemetry");
+    assert_eq!(record.severity_number, 5, "DEBUG in OpenTelemetry");
     assert_eq!(record.trace_id.len(), 16);
     assert_ne!(hex(&record.trace_id), "0".repeat(32));
     assert_ne!(hex(&record.span_id), "0".repeat(16));
@@ -351,7 +351,7 @@ async fn the_otlp_log_level_follows_telemetry_logs_level() {
     tracing::warn!(marker = "warn-in", "must come out");
     node.node.flush_otlp().await;
     collector
-        .eventually("o log warn", |c| {
+        .eventually("the warn log", |c| {
             c.log_records()
                 .iter()
                 .any(|r| log_attributes(r).get("marker").map(String::as_str) == Some("warn-in"))
@@ -463,7 +463,7 @@ async fn a_sampled_traceparent_is_respected_and_the_ratio_sampler_drops_the_rest
     );
     node.node.flush_otlp().await;
     collector
-        .eventually("o span do pai amostrado", |c| {
+        .eventually("the span of the sampled parent", |c| {
             c.spans().iter().any(|s| hex(&s.trace_id) == trace)
         })
         .await;
@@ -474,7 +474,7 @@ async fn a_sampled_traceparent_is_respected_and_the_ratio_sampler_drops_the_rest
         spans
             .iter()
             .any(|s| hex(&s.trace_id) == trace && hex(&s.parent_span_id) == "00f067aa0ba902b7"),
-        "span filho do traceparent"
+        "child span of the traceparent"
     );
     // The one without a parent (fraction 0) and the one with an unsampled parent do not go out.
     assert!(

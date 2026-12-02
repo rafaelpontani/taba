@@ -147,7 +147,7 @@ impl ClusterMessages {
             })
     }
 
-    // ---- Publicar ----
+    // ---- Publishing ----
 
     /// `POST /topics/{topic}/messages`.
     pub async fn publish(
@@ -976,7 +976,7 @@ impl ClusterMessages {
         Ok(Published::Distributor { deliveries })
     }
 
-    // ---- Ack e invisibilidade ----
+    // ---- Ack and invisibility ----
 
     /// `DELETE /topics/{topic}/messages/{id}?receiptToken=...`.
     pub async fn ack(
@@ -1268,7 +1268,7 @@ impl ClusterMessages {
         }
     }
 
-    // ---- Consumir ----
+    // ---- Consuming ----
 
     /// `GET /topics/{topic}/messages`.
     pub async fn consume(

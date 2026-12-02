@@ -1085,7 +1085,7 @@ async fn after_a_partition_where_each_side_excluded_the_other_the_losing_side_jo
         .filter(|call| call.request == "join" && call.from != "balancer")
         .map(|call| call.from.clone())
         .collect();
-    assert!(!joiners.is_empty(), "o perdedor refez o ingresso");
+    assert!(!joiners.is_empty(), "the loser joined again");
     assert!(
         joiners.iter().all(|host| losers.contains(host)),
         "the winner did not redo: {joiners:?}"

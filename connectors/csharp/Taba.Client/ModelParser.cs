@@ -150,7 +150,7 @@ namespace Taba
             }
             catch (JsonException e)
             {
-                throw TabaException.Client("client.invalid-response", "resultados do lote: " + e.Message);
+                throw TabaException.Client("client.invalid-response", "batch results: " + e.Message);
             }
             return results;
         }

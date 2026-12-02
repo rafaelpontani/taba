@@ -116,7 +116,7 @@ impl Backup {
                 state.seq
             };
             let beat = self.me(seq);
-            let body = serde_json::to_vec(&beat).expect("o batimento serializa");
+            let body = serde_json::to_vec(&beat).expect("the heartbeat serializes");
             let put = self.store.put(&keys::node(&beat.id), body).await;
             self.note("heartbeat PUT", &put);
         }

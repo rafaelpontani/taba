@@ -190,7 +190,7 @@ impl TopicDisk {
     /// The connection with everything recorded so far written to the log: a read of the `excluded` table
     /// takes it, so what was acked before the read is always seen. The rows are taken while the connection is
     /// held, so a read never overtakes a write that is under way.
-    /// A fila de escrita esvazia antes: a remoção que grava a exclusão pode estar nela (D192).
+    /// The write queue drains first: the removal that records the exclusion may be in it (D192).
     fn conn_with_exclusions(self: &Arc<Self>) -> io::Result<MutexGuard<'_, Connection>> {
         let mut conn = self.exclusive();
         self.write_pending_exclusions(&mut conn)?;
@@ -396,8 +396,8 @@ impl MessageStore {
         );
         args.push(Value::Integer(i64::try_from(limit).unwrap_or(i64::MAX)));
         let conn = disk.conn_with_exclusions()?;
-        // O índice por posição só existe em quem lê blocos (o ressincronismo); sem ele cada ack pagaria uma
-        // inserção aleatória. Criado uma vez; depois disso é só uma consulta ao esquema.
+        // The index by position only exists where blocks are read (the resync); without it every ack would pay a
+        // random insert. Created once; after that it is only a query of the schema.
         conn.execute_batch("CREATE INDEX IF NOT EXISTS excluded_position ON excluded (position)")
             .map_err(to_io)?;
         let mut stmt = conn.prepare(&sql).map_err(to_io)?;
