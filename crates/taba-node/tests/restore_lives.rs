@@ -11,6 +11,7 @@ use serde_json::json;
 
 use common::TestNode;
 use common::cluster::{TestCluster, eventually, eventually_async, host_of, wait_joined};
+#[cfg(windows)]
 use common::events::events;
 use taba_node::cluster::protocol::{MessageRecord, Response};
 use taba_node::cluster::recovery::Recovery;
