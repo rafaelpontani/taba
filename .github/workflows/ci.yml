@@ -70,6 +70,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    # The same mirror of Maven Central as release.yml (KI-040, D248).
+    env:
+      TABA_MAVEN_SETTINGS: .github/maven/settings.xml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

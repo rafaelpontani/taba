@@ -3,7 +3,7 @@ título: "Problemas conhecidos: corrigidos"
 resumo: "Os testes intermitentes e problemas conhecidos já corrigidos, guardados como histórico e para quando um voltar: cada um com causa, correção, verificação e o histórico de ocorrências e tentativas. Os abertos estão no 36a."
 tipo: referência
 status: parcial
-verificado-em: 2026-12-01 @ 29b8281
+verificado-em: 2026-12-02 @ 788dd1d
 fontes: [connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
@@ -89,6 +89,7 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | 2026-11-26 | No #140 o job nos emuladores e o conector Java (JDK 21) falharam com `Could not transfer artifact` do Central, um deles com `429 Too Many Requests`: a causa é o limite de taxa do Central. Repositório do Maven em cache no CI, travas por arquivo para os drivers em paralelo, `*.sh` com LF. Localmente: os três drivers Java em paralelo sobre um volume do Docker vazio passam 290/290 linhas cada. |
 | 2026-11-26 | Corrigido: no #141 a segunda execução restaurou o cache do Maven nos seis jobs e passou. Na mesma noite o build do OMB do #142 (ainda sem o cache) falhou mais uma vez com `Could not transfer artifact` do Central. |
 | 2026-11-26 | Voltou no back-merge #144 (`Cache not found`, depois `Could not transfer artifact` do Central): os caches do #141 foram gravados em `refs/pull/141/merge`, que nenhum outro pull request lê, e os jobs do Maven só rodam em pull requests. O `maven-cache.yml` enche os caches na `main`. |
+| 2026-12-02 | Voltou no job `Connector packages` do `release.yml` (v0.3.24 no #156 e v0.3.25-rc.1: `Could not transfer artifact org.apache.maven.plugins:maven-source-plugin:pom:3.3.1` com `429`), o único job do Maven sem cache, de propósito. Passou ao reexecutar. Correção: o empacotamento da release (e o mesmo job do `ci.yml`) baixa do espelho do Maven Central do Google ([D248](30-decisoes.md#builds-de-release-baixam-o-maven-de-um-espelho-do-maven-central-d248)); localmente os 394 downloads do build do conector Java foram ao espelho. |
 
 ## KI-039: Um nó drenado conferido pela mensagem antiga depois que a sincronização a trouxe de volta
 

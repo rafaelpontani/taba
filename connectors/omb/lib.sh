@@ -32,6 +32,12 @@ omb_maven() {
   # the GitHub runners when every job downloads everything again (KI-040).
   local m2=(-v taba-omb-m2:/root/.m2)
   [ -n "${TABA_M2_DIR:-}" ] && m2=(-v "$TABA_M2_DIR:/root/.m2/repository")
+  # TABA_MAVEN_SETTINGS (a settings.xml on the host): release.yml points it at .github/maven/settings.xml, the mirror
+  # of Maven Central that does not answer 429 to the GitHub runners (KI-040, D248). MAVEN_ARGS is read by Maven 3.9.
+  if [ -n "${TABA_MAVEN_SETTINGS:-}" ]; then
+    m2+=(-v "$(omb_hostpath "$(dirname "$TABA_MAVEN_SETTINGS")")/$(basename "$TABA_MAVEN_SETTINGS"):/tmp/taba-maven-settings.xml:ro"
+      -e "MAVEN_ARGS=-s /tmp/taba-maven-settings.xml")
+  fi
   docker run --rm -v "$(omb_hostpath "$OMB_REPO_ROOT"):/repo" "${m2[@]}" -w /repo "$@" \
     "$OMB_MAVEN_IMAGE" sh -c "$command"
 }
