@@ -3,7 +3,7 @@ title: "Known issues: fixed"
 summary: "The intermittent tests and known issues already fixed, kept as history and for when one comes back: each with its cause, fix, verification and the history of occurrences and attempts. The open ones are in 36a."
 type: reference
 status: partial
-verified-on: 2026-12-01 @ 29b8281
+verified-on: 2026-12-02 @ 788dd1d
 sources: [connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
@@ -89,6 +89,7 @@ This file holds the sections of the issues already **fixed**, as history and for
 | 2026-11-26 | On #140 the job on the emulators and the Java connector (JDK 21) failed with `Could not transfer artifact` from Central, one of them with `429 Too Many Requests`: the cause is the rate limit of Central. Maven repository cached in the CI, file locks for the parallel drivers, `*.sh` with LF. Locally: the three Java drivers in parallel over an empty Docker volume pass 290/290 lines each. |
 | 2026-11-26 | Fixed: on #141 the second run restored the Maven cache in all six jobs and passed. The same evening the OMB build of #142 (without the cache yet) failed once more with `Could not transfer artifact` from Central. |
 | 2026-11-26 | It came back on the back-merge #144 (`Cache not found`, then `Could not transfer artifact` from Central): the caches of #141 were saved on `refs/pull/141/merge`, which no other pull request reads, and the Maven jobs only run on pull requests. `maven-cache.yml` fills the caches on `main`. |
+| 2026-12-02 | It came back in the `Connector packages` job of `release.yml` (v0.3.24 on #156 and v0.3.25-rc.1: `Could not transfer artifact org.apache.maven.plugins:maven-source-plugin:pom:3.3.1` with `429`), the one Maven job without a cache, on purpose. Re-run passed. Fix: the release packaging (and the same job of `ci.yml`) downloads from Google's mirror of Maven Central ([D248](30-decisions.md#release-builds-download-maven-from-a-mirror-of-maven-central-d248)); locally all 394 downloads of the Java connector build went to the mirror. |
 
 ## KI-039: A drained node checked for the old message after the synchronization had brought it back
 

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Maven settings of the release builds (release.yml: package-connectors.sh and connectors/omb/build.sh, through
+  TABA_MAVEN_SETTINGS). Maven Central answers 429 Too Many Requests to the GitHub runners (KI-040), and the release
+  does not use the Maven cache on purpose (what is published is built from a clean download), so the downloads go to
+  Google's public mirror of Maven Central instead (D248). Same artifacts, same checksums, checked by Maven as usual.
+-->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
+  <mirrors>
+    <mirror>
+      <id>google-maven-central</id>
+      <name>Google mirror of Maven Central</name>
+      <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+      <mirrorOf>central</mirrorOf>
+    </mirror>
+  </mirrors>
+</settings>
