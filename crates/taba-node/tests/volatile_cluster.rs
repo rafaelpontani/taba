@@ -9,8 +9,10 @@ use serde_json::{Value, json};
 
 use common::TestNode;
 use common::cluster::{NO_VOTE, TestCluster, address_of, eventually, host_of, settled};
+use common::events::{events, saw_clock};
 use taba_node::cluster::protocol::{Request, Response};
 use taba_node::cluster::transport::{CallError, Transport};
+use taba_node::core::clock::Clock;
 use taba_node::core::error::ErrorCode;
 use taba_node::core::ring::topic_position;
 
@@ -72,6 +74,18 @@ fn manager_of(cluster: &TestCluster, topic_id: &str) -> usize {
         .unwrap()
 }
 
+/// Advances the manual clock by `by` and waits for a round of the manager that saw the new instant, with
+/// the checks it started: what was due then was already deleted or kept.
+async fn advance_until_round(cluster: &TestCluster, manager: usize, by: Duration) {
+    let log = events();
+    let mark = log.cursor();
+    cluster.clock.advance(by);
+    let at = cluster.clock.now_millis();
+    let id = cluster.node_id(manager);
+    log.wait_after_where(mark, "taba.volatile.swept", &[("node", &id)], saw_clock(at))
+        .await;
+}
+
 /// A node that is not the manager.
 fn other_than(manager: usize) -> usize {
     if manager == 1 { 2 } else { 1 }
@@ -117,8 +131,7 @@ async fn the_manager_asks_every_node_and_deletes_only_when_none_had_a_get() {
     );
 
     // With the 60 s since the creation passed, the manager's query finds the `GET` from 40 s ago: the queue stays.
-    cluster.clock.advance(Duration::from_secs(40));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    advance_until_round(&cluster, manager, Duration::from_secs(40)).await;
     for number in 1..=3 {
         assert!(
             exists(cluster.node(number), "efemera").await,
@@ -164,8 +177,7 @@ async fn a_node_that_does_not_answer_or_a_manager_that_is_down_keeps_the_queue_a
 
     // A node does not answer (and is still in the table): when in doubt, the queue stays alive.
     cluster.network.isolate(&host_of(silent));
-    cluster.clock.advance(Duration::from_secs(61));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    advance_until_round(&cluster, manager, Duration::from_secs(61)).await;
     for number in (1..=3).filter(|n| *n != silent) {
         assert!(exists(cluster.node(number), "efemera").await);
     }
@@ -191,8 +203,7 @@ async fn a_node_that_does_not_answer_or_a_manager_that_is_down_keeps_the_queue_a
     let manager = manager_of(&cluster, &id);
     let alive = other_than(manager);
     cluster.network.isolate(&host_of(manager));
-    cluster.clock.advance(Duration::from_secs(120));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    advance_until_round(&cluster, manager, Duration::from_secs(120)).await;
     assert!(exists(cluster.node(alive), "other").await);
     cluster.shutdown().await;
 }

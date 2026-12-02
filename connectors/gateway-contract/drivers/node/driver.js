@@ -144,7 +144,6 @@ function received(messages, elapsed) {
 
 const sent = (r, body) => ({ id: r.MessageId, md5: r.MD5OfMessageBody, md5Ok: String(md5(body) === r.MD5OfMessageBody), sequence: r.SequenceNumber || '' });
 const batchResult = (r) => ({ ok: (r.Successful || []).length, failed: (r.Failed || []).length });
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function sendArgs(p, body) {
   const a = { MessageBody: body };
@@ -248,7 +247,6 @@ const OPS = {
     await sqs.send(new sqsLib.SetQueueAttributesCommand({ QueueUrl: p.queue, Attributes: { Policy: JSON.stringify(policy) } }));
     return {};
   },
-  async sleep(p) { await sleep(Number(p.seconds) * 1000); return {}; },
   async useCredentials(p) { makeClients(CREDS[p.name]); return {}; },
   async createTopic(p) {
     const a = { Name: p.name };

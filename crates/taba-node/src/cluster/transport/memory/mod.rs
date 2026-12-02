@@ -55,6 +55,8 @@ struct State {
     delay_host_kind: HashMap<(String, String), Duration>,
     /// Call types held: a call of one of them waits (after being recorded) until the test releases the type.
     held: HashMap<String, watch::Sender<bool>>,
+    /// The same, only for the calls of a type **to a node** (host, type).
+    held_host: HashMap<(String, String), watch::Sender<bool>>,
     calls: Vec<Call>,
     /// The open channels (the two hosts and how to close them): a partition brings them down, like the drop of
     /// a TCP connection.
@@ -205,6 +207,9 @@ impl MemoryNetwork {
         for (_, held) in state.held.drain() {
             held.send_replace(true);
         }
+        for (_, held) in state.held_host.drain() {
+            held.send_replace(true);
+        }
     }
 
     /// One draw from 0 to 99 of the network's generator (xorshift64*).
@@ -291,6 +296,26 @@ impl MemoryNetwork {
     /// Releases the calls of a type held by [`MemoryNetwork::hold_kind`], the waiting ones and the next ones.
     pub fn release_kind(&self, request: &str) {
         let held = self.lock().held.remove(request);
+        if let Some(held) = held {
+            held.send_replace(true);
+        }
+    }
+
+    /// Like [`MemoryNetwork::hold_kind`], only for the calls of that type **to a node**: to keep one node's
+    /// phase open while the others go on.
+    pub fn hold_host_kind(&self, host: &str, request: &str) {
+        self.lock()
+            .held_host
+            .entry((host.to_owned(), request.to_owned()))
+            .or_insert_with(|| watch::channel(false).0);
+    }
+
+    /// Releases the calls held by [`MemoryNetwork::hold_host_kind`], the waiting ones and the next ones.
+    pub fn release_host_kind(&self, host: &str, request: &str) {
+        let held = self
+            .lock()
+            .held_host
+            .remove(&(host.to_owned(), request.to_owned()));
         if let Some(held) = held {
             held.send_replace(true);
         }
@@ -417,7 +442,13 @@ impl MemoryNetwork {
             .contains(&(from.to_owned(), target.host.clone()));
         let hold = requests
             .iter()
-            .find_map(|request| state.held.get(*request))
+            .find_map(|request| {
+                state.held.get(*request).or_else(|| {
+                    state
+                        .held_host
+                        .get(&(target.host.clone(), (*request).to_owned()))
+                })
+            })
             .map(watch::Sender::subscribe);
         Ok(Route {
             handler,
@@ -477,7 +508,13 @@ impl MemoryNetwork {
             return Ok(None);
         }
         Ok(Some(
-            state.delay + state.delay_kind.get(request).copied().unwrap_or_default(),
+            state.delay
+                + state.delay_kind.get(request).copied().unwrap_or_default()
+                + state
+                    .delay_host_kind
+                    .get(&(to.to_owned(), request.to_owned()))
+                    .copied()
+                    .unwrap_or_default(),
         ))
     }
 

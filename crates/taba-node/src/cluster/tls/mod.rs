@@ -205,6 +205,11 @@ impl CertSet {
             .max_by_key(|e| e.not_before)
     }
 
+    /// How many complete pairs (certificate and key) the folder has.
+    pub fn pairs(&self) -> usize {
+        self.entries.iter().filter(|e| e.key.is_some()).count()
+    }
+
     /// The names of the folder's pairs (for the logs and the tests).
     pub fn names(&self) -> Vec<&str> {
         self.entries.iter().map(|e| e.name.as_str()).collect()
@@ -245,10 +250,12 @@ impl TlsStore {
     }
 
     /// Reloads the folder. If it is not entirely valid, it keeps the previous set and returns the error.
-    pub fn reload(&self) -> Result<(), String> {
+    /// Returns how many complete pairs the new set has.
+    pub fn reload(&self) -> Result<usize, String> {
         let set = CertSet::load(&self.dir, &self.provider)?;
+        let pairs = set.pairs();
         *self.set.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(set);
-        Ok(())
+        Ok(pairs)
     }
 
     /// How many seconds remain until the in-use certificate's `notAfter`; `None` without one.
@@ -267,9 +274,10 @@ impl TlsStore {
     }
 
     /// Re-evaluates the `interval` folder every `interval` and warns when the in-use certificate is
-    /// within `expiry_warning` of expiring, until `cancel`.
+    /// within `expiry_warning` of expiring, until `cancel`. `node` names the node in the events.
     pub async fn run(
         self: Arc<Self>,
+        node: String,
         interval: Duration,
         expiry_warning: Duration,
         cancel: CancellationToken,
@@ -289,11 +297,23 @@ impl TlsStore {
                 () = cancel.cancelled() => return,
                 _ = ticker.tick() => {
                     match self.reload() {
-                        Ok(()) => {}
-                        Err(why) => tracing::error!(
-                            dir = %self.dir.display(),
-                            "cluster certificate reload refused; the previous set applies: {why}"
-                        ),
+                        Ok(pairs) => tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                            "event.name" = "taba.tls.reloaded",
+                            node = %node,
+                            outcome = "applied",
+                            pairs,
+                        }, "cluster certificates reloaded"),
+                        Err(why) => {
+                            tracing::error!(
+                                dir = %self.dir.display(),
+                                "cluster certificate reload refused; the previous set applies: {why}"
+                            );
+                            tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                                "event.name" = "taba.tls.reloaded",
+                                node = %node,
+                                outcome = "refused",
+                            }, "cluster certificate reload refused");
+                        }
                     }
                 }
             }

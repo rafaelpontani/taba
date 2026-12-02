@@ -1719,7 +1719,7 @@ fn help_lists_the_commands_and_shows_each_one() {
     ] {
         assert!(
             all.out.contains(word),
-            "faltou {word} na ajuda:\n{}",
+            "{word} is missing from the help:\n{}",
             all.out
         );
     }

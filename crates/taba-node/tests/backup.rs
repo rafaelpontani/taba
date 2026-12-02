@@ -68,6 +68,25 @@ async fn try_consume(node: &TestNode, topic: &str, query: &str) -> Vec<Value> {
     value["messages"].as_array().cloned().unwrap_or_default()
 }
 
+/// Consumes until `count` different messages came, adding the batches up. A `GET` without `waitTime` answers with
+/// what it reaches at that moment, and a node whose channel to an owner has just reopened does not ask that owner
+/// yet ([12-delivery.md](../../../doc/en-US/12-delivery.md), KI-037): one batch can be short under load.
+async fn consume_until(node: &TestNode, topic: &str, query: &str, count: usize) -> Vec<Value> {
+    let got = std::sync::Mutex::new(Vec::<Value>::new());
+    eventually_async(&format!("{count} messages of {topic}"), || async {
+        let batch = try_consume(node, topic, query).await;
+        let mut got = got.lock().unwrap();
+        for message in batch {
+            if !got.iter().any(|m| m["id"] == message["id"]) {
+                got.push(message);
+            }
+        }
+        got.len() >= count
+    })
+    .await;
+    got.into_inner().unwrap()
+}
+
 async fn ack(node: &TestNode, topic: &str, message: &Value) {
     let id = message["id"].as_str().unwrap();
     let token = message["receiptToken"].as_str().unwrap();
@@ -147,10 +166,11 @@ async fn a_message_consumed_before_the_delay_never_reaches_s3_and_the_rest_does(
     );
 
     // The consumer confirms 6 within the window: they leave the outbox without generating an upload.
-    let got = consume(
+    let got = consume_until(
         cluster.node(1),
         "orders",
         "maxMessages=6&visibilityTimeout=300",
+        6,
     )
     .await;
     assert_eq!(got.len(), 6);
@@ -164,7 +184,7 @@ async fn a_message_consumed_before_the_delay_never_reaches_s3_and_the_rest_does(
 
     // The window closes: the remaining 4 go to S3, and only after the PUT do they leave the outbox.
     cluster.clock.advance(Duration::from_secs(61));
-    eventually("o outbox esvaziar", || outbox_total(&cluster) == 0).await;
+    eventually("the outbox to drain", || outbox_total(&cluster) == 0).await;
     assert_eq!(messages_in_bucket(&s3, "orders").await, 4);
     cluster.shutdown().await;
 }
@@ -179,14 +199,25 @@ async fn publishing_never_waits_for_s3_and_the_outbox_keeps_the_ids_while_it_is_
     for i in 0..5 {
         publish(cluster.node(2), "orders", json!({"n": i})).await;
     }
+    let log = common::events::events();
+    let mark = log.cursor();
     cluster.clock.advance(Duration::from_secs(61));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // The delay passed: an owner tries to send its segment and S3 refuses it.
+    log.wait_after(
+        mark,
+        "taba.backup.segment_sent",
+        &[
+            ("messaging.destination.name", "orders"),
+            ("outcome", "failed"),
+        ],
+    )
+    .await;
     assert_eq!(
         outbox_total(&cluster),
         5,
         "S3 down: the IDs stay in the outbox"
     );
-    let consumed = consume(cluster.node(3), "orders", "maxMessages=5").await;
+    let consumed = consume_until(cluster.node(3), "orders", "maxMessages=5", 5).await;
     assert_eq!(consumed.len(), 5, "consumption goes on as without S3");
 
     s3.set_down(false);
@@ -267,7 +298,7 @@ async fn every_node_beats_in_the_bucket_with_a_growing_sequence_and_leaves_on_dr
     assert_eq!(first["id"], id.as_str());
     assert!(first["addresses"].as_array().is_some_and(|a| !a.is_empty()));
     let seq = first["seq"].as_u64().unwrap();
-    eventually("o seq crescer", || {
+    eventually("the seq to grow", || {
         s3.peek(&key)
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
             .is_some_and(|v| v["seq"].as_u64().unwrap() > seq)
@@ -383,10 +414,11 @@ async fn a_planned_stop_flushes_everything_and_the_next_start_restores_the_clust
         publish(cluster.node(1), "orders", json!({"n": i})).await;
     }
     // 3 confirmed before the stop: they cannot come back.
-    let got = consume(
+    let got = consume_until(
         cluster.node(1),
         "orders",
         "maxMessages=3&visibilityTimeout=300",
+        3,
     )
     .await;
     for message in &got {
@@ -417,16 +449,14 @@ async fn a_planned_stop_flushes_everything_and_the_next_start_restores_the_clust
 
     // The processes start again (empty disk, new nodes): the first restores on its own.
     let again = TestCluster::start_with_backup(3, &[], s3.clone()).await;
-    eventually_async("the 5 messages to come back", || async {
-        let got = consume(
-            again.node(2),
-            "orders",
-            "maxMessages=10&visibilityTimeout=300",
-        )
-        .await;
-        got.len() == 5
-    })
+    let back = consume_until(
+        again.node(2),
+        "orders",
+        "maxMessages=10&visibilityTimeout=300",
+        5,
+    )
     .await;
+    assert_eq!(back.len(), 5, "the 5 messages come back, no more");
     assert!(
         s3.peek("taba/restore/lock.json").is_none(),
         "the lock is released at the end of the restoration"
@@ -462,17 +492,14 @@ async fn after_a_crash_the_survivor_waits_for_the_heartbeats_to_expire_and_resto
     assert!(s3.peek("taba/cluster/stop.json").is_none());
 
     let again = TestCluster::start_with_backup(3, &[], s3.clone()).await;
-    eventually_async("the 6 messages to come back", || async {
-        consume(
-            again.node(2),
-            "orders",
-            "maxMessages=10&visibilityTimeout=300",
-        )
-        .await
-        .len()
-            == 6
-    })
+    let back = consume_until(
+        again.node(2),
+        "orders",
+        "maxMessages=10&visibilityTimeout=300",
+        6,
+    )
     .await;
+    assert_eq!(back.len(), 6, "the 6 messages come back, no more");
     again.shutdown().await;
 }
 
@@ -495,15 +522,23 @@ async fn an_unreachable_node_with_a_fresh_heartbeat_is_not_excluded_until_the_he
     let mut cluster = TestCluster::start_with_backup(3, &env, s3.clone()).await;
     common::cluster::settled(&cluster).await;
 
-    // Node 3 becomes unreachable, but keeps beating in the bucket: alive in another partition.
+    // Node 3 becomes unreachable, but keeps beating in the bucket: alive in another partition. The vote to exclude
+    // it holds on its fresh heartbeat.
+    let victim = cluster.node_id(3);
+    let log = common::events::events();
+    let mark = log.cursor();
     cluster.network.isolate(&common::cluster::host_of(3));
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    log.wait_after(
+        mark,
+        "taba.backup.exclusion_held",
+        &[("candidate", &victim)],
+    )
+    .await;
     assert_eq!(
         members_of(&cluster, 1),
         3,
         "does not take over the blocks of whoever is alive"
     );
-    let victim = cluster.node_id(3);
     assert_eq!(
         backup_of(cluster.node(1)).liveness(&victim),
         taba_node::cluster::backup::Liveness::Fresh
@@ -586,7 +621,7 @@ async fn three_of_five_nodes_fall_and_the_survivors_find_the_missing_messages_in
 #[tokio::test]
 async fn a_message_acked_before_the_journal_reaches_the_bucket_does_not_come_back_from_s3() {
     let s3 = Arc::new(MemoryStore::new());
-    // O journal não sai sozinho durante o teste: é a janela em que o bucket ainda não sabe do ack.
+    // The journal is not sent by itself during the test: that is the window in which the bucket does not know the ack yet.
     let env = [("TABA_BACKUP_META_INTERVAL", "1h")];
     let cluster = TestCluster::start_with_backup(3, &env, s3.clone()).await;
     common::cluster::settled(&cluster).await;
@@ -597,10 +632,11 @@ async fn a_message_acked_before_the_journal_reaches_the_bucket_does_not_come_bac
     flush_all(&cluster).await;
     assert_eq!(messages_in_bucket(&s3, "orders").await, 3);
 
-    let delivered = consume(
+    let delivered = consume_until(
         cluster.node(1),
         "orders",
         "maxMessages=1&visibilityTimeout=300",
+        1,
     )
     .await;
     let id = delivered[0]["id"].as_str().unwrap().to_owned();
@@ -613,7 +649,7 @@ async fn a_message_acked_before_the_journal_reaches_the_bucket_does_not_come_bac
         "the test needs the removal to be missing from the journal"
     );
 
-    // A saída de um membro leva cada nó a procurar no bucket o que deveria ter e não tem.
+    // A member leaving makes each node look in the bucket for what it should have and does not.
     for node in &cluster.nodes {
         assert_eq!(
             backup_of(node).recover_missing().await,
@@ -696,10 +732,11 @@ async fn the_journal_keeps_the_last_state_and_an_ack_is_a_removal_that_empties_t
     assert!(!s3.keys("taba/messages/orders/").is_empty());
 
     // Delivered in the window: the journal keeps the message's last state.
-    let first = consume(
+    let first = consume_until(
         cluster.node(1),
         "orders",
         "maxMessages=1&visibilityTimeout=300",
+        1,
     )
     .await;
     let id = first[0]["id"].as_str().unwrap().to_owned();
@@ -726,10 +763,11 @@ async fn the_journal_keeps_the_last_state_and_an_ack_is_a_removal_that_empties_t
     );
 
     // When all of a segment's messages die, the primary deletes it.
-    for message in consume(
+    for message in consume_until(
         cluster.node(1),
         "orders",
         "maxMessages=5&visibilityTimeout=300",
+        2,
     )
     .await
     {
@@ -768,10 +806,11 @@ async fn volatile_queues_and_dead_letters_are_backed_up_too() {
         .unwrap();
     assert_eq!(response.status(), 201);
     publish(cluster.node(1), "orders", json!({"n": 1})).await;
-    let got = consume(
+    let got = consume_until(
         cluster.node(1),
         "orders",
         "maxMessages=1&visibilityTimeout=1",
+        1,
     )
     .await;
     assert_eq!(got.len(), 1);
@@ -826,7 +865,7 @@ async fn with_s3_down_at_start_the_nodes_start_with_a_warning_and_the_cluster_wo
     assert_eq!(status["s3Reachable"], false);
     // S3 comes back: the feature turns on by itself.
     s3.set_down(false);
-    eventually("o batimento no bucket", || {
+    eventually("the heartbeat in the bucket", || {
         !s3.keys("taba/nodes/").is_empty()
     })
     .await;
@@ -947,10 +986,11 @@ async fn a_full_disk_evicts_the_bodies_already_in_s3_and_reading_one_goes_back_t
 
     // The read finds the file missing and fetches the body from the segment by `Range`.
     cluster.set_disk_usage(10);
-    let got = consume(
+    let got = consume_until(
         cluster.node(2),
         "orders",
         "maxMessages=6&visibilityTimeout=300",
+        6,
     )
     .await;
     assert_eq!(got.len(), 6);
@@ -970,25 +1010,27 @@ async fn at_ninety_percent_the_memory_to_disk_pass_pauses_until_the_disk_has_roo
         publish(cluster.node(1), "orders", json!({"n": i})).await;
     }
     cluster.set_disk_usage(95);
-    let started = std::time::Instant::now();
-    let usage = cluster.disk_usage.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(700)).await;
-        usage.store(10, std::sync::atomic::Ordering::SeqCst);
-    });
-    let response = cluster
-        .node(1)
-        .client
-        .post(cluster.node(1).operations_url("/node/backup/flush"))
-        .send()
-        .await
-        .unwrap();
-    let report: Value = response.json().await.unwrap();
-    assert!(
-        started.elapsed() >= Duration::from_millis(600),
-        "the flush waited for the disk ({:?}): {report}",
-        started.elapsed()
-    );
+    let log = common::events::events();
+    let mark = log.cursor();
+    let flush = {
+        let node = cluster.node(1);
+        let request = node
+            .client
+            .post(node.operations_url("/node/backup/flush"))
+            .send();
+        tokio::spawn(async move { request.await.unwrap().json::<Value>().await.unwrap() })
+    };
+    // The flush stops before writing to the full disk, and waits there.
+    log.wait_after(
+        mark,
+        "taba.backup.disk_pause",
+        &[("node", &cluster.node_id(1))],
+    )
+    .await;
+    assert!(!flush.is_finished(), "the flush waits for the disk");
+    // The eviction frees space: the pass resumes and the flush ends with nothing left in memory.
+    cluster.set_disk_usage(10);
+    let report = flush.await.unwrap();
     assert_eq!(report["memoryRemaining"], 0, "{report}");
     cluster.shutdown().await;
 }
@@ -1050,7 +1092,7 @@ async fn tokens_go_to_the_bucket_one_file_each_and_a_revoked_token_disappears() 
     let created: Value = response.json().await.unwrap();
     let id = created["id"].as_str().unwrap().to_owned();
     let key = format!("taba/tokens/{id}.json");
-    eventually("o token no bucket", || s3.peek(&key).is_some()).await;
+    eventually("the token in the bucket", || s3.peek(&key).is_some()).await;
     let stored: Value = serde_json::from_slice(&s3.peek(&key).unwrap()).unwrap();
     assert_eq!(stored["token"]["name"], "ci");
     assert!(

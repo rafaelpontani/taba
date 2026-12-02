@@ -1,5 +1,5 @@
-//! Medição descartável (doc/plans/corpo-no-sqlite-e-consumo.md): custo por mensagem das instruções SQL do
-//! armazenamento, com variações de índices, de transação e de `inline-max`. Não vai para o repositório.
+//! Throwaway measurement: the cost per message of the storage's SQL statements, with variations of indexes, transaction
+//! and `inline-max`.
 use std::time::Instant;
 
 use rusqlite::{Connection, params};
@@ -102,7 +102,7 @@ fn deliver(conn: &mut Connection, batch: usize) -> f64 {
     while n < N {
         let tx = conn.transaction().unwrap();
         for k in n..(n + batch).min(N) {
-            // leitura da linha e do corpo, como `get` + `body`
+            // read of the row and the body, like `get` + `body`
             let _: Vec<u8> = tx
                 .prepare_cached(
                     "SELECT COALESCE(body, (SELECT body FROM bodies WHERE bodies.id = messages.id)) FROM messages WHERE id = ?1",
@@ -156,37 +156,37 @@ fn main() {
     let path = dir.join("t.db");
     let variants = [
         Variant {
-            name: "atual (6 índices + 2 em excluded)",
+            name: "current (6 indexes + 2 in excluded)",
             indexes: ALL_MSG,
             excluded_indexes: ALL_EXC,
         },
         Variant {
-            name: "só invisible_until + position (sem age/group/delete_at)",
+            name: "only invisible_until + position (no age/group/delete_at)",
             indexes: "CREATE INDEX messages_invisible_until ON messages (invisible_until); CREATE INDEX messages_position ON messages (position);",
             excluded_indexes: ALL_EXC,
         },
         Variant {
-            name: "nenhum índice em messages",
+            name: "no index in messages",
             indexes: "",
             excluded_indexes: ALL_EXC,
         },
         Variant {
-            name: "atual, sem índices em excluded",
+            name: "current, no indexes in excluded",
             indexes: ALL_MSG,
             excluded_indexes: "",
         },
         Variant {
-            name: "nenhum índice (messages e excluded)",
+            name: "no index (messages and excluded)",
             indexes: "",
             excluded_indexes: "",
         },
     ];
     for body_len in [100usize, 1024] {
         let body = vec![7u8; body_len];
-        println!("\n=== corpo de {body_len} B, {N} mensagens (µs por mensagem) ===");
+        println!("\n=== body of {body_len} B, {N} messages (µs per message) ===");
         println!(
             "{:<58} {:>9} {:>9} {:>9}",
-            "variante (inline-max 256, 1 tx por msg)", "publicar", "entregar", "ack"
+            "variant (inline-max 256, 1 tx per msg)", "publish", "deliver", "ack"
         );
         for v in &variants {
             let mut conn = open(&path, v);
@@ -197,7 +197,7 @@ fn main() {
         }
         println!(
             "{:<58} {:>9} {:>9} {:>9}",
-            "variante atual, lote de 100 por transação", "publicar", "entregar", "ack"
+            "current variant, batch of 100 per transaction", "publish", "deliver", "ack"
         );
         let mut conn = open(&path, &variants[0]);
         let p = publish(&mut conn, &body, 256, BATCH);
@@ -205,7 +205,7 @@ fn main() {
         let a = ack(&mut conn, BATCH);
         println!(
             "{:<58} {:>9.1} {:>9.1} {:>9.1}",
-            "atual + lote 100", p, d, a
+            "current + batch 100", p, d, a
         );
         let mut conn = open(&path, &variants[4]);
         let p = publish(&mut conn, &body, 256, BATCH);
@@ -213,36 +213,34 @@ fn main() {
         let a = ack(&mut conn, BATCH);
         println!(
             "{:<58} {:>9.1} {:>9.1} {:>9.1}",
-            "sem índices + lote 100", p, d, a
+            "no indexes + batch 100", p, d, a
         );
     }
-    println!("\n=== inline-max (corpo de 1024 B, índices atuais, 1 tx por msg) ===");
+    println!("\n=== inline-max (body of 1024 B, current indexes, 1 tx per msg) ===");
     let body = vec![7u8; 1024];
     for inline_max in [0usize, 256, 2048] {
         let mut conn = open(&path, &variants[0]);
         let p = publish(&mut conn, &body, inline_max, 1);
         let d = deliver(&mut conn, 1);
         let a = ack(&mut conn, 1);
-        println!("inline-max {inline_max:>5}: publicar {p:.1}  entregar {d:.1}  ack {a:.1}");
+        println!("inline-max {inline_max:>5}: publish {p:.1}  deliver {d:.1}  ack {a:.1}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Só o insert no log de excluídos (o que cada ack em memória paga), em lote.
+/// Only the insert into the excluded log (what each in-memory ack pays), in batches.
 #[allow(dead_code)]
 pub fn excluded_only() {
     let dir = std::env::temp_dir().join("sqlite_cost2");
     std::fs::create_dir_all(&dir).unwrap();
-    println!(
-        "\n=== log de excluídos: só o INSERT, {N} linhas, position aleatória (µs por linha) ==="
-    );
+    println!("\n=== excluded log: only the INSERT, {N} rows, random position (µs per row) ===");
     for (name, idx) in [
-        ("PK + at_ms + position (atual)", ALL_EXC),
+        ("PK + at_ms + position (current)", ALL_EXC),
         (
             "PK + at_ms",
             "CREATE INDEX excluded_at ON excluded (at_ms);",
         ),
-        ("só PK", ""),
+        ("only PK", ""),
     ] {
         for batch in [100usize, 1000] {
             let v = Variant {
@@ -268,7 +266,7 @@ pub fn excluded_only() {
                 n += batch;
             }
             println!(
-                "{name:<32} lote {batch:>4}: {:.1}",
+                "{name:<32} batch {batch:>4}: {:.1}",
                 start.elapsed().as_secs_f64() * 1e6 / N as f64
             );
         }

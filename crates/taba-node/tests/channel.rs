@@ -77,7 +77,7 @@ async fn every_node_has_one_channel_to_each_other_node_and_measures_it() {
                 "the channel with {id} is connected"
             );
         }
-        // Um sinal pode estar a caminho neste instante: o que importa é que a fila esvazie.
+        // A signal may be on its way at this instant: what matters is that the queue drains.
         eventually_async("nothing pending", || async {
             total(&node.metrics().await, "taba_cluster_channel_queue_out", "") == 0.0
         })
@@ -352,8 +352,15 @@ async fn a_queue_that_waits_too_long_opens_the_vote_without_waiting_for_the_retr
         "node 1 asked the others for the vote"
     );
 
-    // Node 3 still reaches node 2 and votes no: no one leaves the table.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Node 3 still reaches node 2 and votes no: the vote closes rejected and no one leaves the table.
+    eventually_async("the vote to close rejected", || async {
+        total(
+            &node.metrics().await,
+            "taba_cluster_vote_total",
+            "taba_outcome=\"rejected\"",
+        ) >= 1.0
+    })
+    .await;
     assert_eq!(cluster.table(1).unwrap().version, version);
     assert_eq!(cluster.member_ids(1).len(), 3);
 
@@ -550,14 +557,28 @@ async fn there_is_no_ping_apart_from_the_channel_between_the_nodes() {
     let cluster = TestCluster::start_with(3, &[("TABA_CLUSTER_REUNION_INTERVAL", "600s")]).await;
     settled(&cluster).await;
     cluster.network.clear_calls();
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    // A few heartbeats on every pair, fewer than the 10 of the upgrade round.
+    let hosts: Vec<String> = (1..=3).map(host_of).collect();
+    eventually("three channel messages on every pair of nodes", || {
+        let calls = cluster.network.calls();
+        hosts.iter().all(|from| {
+            hosts.iter().filter(|to| *to != from).all(|to| {
+                calls
+                    .iter()
+                    .filter(|c| c.request == "channel" && c.from == *from && c.to.host == *to)
+                    .count()
+                    >= 3
+            })
+        })
+    })
+    .await;
     let kinds: std::collections::BTreeSet<&str> = cluster
         .network
         .calls()
         .iter()
         .map(|call| call.request)
         .collect();
-    assert!(!kinds.is_empty(), "o canal conversa sozinho");
+    assert!(!kinds.is_empty(), "the channel talks by itself");
     assert_eq!(
         kinds,
         std::collections::BTreeSet::from(["channel"]),
@@ -592,8 +613,8 @@ async fn two_connections_at_once_end_with_a_single_channel_per_pair() {
 
     // If node 1 has the highest hash, its connection stays and node 2's falls (node 1 reopens it, replacing the
     // test's, which is on the same side); otherwise the node with the lowest hash (1) closes the one it opened.
-    // Se o nó 2 não tinha, nesse instante, um link aberto por ele, fica com esta conexão e conversa nela até o nó 1
-    // reabrir a sua: o que importa é que ela feche, não que nada chegue antes.
+    // If node 2 had, at that instant, no link it opened itself, it keeps this connection and talks on it until node 1
+    // reopens its own: what matters is that it closes, not that nothing arrives before.
     if !one_wins {
         tokio::time::timeout(Duration::from_secs(30), async {
             while extra.rx.recv().await.is_some() {}
@@ -620,8 +641,8 @@ fn settled_pair(cluster: &TestCluster) -> bool {
 /// UC: UC-CAN-018
 #[tokio::test]
 async fn each_peer_has_an_out_queue_and_an_in_queue_that_drain() {
-    // Sem heartbeat durante a rajada: os tópicos dela são inventados, e o heartbeat seguinte, que lista só os tópicos
-    // prontos de verdade, os apagaria da tabela do nó 2, às vezes antes de o teste olhar.
+    // No heartbeat during the burst: its topics are made up, and the next heartbeat, which lists only the topics that
+    // are really ready, would delete them from node 2's table, sometimes before the test looks.
     let cluster = TestCluster::start_with(2, &[QUIET]).await;
     settled(&cluster).await;
     // A burst of signals from node 1: each goes through the outgoing queue to node 2 and through its

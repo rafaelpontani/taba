@@ -26,6 +26,7 @@ use taba_node::node::{self, ClusterDeps, Deps, NodeError, RunningNode};
 use taba_node::storage::backup::ObjectStore;
 
 pub mod cluster;
+pub mod events;
 pub mod history;
 pub mod otlp;
 pub mod real;
@@ -121,6 +122,7 @@ impl TestNodeBuilder {
     }
 
     pub async fn try_start(self) -> Result<TestNode, NodeError> {
+        events::install_logging();
         let dir = TempDir::new().expect("temporary folder");
         let storage = dir.path().join("taba");
         let env = MapEnv(self.env.into_iter().collect());
@@ -175,6 +177,7 @@ impl TestNodeBuilder {
             },
         };
         let storage_dir = config.storage.dir.clone();
+        let mark = events::events().cursor();
         let node = node::start(config, deps).await?;
         if profile {
             let shared = node.shared().clone();
@@ -188,17 +191,20 @@ impl TestNodeBuilder {
                 cluster.restoration().status() == taba_node::cluster::restore::Status::Restored
             })
             .await;
+            // The folders of the previous lives go once the restoration resolved them: the node says what it did
+            // with them, and anything but "deleted" would leave them for the next start (KI-005).
             let lives = storage_dir.join(taba_node::storage::messages::MessageStore::LIVES);
-            cluster::eventually(
-                "the folders of the previous lives to be restored",
-                move || {
-                    !lives
-                        .read_dir()
-                        .map(|mut e| e.next().is_some())
-                        .unwrap_or(false)
-                },
-            )
-            .await;
+            if lives.read_dir().is_ok_and(|mut e| e.next().is_some()) {
+                let id = node.node_id();
+                let dropped = events::events()
+                    .wait_after(mark, "taba.restore.lives_dropped", &[("node", &id)])
+                    .await;
+                assert_eq!(
+                    dropped.field("outcome"),
+                    "deleted",
+                    "the folders of the previous lives were not deleted: {dropped}"
+                );
+            }
         }
         let client = Client::builder().no_proxy().build().expect("HTTP client");
         Ok(TestNode {
@@ -284,6 +290,35 @@ impl TestNode {
             .expect("request")
     }
 
+    /// Advances the manual clock by `by` and waits for a pass of a background task of this node that
+    /// already saw the new instant: `taba.retention.swept` (the sweep: `ttl`, invisibility, dead-letter) or
+    /// `taba.volatile.swept` (a round of the manager of the volatile queues, with the checks it started).
+    pub async fn advance_and_wait(&self, by: std::time::Duration, pass: &str) {
+        use taba_node::core::clock::Clock;
+        let log = events::events();
+        let mark = log.cursor();
+        self.clock.advance(by);
+        let at = self.clock.now_millis();
+        let id = self.node.node_id();
+        log.wait_after_where(mark, pass, &[("node", &id)], events::saw_clock(at))
+            .await;
+    }
+
+    /// Waits until `/metrics` reads `value` in the series `wanted` (as [`series`] names it).
+    pub async fn until_series(&self, wanted: &str, value: f64) {
+        cluster::eventually_async(&format!("{wanted} = {value}"), || async {
+            series(&self.metrics().await, wanted) == Some(value)
+        })
+        .await;
+    }
+
+    /// Waits until `count` `GET`s sleep in long polling. A `GET` is counted only after it joined its topic's
+    /// listener queue, so a message published after this wakes it.
+    pub async fn until_long_polls(&self, count: u32) {
+        self.until_series("taba_delivery_longpoll_waiting", f64::from(count))
+            .await;
+    }
+
     /// The text of `GET /metrics`.
     pub async fn metrics(&self) -> String {
         let response = self
@@ -293,7 +328,7 @@ impl TestNode {
             .await
             .expect("request");
         assert_eq!(response.status(), 200);
-        response.text().await.expect("corpo")
+        response.text().await.expect("body")
     }
 
     /// The value of `GET /metrics/topics...` as JSON.
@@ -305,7 +340,7 @@ impl TestNode {
             .await
             .expect("request");
         assert_eq!(response.status(), 200, "{path_and_query}");
-        response.json().await.expect("corpo JSON")
+        response.json().await.expect("JSON body")
     }
 
     pub async fn shutdown(self) {
@@ -339,12 +374,12 @@ pub async fn error_code(response: Response, expected_status: u16) -> String {
         .to_str()
         .unwrap()
         .to_owned();
-    let body: serde_json::Value = response.json().await.expect("corpo JSON");
+    let body: serde_json::Value = response.json().await.expect("JSON body");
     // The body goes in the message: without it, an unexpected error does not say what it was.
     assert_eq!(status, expected_status, "response body: {body}");
     assert_eq!(
         body["requestId"], header_id,
-        "requestId do corpo e X-Request-Id divergem"
+        "the body's requestId and X-Request-Id differ"
     );
     assert!(body["message"].is_string());
     body["code"].as_str().expect("code").to_owned()

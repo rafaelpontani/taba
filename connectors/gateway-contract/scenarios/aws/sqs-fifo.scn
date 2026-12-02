@@ -86,10 +86,9 @@ createQueue name={p}-src.fifo fifo=true redriveArn=$dlqa.attr_QueueArn redriveMa
 getQueueAttributes queue=$src.url names=RedrivePolicy => attr_RedrivePolicy~maxReceiveCount
 send queue=$src.url body=poison group=g1 dedup=p1
 receive queue=$src.url max=1 wait=2 visibility=1 => count=1 body=poison
-sleep seconds=2
-receive queue=$src.url max=1 wait=2 visibility=1 => count=1 body=poison
-sleep seconds=2
-receive queue=$src.url max=1 wait=1 visibility=30 => count=0
+receive queue=$src.url max=1 wait=10 visibility=1 => count=1 body=poison
+# Waits past the next expiry: that is when the queue moves the message (on a receive, as SQS does) instead of delivering it.
+receive queue=$src.url max=1 wait=3 visibility=30 => count=0
 receive queue=$dlq.url max=1 wait=5 visibility=30 as=r => count=1 body=poison
 deleteMessage queue=$dlq.url handle=$r.handle
 

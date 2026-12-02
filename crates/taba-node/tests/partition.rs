@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use common::cluster::{TestCluster, create_queue, eventually, host_of, settled};
+use common::cluster::{TestCluster, WAIT, create_queue, eventually, host_of, settled};
 
 const QUEUE: &str = "split";
 
@@ -115,27 +115,23 @@ async fn the_half_that_loses_the_reunion_keeps_what_it_accepted_while_apart() {
     }
     assert_eq!(accepted.len(), 20, "both halves accept the writes");
 
+    // The reunion check and the restoration of the life run in real time: the manual clock stays where it
+    // is (moving it would expire the visibility of a message still being acknowledged).
     cut(&cluster, true);
-    let mut merged = false;
-    for _ in 0..400 {
-        cluster.clock.advance(Duration::from_secs(5));
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        if (1..=4).all(|n| cluster.member_ids(n).len() == 4) {
-            merged = true;
-            break;
-        }
-    }
-    assert!(merged, "the halves became one cluster of four nodes");
+    eventually("the halves became one cluster of four nodes", || {
+        (1..=4).all(|n| cluster.member_ids(n).len() == 4)
+    })
+    .await;
 
     // The restoration of the life runs in the background: receive until every message has come.
     let mut delivered: HashMap<u64, u32> = HashMap::new();
-    for _ in 0..300 {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(WAIT);
+    while tokio::time::Instant::now() < deadline {
         drain(&cluster, &mut delivered).await;
         if delivered.len() == accepted.len() {
             break;
         }
-        cluster.clock.advance(Duration::from_secs(1));
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
     let mut lost: Vec<_> = accepted
         .keys()

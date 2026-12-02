@@ -229,7 +229,7 @@ async fn the_size_limit_counts_bytes_and_a_topic_may_exceed_the_general_one() {
         body
     };
     let response = publish_raw(&node, "small", "", None, blob(100)).await;
-    assert_eq!(response.status(), 201, "exatamente o limite");
+    assert_eq!(response.status(), 201, "exactly the limit");
     let response = publish_raw(&node, "small", "", None, blob(101)).await;
     assert_eq!(error_code(response, 413).await, "message.too-large");
 
@@ -432,7 +432,7 @@ async fn long_polling_returns_as_soon_as_a_message_is_published() {
         let body: Value = client.get(url).send().await.unwrap().json().await.unwrap();
         (body, started.elapsed())
     });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    node.until_long_polls(1).await;
     assert!(!waiter.is_finished());
     publish(&node, "orders", "1").await;
 
@@ -459,18 +459,21 @@ async fn a_client_that_gives_up_does_not_swallow_the_next_message() {
     let node = TestNode::single().await;
     queue(&node, "orders").await;
 
-    let impatient = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_millis(300))
-        .build()
-        .unwrap();
-    let error = impatient
-        .get(node.client_url("/topics/orders/messages?waitTime=20"))
-        .send()
-        .await
-        .unwrap_err();
-    assert!(error.is_timeout());
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // The client gives up while its `GET` sleeps in long polling: the request is dropped and the connection
+    // closes.
+    let impatient = {
+        let client = node.client.clone();
+        let url = node.client_url("/topics/orders/messages?waitTime=20");
+        tokio::spawn(async move { client.get(url).send().await })
+    };
+    node.until_long_polls(1).await;
+    impatient.abort();
+    // The node noticed the closed connection and ended that `GET`.
+    node.until_series(
+        "taba_delivery_longpoll_outcome_total{taba_outcome=\"disconnected\"}",
+        1.0,
+    )
+    .await;
 
     publish(&node, "orders", "1").await;
     let messages = consume(&node, "orders", "").await;
@@ -1180,15 +1183,9 @@ async fn stopping_saves_memory_to_disk_and_the_next_start_resumes_it() {
 
     let node = start().await.unwrap();
     // The restoration of the life brings back everything that was alive, as new messages: the one that was being
-    // processed comes back ready too, and its old token no longer confirms anything.
-    let mut pending = Vec::new();
-    for _ in 0..400 {
-        pending.extend(consume(&node, "orders", "?maxMessages=10&visibilityTimeout=30").await);
-        if pending.len() >= 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    // processed comes back ready too, and its old token no longer confirms anything. `start` returns once the
+    // restoration resolved the life, so both are ready now.
+    let pending = consume(&node, "orders", "?maxMessages=10&visibilityTimeout=30").await;
     let mut ids: Vec<&str> = pending.iter().map(|m| m["id"].as_str().unwrap()).collect();
     ids.sort_unstable();
     let mut expected = [

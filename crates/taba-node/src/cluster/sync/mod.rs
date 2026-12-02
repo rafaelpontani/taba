@@ -409,7 +409,7 @@ impl Syncer {
         })))
     }
 
-    // ---- Sincronizar ----
+    // ---- Synchronizing ----
 
     /// Only for the tests: the synchronization stops on entering `phase` and goes on when the semaphore
     /// gains a permit. It lets the test act (publish, acknowledge, change the table) with the node
@@ -650,7 +650,7 @@ impl Syncer {
         registry.observe(&SYNC_DURATION, &[], started.elapsed().as_secs_f64());
         if result.is_ok() {
             self.pull_excluded(&block.to_string(), &sources).await;
-            tracing::info!(block = %block, sources = sources.len(), "bloco sincronizado");
+            tracing::info!(block = %block, sources = sources.len(), "block synchronized");
         }
         result
     }
@@ -1081,7 +1081,7 @@ impl Syncer {
         }
     }
 
-    // ---- Eventos ----
+    // ---- Events ----
 
     /// Processes the database events, always the oldest, until empty. With `cutover`, when the
     /// database empties the node switches to normal mode under the same lock as the reception.
@@ -1217,6 +1217,13 @@ impl Syncer {
         if table.members.iter().any(|m| m.state != MemberState::Active)
             || self.service.membership().has_pending(self.service.now())
         {
+            tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                "event.name" = "taba.sync.cleanup",
+                node = %self.service.node_id(),
+                version = table.version,
+                outcome = "wait",
+                removed = 0,
+            }, "cleanup of lost blocks waits for the whole cluster to be ready");
             return;
         }
         if *lock(&self.cleaned_version) == Some(table.version) {
@@ -1233,6 +1240,13 @@ impl Syncer {
         .await
         .unwrap_or(0);
         *lock(&self.cleaned_version) = Some(table.version);
+        tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+            "event.name" = "taba.sync.cleanup",
+            node = %self.service.node_id(),
+            version = table.version,
+            outcome = "cleaned",
+            removed,
+        }, "cleanup of lost blocks ran");
         if removed > 0 {
             tracing::info!(
                 removed,

@@ -149,7 +149,7 @@ impl Backup {
             }
             DefRef::TokenRevoked(id) => {
                 let deleted = self.store.delete(&keys::token(id)).await;
-                self.note("DELETE do token", &deleted);
+                self.note("token DELETE", &deleted);
                 if deleted.is_ok() {
                     lock(&self.written).0.remove(&keys::token(id));
                 }

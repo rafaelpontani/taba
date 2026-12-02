@@ -90,9 +90,11 @@ fn a_refused_connection_is_a_failure_before_sending() {
 fn a_silent_server_times_out_after_the_request_was_sent() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
+    // The server keeps the connection silent until the client has given up, however long that takes.
+    let (gave_up, client_done) = std::sync::mpsc::channel::<()>();
     let hold = thread::spawn(move || {
         let (sock, _) = listener.accept().unwrap();
-        thread::sleep(Duration::from_millis(600));
+        let _ = client_done.recv();
         drop(sock);
     });
     let url = Url::parse(&format!("http://127.0.0.1:{port}")).unwrap();
@@ -109,6 +111,7 @@ fn a_silent_server_times_out_after_the_request_was_sent() {
     let err = TcpTransport::new(None)
         .send(&url, &req, &short)
         .unwrap_err();
+    gave_up.send(()).unwrap();
     assert_eq!(err, TransportError::Timeout { sent: true });
     hold.join().unwrap();
 }

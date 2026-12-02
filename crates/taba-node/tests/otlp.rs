@@ -6,8 +6,6 @@
 
 mod common;
 
-use std::time::Duration;
-
 use serde_json::{Value, json};
 
 use common::cluster::TestCluster;
@@ -18,7 +16,7 @@ use common::{TestNode, series};
 async fn serial() -> tokio::sync::MutexGuard<'static, ()> {
     static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let guard = LOCK.lock().await;
-    taba_node::telemetry::init_logging(Some("warn"), taba_node::config::LogFormat::Text);
+    common::events::install_logging();
     guard
 }
 
@@ -322,7 +320,7 @@ async fn logs_carry_trace_id_span_id_severity_and_the_event_name() {
         })
         .unwrap();
     assert_eq!(record.severity_text, "DEBUG");
-    assert_eq!(record.severity_number, 5, "DEBUG no OpenTelemetry");
+    assert_eq!(record.severity_number, 5, "DEBUG in OpenTelemetry");
     assert_eq!(record.trace_id.len(), 16);
     assert_ne!(hex(&record.trace_id), "0".repeat(32));
     assert_ne!(hex(&record.span_id), "0".repeat(16));
@@ -353,7 +351,7 @@ async fn the_otlp_log_level_follows_telemetry_logs_level() {
     tracing::warn!(marker = "warn-in", "must come out");
     node.node.flush_otlp().await;
     collector
-        .eventually("o log warn", |c| {
+        .eventually("the warn log", |c| {
             c.log_records()
                 .iter()
                 .any(|r| log_attributes(r).get("marker").map(String::as_str) == Some("warn-in"))
@@ -364,6 +362,47 @@ async fn the_otlp_log_level_follows_telemetry_logs_level() {
             .log_records()
             .iter()
             .any(|r| log_attributes(r).get("marker").map(String::as_str) == Some("info-out"))
+    );
+    node.shutdown().await;
+}
+
+/// UC: UC-OPS-032
+#[tokio::test(flavor = "multi_thread")]
+async fn telemetry_logs_events_exports_the_diagnostic_events_above_the_level_of_the_logs() {
+    let _serial = serial().await;
+    let collector = Collector::http().await;
+    let node = node_with(
+        &collector,
+        &[
+            ("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf"),
+            ("TABA_TELEMETRY_LOGS_LEVEL", "warn"),
+            ("TABA_TELEMETRY_LOGS_EVENTS", "true"),
+        ],
+    )
+    .start()
+    .await;
+    tracing::debug!(
+        marker = "debug-out",
+        "an ordinary debug line: must not come out"
+    );
+    tracing::debug!(
+        target: taba_node::telemetry::EVENT_TARGET,
+        { "event.name" = "taba.test.step", marker = "event-in" },
+        "a diagnostic event: must come out"
+    );
+    node.node.flush_otlp().await;
+    collector
+        .eventually("the diagnostic event", |c| {
+            c.log_records()
+                .iter()
+                .any(|r| log_attributes(r).get("marker").map(String::as_str) == Some("event-in"))
+        })
+        .await;
+    assert!(
+        !collector
+            .log_records()
+            .iter()
+            .any(|r| log_attributes(r).get("marker").map(String::as_str) == Some("debug-out"))
     );
     node.shutdown().await;
 }
@@ -424,7 +463,7 @@ async fn a_sampled_traceparent_is_respected_and_the_ratio_sampler_drops_the_rest
     );
     node.node.flush_otlp().await;
     collector
-        .eventually("o span do pai amostrado", |c| {
+        .eventually("the span of the sampled parent", |c| {
             c.spans().iter().any(|s| hex(&s.trace_id) == trace)
         })
         .await;
@@ -435,7 +474,7 @@ async fn a_sampled_traceparent_is_respected_and_the_ratio_sampler_drops_the_rest
         spans
             .iter()
             .any(|s| hex(&s.trace_id) == trace && hex(&s.parent_span_id) == "00f067aa0ba902b7"),
-        "span filho do traceparent"
+        "child span of the traceparent"
     );
     // The one without a parent (fraction 0) and the one with an unsampled parent do not go out.
     assert!(
@@ -476,9 +515,9 @@ async fn always_off_exports_no_spans() {
             !c.metrics().is_empty()
         })
         .await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(collector.spans().is_empty());
+    // The stop sends what is still queued and waits for it: after it, no span can arrive any more.
     node.shutdown().await;
+    assert!(collector.spans().is_empty());
 }
 
 /// UC: UC-OPS-031, UC-OPS-043

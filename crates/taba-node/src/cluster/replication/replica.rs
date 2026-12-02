@@ -474,7 +474,7 @@ impl Replica {
             apply(&self.messages, &topic, &id, action)
         } else {
             let messages = self.messages.clone();
-            // O commit em disco é esperado sem o tópico preso: as réplicas do mesmo tópico entram no mesmo commit.
+            // The disk commit is awaited without holding the topic: the replicas of the same topic join the same commit.
             tokio::task::spawn_blocking(move || {
                 messages
                     .apply_replicated(|| vec![apply(&messages, &topic, &id, action)])
@@ -847,7 +847,7 @@ impl Replica {
             .map_err(|_| TabaError::internal())?
     }
 
-    // ---- As rotas ----
+    // ---- The routes ----
 
     /// `POST /cluster/topics/{topic}/messages/{id}/register|commit|rollback`.
     pub async fn write(

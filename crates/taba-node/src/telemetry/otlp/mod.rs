@@ -102,6 +102,8 @@ impl SpanProcessor for SwitchProcessor {
 pub struct LogSlot {
     pub logger: SdkLogger,
     pub max_level: LevelFilter,
+    /// `telemetry.logs.events`: the diagnostic events go out whatever `max_level` is.
+    pub events: bool,
 }
 
 /// What the global subscriber feeds: one per process.
@@ -294,8 +296,9 @@ impl Pipeline {
     }
 
     /// Starts feeding the global subscriber's layers (the last call counts): spans go
-    /// to this pipeline, with its sampler, and the logs from `logs_level` up too.
-    pub fn attach(&self, logs_level: Option<&str>) {
+    /// to this pipeline, with its sampler, and the logs from `logs_level` up too (and the diagnostic
+    /// events with `events`).
+    pub fn attach(&self, logs_level: Option<&str>, events: bool) {
         let hub = hub();
         *hub.sampler.write().unwrap_or_else(|e| e.into_inner()) = self.sampler.clone();
         *hub.processor.write().unwrap_or_else(|e| e.into_inner()) = Some(self.processor.clone());
@@ -304,6 +307,7 @@ impl Pipeline {
             max_level: logs_level
                 .and_then(|level| level.parse().ok())
                 .unwrap_or(LevelFilter::INFO),
+            events,
         });
         hub.attached.store(true, Ordering::Relaxed);
     }

@@ -20,6 +20,7 @@ use super::state::{DrainState, NodeState};
 use crate::core::error::ErrorCode;
 use crate::core::ring::topic_position;
 use crate::engine::topics::{Topics, VolatileQueue};
+use crate::telemetry::EVENT_TARGET;
 
 /// When the manager looks again at a queue it manages.
 #[derive(Debug, Clone, Copy)]
@@ -102,7 +103,8 @@ impl VolatileManager {
     }
 
     /// One round: forgets the queues that stopped being its own, schedules the ones it started managing
-    /// (immediate check, spread by the jitter) and fires the expired ones.
+    /// (immediate check, spread by the jitter) and fires the expired ones. When the checks it fired end, it
+    /// says so (`taba.volatile.swept`): what was due at `now` was deleted or kept by then.
     fn tick(self: &Arc<Self>) {
         let now = self.service.clock().now_millis();
         let managed = self.managed();
@@ -120,14 +122,34 @@ impl VolatileManager {
                 }
             }
         }
+        let mut checks = Vec::new();
         for queue in due {
             if !lock(&self.running).insert(queue.id.clone()) {
                 continue;
             }
             let me = self.clone();
-            tokio::spawn(async move {
+            checks.push(tokio::spawn(async move {
                 me.verify(&queue).await;
                 lock(&me.running).remove(&queue.id);
+            }));
+        }
+        let node = self.service.node_id();
+        let swept = move |checked: usize| {
+            tracing::debug!(
+                target: EVENT_TARGET,
+                { "event.name" = "taba.volatile.swept", node = %node, now, checked },
+                "volatile queue round ended"
+            );
+        };
+        if checks.is_empty() {
+            swept(0);
+        } else {
+            tokio::spawn(async move {
+                let checked = checks.len();
+                for check in checks {
+                    let _ = check.await;
+                }
+                swept(checked);
             });
         }
     }

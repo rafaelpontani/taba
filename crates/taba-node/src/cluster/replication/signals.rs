@@ -279,15 +279,37 @@ impl Signals {
             () = tokio::time::sleep(rules.notify_window) => {}
         }
         let mut tried: HashSet<String> = HashSet::new();
+        let mut previous: Option<tokio::time::Instant> = None;
+        let ended = |reason: &str, notices: usize| {
+            tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                "event.name" = "taba.notify.cycle_ended",
+                node = %self.me(),
+                "messaging.destination.name" = topic,
+                notices,
+                reason,
+            }, "the cycle of new-message notices ended");
+        };
         loop {
             let count = self.messages.ready_count_of(topic);
             if count == 0 {
+                ended("empty", tried.len());
                 return;
             }
             let Some(node) = self.next_listener(topic, &tried) else {
+                ended("no_listener", tried.len());
                 return;
             };
             tried.insert(node.clone());
+            let now = tokio::time::Instant::now();
+            tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                "event.name" = "taba.notify.sent",
+                node = %self.me(),
+                "messaging.destination.name" = topic,
+                to = %node,
+                count,
+                after_ms = previous.map_or(0, |at| now.duration_since(at).as_millis() as u64),
+            }, "new-message notice sent");
+            previous = Some(now);
             let before = self.takes_of(topic, &node);
             self.service.telemetry().registry.add(
                 &CLUSTER_NOTIFICATIONS,
@@ -619,8 +641,9 @@ impl Signals {
 
     /// The nodes that have ready messages of the topic, in the order of a draw weighted by how many each said it has
     /// (uniform while any of them did not say), minus this one, those in drain, those that left the table and
-    /// those with a down channel: asking a peer that does not answer for a `take` costs the call deadline
-    /// (5 s) on each attempt, and the reopened channel brings the snapshot back.
+    /// those with a down or silent channel: asking a peer that does not answer for a `take` costs the call deadline
+    /// (5 s) on each attempt. A channel just reopened counts, even before the peer speaks on it: skipping it made a
+    /// `GET` answer empty with the messages on that peer (D247, KI-037).
     /// The node that notified last comes first.
     pub fn ready_peers(&self, topic: &str) -> Vec<String> {
         // The tables lock is released before asking the membership and the channels: `build_batch` holds a
@@ -644,7 +667,7 @@ impl Signals {
             .into_iter()
             .filter(|(n, _)| {
                 self.service.membership().is_active(n)
-                    && self.channels().is_none_or(|c| c.is_live(n))
+                    && self.channels().is_none_or(|c| c.is_reachable(n))
             })
             .collect();
         let mut peers = draw_order(candidates, |bound| {
@@ -682,7 +705,7 @@ impl Signals {
         self.lock().draining.contains(node)
     }
 
-    // ---- Membros ----
+    // ---- Members ----
 
     /// The member table changed: forgets what was known of those that left and adjusts the channels (the one of
     /// whoever joined opens with the snapshot; the one of whoever left is dropped with the queues).

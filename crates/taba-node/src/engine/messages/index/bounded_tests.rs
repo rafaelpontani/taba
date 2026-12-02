@@ -46,13 +46,13 @@ fn the_ready_list_holds_at_most_the_configured_size_and_the_counters_stay_exact(
 fn only_the_room_that_opened_is_refilled_and_a_full_list_costs_nothing() {
     let mut index = ready_index(5, 50);
     let steps = index.reads();
-    assert_eq!(index.refill(), 0, "lista cheia: nada a repor");
+    assert_eq!(index.refill(), 0, "list full: nothing to refill");
     assert_eq!(index.reads(), steps);
     for n in [1, 2, 50] {
         index.deliver(&id(n), 1_000_000, 100, 1);
     }
     assert_eq!(index.window_len(), 2);
-    assert_eq!(index.refill(), 3, "repõe a quantidade que abriu");
+    assert_eq!(index.refill(), 3, "refills the amount that opened");
     assert_eq!(index.window_len(), 5);
     assert_eq!(index.refill(), 0);
 }
@@ -88,7 +88,7 @@ fn a_new_message_enters_the_list_if_there_is_room_and_nothing_waits_else_the_cur
     assert_eq!(
         index.ready_ids(),
         [id(1), id(2), id(3)],
-        "lugar e nada esperando: entra direto"
+        "room and nothing waiting: it goes straight in"
     );
 
     // With messages waiting in the gap, a new one is left for the thread to find.
@@ -121,7 +121,7 @@ fn a_returning_message_enters_by_its_position_and_the_middle_id_leaves_when_full
     assert_eq!(
         index.ready_ids(),
         [id(1), id(2), id(9), id(10)],
-        "o ID do meio (m003) saiu"
+        "the middle ID (m003) left"
     );
     assert_eq!(index.counts(), (10, 0));
 
@@ -135,9 +135,9 @@ fn a_returning_message_enters_by_its_position_and_the_middle_id_leaves_when_full
     assert!(delivered.contains(&id(3)));
 }
 
-/// Com a janela cheia, a mensagem publicada agora (a mais nova) entra pela ponta nova e tira a borda desse lado: a
-/// ponta velha, a próxima a ser entregue, fica inteira e não pede reabastecimento (D194). Tirar a borda dos dois
-/// lados alternando esvaziava a ponta velha a cada publicação.
+/// With the window full, the message published now (the newest) enters by the new end and drops the border of that
+/// side: the old end, the next to be delivered, stays whole and asks for no refill (D194). Dropping the border of both
+/// sides in turn emptied the old end at every publish.
 ///
 /// UC: UC-ENT-014
 #[test]
@@ -153,12 +153,12 @@ fn a_new_message_in_a_full_window_takes_the_place_of_the_new_side_and_keeps_the_
     assert_eq!(
         index.ready_ids(),
         [id(1), id(2), id(3), id(53), id(54), id(55)],
-        "a ponta velha ficou inteira; da nova saíram as bordas"
+        "the old end stayed whole; the borders left the new one"
     );
-    assert!(!index.refill_due(), "nada abriu vaga na janela");
+    assert!(!index.refill_due(), "nothing opened room in the window");
     assert_eq!(index.counts(), (55, 0));
 
-    // As que saíram da ponta nova são achadas de novo: nenhuma mensagem se perde, e a velha sai primeiro.
+    // The ones that left the new end are found again: no message is lost, and the old one leaves first.
     let first = index.pick();
     assert_eq!(first, Some(id(1)));
     index.deliver(&id(1), 1_000_000, 100, 1);
@@ -170,9 +170,9 @@ fn a_new_message_in_a_full_window_takes_the_place_of_the_new_side_and_keeps_the_
     assert_eq!(delivered.len(), 55);
 }
 
-/// As publicações ocupam cada vaga que uma entrega abre, e o lado velho esvazia: o reabastecimento seguinte cede a
-/// borda do lado novo até a janela ter um quarto livre e traz esse lote todo da ponta velha, em vez de um ID por
-/// entrega (D194). O ID cedido é achado de novo, e nenhuma mensagem se perde.
+/// The publishes take every room a delivery opens, and the old side empties: the next refill gives up the border of the
+/// new side until the window has a quarter free and brings that whole batch from the old end, instead of one ID per
+/// delivery (D194). The ID given up is found again, and no message is lost.
 ///
 /// UC: UC-ENT-009
 #[test]
@@ -188,11 +188,15 @@ fn when_publications_empty_the_old_side_the_refill_brings_a_batch_from_the_old_e
     }
     assert!(
         index.old_side_empty(),
-        "as publicações tomaram as vagas do lado velho"
+        "the publishes took the room of the old side"
     );
     index.deliver(&id(104), 1_000_000, 100, 1);
     assert!(index.refill_due());
-    assert_eq!(index.refill(), 2, "um quarto da janela, só da ponta velha");
+    assert_eq!(
+        index.refill(),
+        2,
+        "a quarter of the window, only from the old end"
+    );
     assert_eq!(
         index.ready_ids(),
         [
@@ -205,7 +209,7 @@ fn when_publications_empty_the_old_side_the_refill_brings_a_batch_from_the_old_e
             id(102),
             id(103)
         ],
-        "a borda nova (m097) cedeu o lugar"
+        "the new border (m097) gave up its place"
     );
 
     let mut delivered = BTreeSet::new();
@@ -276,7 +280,7 @@ fn the_window_always_holds_the_oldest_ready_message() {
             assert_eq!(
                 index.ready_ids().first(),
                 Some(oldest),
-                "o mais antigo está na lista"
+                "the oldest is in the list"
             );
         }
     }
@@ -293,12 +297,12 @@ fn the_invisible_list_is_ordered_by_deadline_with_a_ceiling_and_found_by_id() {
     assert_eq!(
         index.invisible_pairs(),
         [(100, id(2)), (200, id(4)), (300, id(3))],
-        "as três mais próximas, por prazo"
+        "the three nearest, by deadline"
     );
     assert_eq!(
         index.counts().1,
         5,
-        "o contador conta também as que estão na tabela"
+        "the counter also counts the ones in the table"
     );
     // The pair of message 1 is in the table: the index counts it and reads it when needed.
     assert!(!index.contains(&id(1)), "the index keeps no entry for it");
@@ -344,7 +348,7 @@ fn when_the_list_empties_with_pairs_in_the_table_the_reload_is_asked_for_before_
     assert_eq!(
         index.reload_wanted(),
         0,
-        "a lista tem entradas: não consulta a tabela"
+        "the list has entries: it does not query the table"
     );
     // The raw index: it releases what is in the list and leaves the reload to the caller.
     let released: Vec<_> = index
@@ -358,7 +362,7 @@ fn when_the_list_empties_with_pairs_in_the_table_the_reload_is_asked_for_before_
     assert_eq!(
         index.reload_wanted(),
         2,
-        "ainda há linhas na tabela: recarrega antes de dormir"
+        "there are still rows in the table: it reloads before sleeping"
     );
     assert_eq!(index.reload(), 2);
     assert_eq!(index.next_visible(), Some(30));
@@ -373,7 +377,7 @@ fn the_head_is_taken_out_and_checked_and_a_pair_that_is_not_the_messages_is_drop
     assert_eq!(index.next_visible(), Some(100));
     assert!(
         index.release_due(99).is_empty(),
-        "antes do prazo nada acontece"
+        "before the deadline nothing happens"
     );
     assert_eq!(index.release_due(100), [id(1)]);
     assert_eq!(index.next_visible(), Some(200));
@@ -394,11 +398,11 @@ fn the_head_is_taken_out_and_checked_and_a_pair_that_is_not_the_messages_is_drop
     let loaded = index
         .index
         .reload(vec![(300, id(3), Some(fact(3))), (400, id(4), None)]);
-    assert_eq!(loaded, 0, "o prazo mudou, ou a mensagem acabou");
+    assert_eq!(loaded, 0, "the deadline changed, or the message ended");
     assert_eq!(
         index.take_spill_ops(),
         [SpillOp::Delete(300, id(3)), SpillOp::Delete(400, id(4))],
-        "as linhas lidas são apagadas mesmo quando descartadas"
+        "the rows read are deleted even when discarded"
     );
 }
 
@@ -464,7 +468,7 @@ fn the_list_always_expires_before_the_table_and_the_table_follows_every_change()
         if let (Some(last), Some(first)) = (list.last(), index.table().first()) {
             assert!(
                 last.0 <= first.0,
-                "passo {step}: a lista vence antes da tabela"
+                "step {step}: the list expires before the table"
             );
         }
         // The table holds exactly the pairs that are not in the list: no stale entry, no lazy removal.
@@ -475,13 +479,13 @@ fn the_list_always_expires_before_the_table_and_the_table_follows_every_change()
         for pair in &list {
             assert!(
                 expected.remove(pair),
-                "passo {step}: par da lista sem mensagem"
+                "step {step}: a pair of the list with no message"
             );
         }
         assert_eq!(
             *index.table(),
             expected,
-            "passo {step}: tabela = o que não coube"
+            "step {step}: table = what did not fit"
         );
         assert_eq!(index.counts().1, live.len());
     }
@@ -501,13 +505,13 @@ fn the_reload_starts_below_the_threshold_reads_the_earliest_and_deletes_the_rows
     assert_eq!(
         index.reload_wanted(),
         0,
-        "duas entradas: não está abaixo do limite de 2"
+        "two entries: not below the limit of 2"
     );
     index.remove(&id(3));
     assert_eq!(
         index.reload_wanted(),
         3,
-        "abaixo do limite: lê até encher a lista"
+        "below the limit: it reads until the list is full"
     );
     index.apply();
     assert_eq!(index.reload(), 3);
@@ -626,7 +630,7 @@ fn a_bounded_index_chooses_the_same_messages_as_a_complete_one() {
             assert!(small.window_len() <= ready_cap && small.invisible_list_len() <= invisible_cap);
             assert!(
                 small.kept() <= ready_cap + invisible_cap,
-                "semente {seed}, passo {step}: o índice guarda só a janela e a lista"
+                "seed {seed}, step {step}: the index keeps only the window and the list"
             );
         }
         needs += small.needs();

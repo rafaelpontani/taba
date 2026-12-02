@@ -6,6 +6,7 @@ mod common;
 use std::time::Duration;
 
 use common::cluster::{TestCluster, eventually, wait_joined};
+use common::events::events;
 use taba_node::cluster::members::MemberState;
 
 const OLD: &str = "0.0.1";
@@ -85,8 +86,23 @@ async fn the_upgrade_does_not_drain_if_fewer_than_three_would_stay_active() {
     add_version(&mut cluster, OLD).await;
     add_version(&mut cluster, NEW).await;
 
-    // Three active nodes: draining one would leave two. It waits several rounds and does nothing.
-    tokio::time::sleep(Duration::from_secs(6)).await;
+    // Three active nodes: draining one would leave two. The new node, the only one that can act, decides to wait in
+    // two rounds in a row and does nothing.
+    let log = events();
+    let actor = cluster.node_id(3);
+    for _ in 0..2 {
+        let mark = log.cursor();
+        log.wait_after(
+            mark,
+            "taba.upgrade.decided",
+            &[
+                ("node", &actor),
+                ("outcome", "wait"),
+                ("detail", "min-active"),
+            ],
+        )
+        .await;
+    }
     let members = members_of(&cluster, 3);
     assert_eq!(members.len(), 3, "nobody left: {members:?}");
     assert!(
@@ -138,7 +154,16 @@ async fn an_older_node_that_joins_is_retired_and_does_not_drain_the_newer_ones()
         !members_of(&cluster, 1).iter().any(|(id, _)| *id == older)
     })
     .await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    // With the old node gone the actor (the lowest id of the newest version) has nothing left to retire.
+    let log = events();
+    let mark = log.cursor();
+    let actor = newer.iter().min().expect("three nodes");
+    log.wait_after(
+        mark,
+        "taba.upgrade.decided",
+        &[("node", actor), ("outcome", "idle")],
+    )
+    .await;
     let members = members_of(&cluster, 1);
     let ids: Vec<&String> = members.iter().map(|(id, _)| id).collect();
     assert_eq!(ids.len(), 3, "{members:?}");

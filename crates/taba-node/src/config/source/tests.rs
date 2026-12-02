@@ -47,7 +47,7 @@ fn net_lists_accept_hosts_and_cidr() {
     assert_eq!(nets.len(), 3);
     assert_eq!(nets[1].to_string(), "192.168.1.10/32");
     assert!(NetList::parse("10.0.0.0/33").is_none());
-    assert!(NetList::parse("nao-e-ip").is_none());
+    assert!(NetList::parse("not-an-ip").is_none());
 }
 
 #[test]

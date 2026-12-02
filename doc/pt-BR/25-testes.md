@@ -3,8 +3,8 @@ título: Testes
 resumo: Como o Taba é testado — os níveis (unitário, um nó, cluster simulado, conectores, ponta a ponta), as ferramentas de teste (TestNode, TestCluster, rede em memória, relógio manual, coletor OTLP falso) e como escrever e rodar um teste.
 tipo: guia
 status: estável
-verificado-em: 2026-11-10 @ d6e1d66
-fontes: [crates/taba-node/tests, crates/taba-node/tests/common, crates/taba-node/src/cluster/transport/memory, crates/taba-node/src/core/clock, connectors/rust, connectors/csharp/Taba.Client.Tests, connectors/contract, docker/validate.sh, docker/seed-demo.sh, docker/hang-hunt.sh]
+verificado-em: 2026-12-01 @ d2876a1
+fontes: [crates/taba-node/tests, crates/taba-node/tests/common, crates/taba-node/src/cluster/transport/memory, crates/taba-node/src/core/clock, connectors/rust, connectors/csharp/Taba.Client.Tests, connectors/contract, docker/validate.sh, docker/cluster.sh, docker/seed-demo.sh, docker/hang-hunt.sh]
 ---
 
 # Testes
@@ -53,9 +53,10 @@ Em números: ~330 testes nesses arquivos mais os unitários dos módulos; o clus
 |---|---|
 | **`TestNode`** (`mod.rs`) | Sobe **um nó real** em portas livres, disco numa pasta temporária. `TestNode::single()` (um nó no perfil de um nó, já ativo e com a restauração concluída) e `::production()`; `builder()` (o perfil de um nó por padrão) com `.env(nome, valor)`, `.in_network(&rede, host)`, `.clock(relógio)`, `.real(ip, entry)`, `.single_node()`, `.production()`. Métodos: `client_url()`, `operations_url()`, `cluster_url()`, `client_get()`, `metrics()`, `stats()`, `storage_dir()`, `shutdown()`. Auxiliares: `series()` (lê uma série de `/metrics`), `error_code()` (confere status e devolve o `code`) |
 | **`TestCluster`** (`cluster.rs`) | **Vários nós no mesmo processo** (nó `n` = `10.0.0.n`), ligados pela **`MemoryNetwork`** e por **um `Clock` manual compartilhado**; o balanceador (`balancer:8081`) reparte as chamadas. `start(n)`, `start_with(n, env)`, `add_node()`, `spawn_node()`, `respawn_node()`, `node(n)`, `table(n)`, `member_ids(n)`. Auxiliares: `eventually(…)` (espera uma condição), `settled()` (cluster estável), `create_queue()`, `name_owned_by()` (acha um nome de tópico cujo dono é o nó n), `pause_sync()`/`wait_phase()` (para no meio de uma fase da sincronização), `replication_of()`, `channels_of()`, `signals_of()` |
-| **`MemoryNetwork`** (`src/cluster/transport/memory`) | O `Transport` de teste: **partição** entre dois nós (ou em um sentido só) ou isolamento de um, **respostas perdidas** (a chamada roda, quem chamou nunca fica sabendo), **perda** por enlace sorteada de uma semente, **cura** de tudo de uma vez, **perda** das próximas chamadas a um nó (ou de um tipo), **atraso** em todas as chamadas (ou de um tipo), um tipo de chamada **retido** até o teste soltá-lo (`hold_kind`/`release_kind`: para manter uma fase aberta até outra coisa acontecer, em vez de adivinhar quanto ela demora), nó **mudo** (aceita e não responde), nó que **cai** (some da rede) e **balanceador** |
+| **`MemoryNetwork`** (`src/cluster/transport/memory`) | O `Transport` de teste: **partição** entre dois nós (ou em um sentido só) ou isolamento de um, **respostas perdidas** (a chamada roda, quem chamou nunca fica sabendo), **perda** por enlace sorteada de uma semente, **cura** de tudo de uma vez, **perda** das próximas chamadas a um nó (ou de um tipo), **atraso** em todas as chamadas (ou de um tipo), um tipo de chamada **retido** até o teste soltá-lo (`hold_kind`/`release_kind`, ou só as chamadas a um nó com `hold_host_kind`/`release_host_kind`: para manter uma fase aberta até outra coisa acontecer, em vez de adivinhar quanto ela demora), nó **mudo** (aceita e não responde), nó que **cai** (some da rede) e **balanceador** |
 | **`ManualClock`** (`src/core/clock`) | O relógio do teste: o teste o avança (invisibilidade, `ttl`, freezing, votação, `idleTimeout`). `advance` é o tempo passando (o relógio de parede e o monotônico); `jump` é o relógio de parede saltando sozinho (NTP, uma máquina virtual que volta), que não expira o `write.pending.ttl`. O relógio monotônico dele também segue o tempo real, como em produção ([D245](30-decisoes.md)) |
 | **`RealCluster`** (`real.rs`) | Nós por **TCP real em `127.0.0.x`**, com o `Transport` HTTP e **TLS mútuo**; geração e rotação de certificados (`cert_dir`, `new_pair`, `add_named_pair`), conexão com ou sem certificado (`connect`, `anonymous_client`) |
+| **`EventLog`** (`events.rs`) | O **coletor de eventos** do processo (os registros com `event.name` e os [eventos de diagnóstico](13-observabilidade.md#eventos-de-diagnóstico)), instalado pelo `TestNode` e pelo `TestCluster`: `events().cursor()`, `wait_after(cursor, nome, campos)`, `after(cursor)`. Sempre captura; o `TABA_TEST_LOG` só decide o que é impresso. Veja [Esperar um sinal](#esperar-um-sinal-não-um-tempo) |
 | **Coletor OTLP falso** (`otlp.rs`) | `Collector::http()` e `::grpc(tls)`, com `metrics()`, `spans()`, `log_records()`. Os testes de OTLP **andam um de cada vez**, porque o assinante do `tracing` é do processo |
 
 ## Como escrever um teste
@@ -75,9 +76,33 @@ async fn creating_a_queue_returns_201_with_location_and_the_defaults() {
 1. **Cite o caso de uso** numa linha `/// UC: UC-XXX-NNN[, UC-YYY-NNN]` **logo acima** do `#[test]` (ou `#[tokio::test]`); pode haver atributos entre a linha e a função. O código precisa existir no catálogo ([26-casos-de-uso.md](26-casos-de-uso.md)).
 2. **Nome em inglês e descritivo** (a frase diz o resultado esperado).
 3. **Unitário:** em `tests.rs` ao lado do módulo. **Integração:** em `tests/`, usando `TestNode` ou `TestCluster`. Não crie teste de integração novo se um arquivo existente da área serve.
-4. **Cluster:** use o `Clock` manual (**avance o tempo**, não durma) e a `MemoryNetwork` (programe a falha). Use `eventually(…)` para esperar o estado, não `sleep`.
-5. **Idioma:** identificadores e nomes de teste em inglês; comentários em português.
+4. **Cluster:** use o `Clock` manual (**avance o tempo**, não durma) e a `MemoryNetwork` (programe a falha). **Nunca espere um tempo fixo**: espere um estado com `eventually(…)` ou um evento com `wait_after` ([abaixo](#esperar-um-sinal-não-um-tempo)).
+5. **Idioma:** identificadores, nomes de teste, comentários e texto de log em inglês.
 6. **Rode e atualize o catálogo:** `cargo test --test uc_coverage` confere os códigos citados; acrescente o teste ao cartão do caso em [26a](26a-casos-de-uso-implementados.md) (um caso que ganha o primeiro teste passa de [26b](26b-casos-de-uso-planejados.md) para 26a), nas duas línguas.
+
+### Esperar um sinal, não um tempo
+
+Um `sleep` num teste é um palpite de quanto o nó demora. Num runner sobrecarregado o palpite fica curto e o teste falha sem defeito; quando falha por um defeito, a mensagem (`waited 30 s`, uma asserção logo depois do sleep) não diz o que faltou. Por isso um passo espera um **sinal**:
+
+- **Um estado** que o teste consegue ler (uma resposta da API, uma métrica, a tabela do cluster): `eventually("o quê", || condição)`.
+- **Ordenar ações concorrentes** também é esperar um estado. Um `GET` que precisa estar esperando antes da publicação espera `node.until_long_polls(n)` (a métrica `taba_delivery_longpoll_waiting`, que só conta o `GET` depois que ele entrou na fila de quem espera o tópico); nos testes unitários, o mesmo contador em `observe_node().longpoll_waiting`.
+- **Um evento** que o nó emite quando decide ou termina algo, quando nenhum estado diz isso (a varredura terminou, a votação fechou com "não", o nó pediu para sair do cluster). Marque um cursor **antes** de agir e espere o evento depois dele, nomeando seus campos (o `node` de um evento de diagnóstico, o tópico):
+
+```rust
+let log = events();
+let mark = log.cursor();
+cluster.clock.advance(Duration::from_secs(61));
+log.wait_after(mark, "taba.volatile.deleted", &[("messaging.destination.name", "orders")]).await;
+```
+
+- **Provar que algo não aconteceu** é esperar o evento da decisão (a votação fechou, a varredura terminou sem apagar) e então conferir que nada mudou, nunca dormir e olhar.
+- O prazo do `wait_after` e do `eventually` (60 s) é só uma rede de segurança. Uma espera que termina nele falha com o que esperava e os últimos eventos (do nó, no `wait_after`; de todos, no `eventually`).
+- **O relógio real** (`Instant`, um prazo como `backup.dead-after`): num teste unitário, o código lê o `tokio::time::Instant` e o teste pausa o relógio (`#[tokio::test(start_paused = true)]`), de modo que cada `sleep` o avança exatamente aquilo. O relógio manual do cluster (`cluster.clock`) só avança quando o que se espera depende dele: avançá-lo num laço enquanto o nó trabalha em tempo real vence prazos que o teste não queria vencer (a visibilidade de uma mensagem que ainda está sendo confirmada).
+- **Fora do processo** (Compose, Helm, os contratos), o sinal é o mesmo, lido de fora: o estado pela API de cada nó (`taba_wait_topic`, que pergunta a cada nó e não ao balanceador), um `kubectl get -w` que vê cada mudança do StatefulSet (amostras podem perder uma queda breve), a linha de log da decisão (`kubectl logs --since-time`) e, num cenário, o próprio long polling: um `consume` com `wait` maior volta no instante em que a invisibilidade ou o atraso de uma mensagem vence, por isso os cenários não têm passo `sleep`.
+- **Nos testes dos conectores**, o cancelamento de uma chamada em andamento parte do servidor de teste quando o pedido chega (a resposta roteirizada cancela o token e não responde), nunca de um temporizador: um temporizador pode cancelar antes de o pedido sair, e o teste que conta os pedidos falha.
+- Compare só campos (`event.name`, `node`, `messaging.destination.name`…), nunca o texto da mensagem.
+- Um evento novo só é criado quando um teste precisa dele: um registro `debug` no target `taba::event` com `node`, uma linha no [catálogo](13-observabilidade.md#eventos-de-diagnóstico) e o teste na mesma mudança. O `tests/events.rs` falha se um teste espera um nome que o nó não emite ou que o doc 13 não lista (o prefixo `taba.test.` é reservado aos testes desse arquivo).
+- Com `TABA_TEST_LOG=debug` (ou `taba_node=debug,taba::event=debug`) os eventos são impressos junto com o resto do log.
 
 ## Como rodar
 
@@ -123,9 +148,9 @@ cargo test --release -p taba-node --lib engine::messages::tests::cost -- --nocap
 
 **Num comando:** `docker/hang-hunt.sh <arquivo-de-teste> [filtro de nome de teste...]` (por exemplo `docker/hang-hunt.sh nodes_api a_prune_that_fails a_node_that_does_not_answer_makes`). Num container Linux ele compila esse binário de teste, inicia-o em `PAR` processos ao mesmo tempo (8), rodada após rodada (`ROUNDS`, 60), com os logs detalhados dos nós ligados, e para no primeiro problema: um processo que **falha** guarda o log; um processo ainda rodando depois de `HANG_AFTER` segundos (70) é um **travamento**, e a pilha de todas as threads é tirada com o `gdb` antes de ele ser morto. Com `KEEP_GOING=1` ele não para no primeiro problema: percorre todas as rodadas guardando todo log ruim, que é como se valida uma correção (conte os logs guardados e leia a mensagem de cada um: uma falha diferente, como uma porta tomada por outro teste, não é a que se caça). Logs e pilhas vão para `target/hang-hunt/` (`run_<rodada>_<n>.log`, `stack_<rodada>_<n>.txt`, `progress.txt`); o código de saída é 1 quando ele capturou algo. Os logs detalhados ficam ligados **só neste script** e nas execuções em que você mesmo define o `TABA_TEST_LOG`: as execuções normais e o CI continuam quietos. A primeira execução compila por uns 6 minutos; os volumes de compilação ficam guardados para as seguintes. O cabeçalho do script lista as outras variáveis (`TEST_THREADS`, `TABA_TEST_LOG`, `OUT`, `PACKAGE`, `IMAGE`). O que ele faz, passo a passo, está abaixo, para quando for preciso fazer à mão.
 
-1. **Ligue os logs.** `TABA_TEST_LOG=<filtro>` faz o `TestCluster` iniciar os logs dos nós com esse filtro (a sintaxe do `RUST_LOG`: `debug`, ou `taba_node=trace,hyper=warn,hyper_util=warn`); acrescente `-- --nocapture`, ou o harness de testes os esconde. O `TestNode` sozinho não lê a variável.
+1. **Ligue os logs.** `TABA_TEST_LOG=<filtro>` faz o log dos testes (`tests/common/events.rs`, o mesmo para `TestNode` e `TestCluster`) imprimir os logs dos nós com esse filtro (a sintaxe do `RUST_LOG`: `debug`, ou `taba_node=trace,taba::event=debug,hyper=warn,hyper_util=warn`; os eventos de diagnóstico do doc 13 têm alvo próprio, `taba::event`, que o `taba_node=trace` não inclui); acrescente `-- --nocapture`, ou o harness de testes os esconde.
    ```bash
-   TABA_TEST_LOG='taba_node=trace,hyper=warn,hyper_util=warn' \
+   TABA_TEST_LOG='taba_node=trace,taba::event=debug,hyper=warn,hyper_util=warn' \
      cargo test -p taba-node --test nodes_api <nome do teste> -- --nocapture
    ```
 2. **Reproduza sob carga, não sozinho.** Compile o binário uma vez (`cargo test --no-run`) e inicie-o em 6 a 8 processos ao mesmo tempo, rodada após rodada, cada um com um `timeout` de uns 75 s e seu próprio arquivo de log; apague o log das execuções que passam e guarde as que travam. Uma corrida que custa 1 execução em 50 aparece em poucos minutos assim e nunca numa sequência.
@@ -141,7 +166,7 @@ Um cenário, escrito como dado (`scenarios/core.scn`), executado por um driver p
 
 ## `docker/validate.sh` e `docker/cluster.sh`
 
-- **`cluster.sh`** (biblioteca para `source`, ou comando): `taba_up`, `taba_down`, `taba_kill` (queda brusca), `taba_stop` (saída ordenada, com drain), `taba_start`, `taba_restart`, `taba_wait_healthy`, `taba_wait_members N`, `taba_wait_stable`, `taba_create_token`, `taba_ensure_topic`, `taba_cli …`, `taba_status`. Os testes dos conectores devem **reaproveitá-lo**.
+- **`cluster.sh`** (biblioteca para `source`, ou comando): `taba_up`, `taba_down`, `taba_kill` (queda brusca), `taba_stop` (saída ordenada, com drain), `taba_start`, `taba_restart`, `taba_wait_healthy`, `taba_wait_members N`, `taba_wait_stable`, `taba_wait_topic <nome>` (cada nó já conhece o tópico), `taba_create_token`, `taba_ensure_topic`, `taba_cli …`, `taba_status`. Os testes dos conectores devem **reaproveitá-lo**.
 - **`validate.sh`** (≈ 5 minutos): sobe o Compose do zero e confere (1) o cluster formou (`taba-cli cluster status` sem condições); (2) `taba-cli`: criar tópico, publicar, consumir; (3) queda brusca do `taba-2` (`kill`; o `docker/cluster.sh` mapeia `taba-N`, N ≥ 1, para a réplica N do serviço `taba`); (4) saída ordenada do `taba-1` (`stop`, com drain); (5) **nenhuma mensagem confirmada se perdeu**; (6) estado final. **Rode antes de fechar mudanças que afetem cluster, canal, Compose ou conectores.**
 
 ## Dados de demonstração: `docker/seed-demo.sh`

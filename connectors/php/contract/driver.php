@@ -368,10 +368,6 @@ $OPERATIONS = array(
         sort($seen, SORT_STRING);
         return array('count' => (string) count($seen), 'bodies' => implode(',', $seen));
     },
-    'sleep' => function (Client $c, $p) {
-        usleep((int) ((float) $p['seconds'] * 1000000));
-        return array();
-    },
 );
 
 // ---- the run --------------------------------------------------------------------------------------------

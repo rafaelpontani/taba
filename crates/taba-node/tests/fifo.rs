@@ -4,6 +4,7 @@ mod common;
 
 use std::time::Duration;
 
+use common::events::events;
 use common::{TestNode, error_code};
 use reqwest::Response;
 use serde_json::{Value, json};
@@ -222,8 +223,21 @@ async fn the_dead_letter_of_a_fifo_is_a_common_queue() {
         .await
         .unwrap();
     assert_eq!(first["messages"][0]["body"], 1);
+    // The sweep that sees the deadline starts the move; the move to the dead-letter ends later (register + commit).
+    let log = events();
+    let mark = log.cursor();
     node.clock.advance(Duration::from_secs(5));
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let id = node.node.node_id();
+    log.wait_after(
+        mark,
+        "taba.dead_letter.move_ended",
+        &[
+            ("node", &id),
+            ("messaging.destination.name", "orders"),
+            ("outcome", "moved"),
+        ],
+    )
+    .await;
 
     let dead = get(&node, "orders-dead-letter", 10).await;
     assert_eq!(dead.len(), 1);

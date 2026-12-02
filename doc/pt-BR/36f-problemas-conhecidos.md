@@ -3,7 +3,7 @@ título: "Problemas conhecidos: corrigidos"
 resumo: "Os testes intermitentes e problemas conhecidos já corrigidos, guardados como histórico e para quando um voltar: cada um com causa, correção, verificação e o histórico de ocorrências e tentativas. Os abertos estão no 36a."
 tipo: referência
 status: parcial
-verificado-em: 2026-11-17 @ f30a4f9
+verificado-em: 2026-12-01 @ 29b8281
 fontes: [connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
@@ -18,6 +18,7 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | KI-041 | [Uma rodada de caos que não fez nada porque toda primeira publicação esperou um nó mudo](#ki-041-uma-rodada-de-caos-que-não-fez-nada-porque-toda-primeira-publicação-esperou-um-nó-mudo) | Corrigido | 2026-11-28 | 2026-11-28 |
 | KI-040 | [Os drivers Java do contrato do gateway que não acham o plugin de dependências do Maven](#ki-040-os-drivers-java-do-contrato-do-gateway-que-não-acham-o-plugin-de-dependências-do-maven) | Corrigido | 2026-11-26 | 2026-11-26 |
 | KI-039 | [Um nó drenado conferido pela mensagem antiga depois que a sincronização a trouxe de volta](#ki-039-um-nó-drenado-conferido-pela-mensagem-antiga-depois-que-a-sincronização-a-trouxe-de-volta) | Corrigido | 2026-11-26 | 2026-11-26 |
+| KI-037 | [Dois testes do backup que consomem menos mensagens do que o bucket devolveu](#ki-037-dois-testes-do-backup-que-consomem-menos-mensagens-do-que-o-bucket-devolveu) | Corrigido | 2026-11-17 | 2026-12-01 |
 | KI-036 | [Um grep -q no fim de um pipe que reprova uma conferência que passou](#ki-036-um-grep--q-no-fim-de-um-pipe-que-reprova-uma-conferência-que-passou) | Corrigido | 2026-11-17 | 2026-11-17 |
 | KI-035 | [Drivers Java do contrato do gateway que dividem a pasta inteira do Maven](#ki-035-drivers-java-do-contrato-do-gateway-que-dividem-a-pasta-inteira-do-maven) | Corrigido | 2026-11-17 | 2026-11-17 |
 | KI-033 | [Um register pendente na secundária conferido antes de chegar](#ki-033-um-register-pendente-na-secundária-conferido-antes-de-chegar) | Corrigido | 2026-11-10 | 2026-11-10 |
@@ -104,6 +105,23 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | Data | Evento |
 |---|---|
 | 2026-11-26 | Falhou uma vez no CI do pull request #134; causa lida no `rejoin_as_new` e confirmada conferindo depois de o nó estar ativo (falha sempre); o teste confere uma mensagem que só o nó tinha; 60 execuções sem falha. |
+
+## KI-037: Dois testes do backup que consomem menos mensagens do que o bucket devolveu
+
+**Status:** Corrigido · **Achado em:** 2026-11-17 · **Corrigido em:** 2026-12-01
+
+- **Teste:** `tests/backup.rs::a_full_disk_evicts_the_bodies_already_in_s3_and_reading_one_goes_back_to_the_bucket` (UC-BKP-028, UC-BKP-029) e `tests/backup.rs::after_a_crash_the_survivor_waits_for_the_heartbeats_to_expire_and_restores` (UC-BKP-022, UC-BKP-023, UC-BKP-026), os dois na mesma execução; a caça pegou também `a_message_acked_before_the_journal_reaches_the_bucket_does_not_come_back_from_s3` (UC-BKP-046), com a mesma causa.
+- **Sintoma:** o primeiro termina com `assertion left == right failed, left: 1, right: 6` no `consume` depois da expulsão (uma mensagem de seis); o segundo com `waited 30 s for: the 6 messages to come back`; o terceiro com um `consume` vazio (`index out of bounds: the len is 0`). Visto no job `Server (build and tests, amd64)` do `release.yml` da v0.3.19-rc.1 (run 44198194183), e 3 vezes em 144 execuções do binário `backup` no `docker/hang-hunt.sh` (8 processos ao mesmo tempo).
+- **Causa:** um `GET` sem `waitTime` pede `take` só aos donos cujo canal está vivo (`Signals::ready_peers`). Sob carga os canais do cluster do teste caíram e reabriram (todos os sentidos em 4 ms) 20 a 30 ms antes do `GET`: os pares ainda não tinham falado nos links novos, então o `GET` pulou os dois donos e respondeu com o que o próprio nó tinha (nada, no log guardado: `local=0 peers=[]` com 6 mensagens nos outros dois nós). Os corpos que voltam do S3 não tinham parte nisso. Os testes esperavam que um `GET` trouxesse todas as mensagens; o segundo escondia cada lote parcial por 300 s, então nunca mais contava 6.
+- **Correção (2026-12-01, nos testes):** `consume_until` soma os lotes até chegarem todas as mensagens (um estado, não um número de tentativas), nos três testes e nos outros cinco do `backup.rs` que esperavam todas as mensagens de um `GET` só (`publishing_never_waits_for_s3…`, `the_journal_keeps_the_last_state…`, que a caça de verificação pegou duas vezes, `a_message_consumed_before_the_delay…`, `a_planned_stop_flushes_everything…` e `volatile_queues_and_dead_letters_are_backed_up_too`). O comportamento do servidor está documentado em [12-entrega.md](12-entrega.md#os-três-cenários), e o servidor também foi corrigido: um `GET` agora consulta o dono cujo canal acabou de reabrir ([D247](30-decisoes.md#um-get-consulta-o-dono-cujo-canal-acabou-de-reabrir-d247), teste `tests/replication.rs::a_get_right_after_the_channels_reopen_still_asks_the_other_owners`, que falhou 3 de 3 sem a correção e passou 20 de 20 com ela, 4 processos ao mesmo tempo). O que um `GET` responde enquanto o canal está caído é a [D247.1](31-pendencias.md#d247).
+- **Verificação:** a caça do binário `backup` inteiro (25 rodadas de 8 processos, com a suíte completa rodando na mesma máquina nas rodadas 5 a 7) não teve falha dos testes deste problema; as duas falhas de `the_journal_keeps_the_last_state…` que ela pegou eram o mesmo `consume` único, corrigido. Depois dessa correção, mais 15 rodadas de 8 processos (120 execuções) passaram sem falha.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-11-17 | Os dois falharam juntos na candidata v0.3.19-rc.1 (amd64); o job que falhou foi executado de novo. |
+| 2026-12-01 | O `docker/hang-hunt.sh backup` falhou 2 vezes em 18 rodadas (e um terceiro teste com a mesma forma); com linhas `HUNT` temporárias no `consume`, no `take_remote` e no `take_for_peer`, a caça seguinte falhou na rodada 1 e o log mostrou os donos pulados logo depois de os canais reabrirem. Testes passam a somar os lotes; D247 aberta. |
 
 ## KI-036: Um grep -q no fim de um pipe que reprova uma conferência que passou
 

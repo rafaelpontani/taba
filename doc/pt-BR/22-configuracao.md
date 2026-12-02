@@ -3,7 +3,7 @@ título: Configuração
 resumo: Como configurar o nó (arquivo YAML e variáveis TABA_*), a precedência, e a tabela completa de parâmetros com o padrão efetivo e o que cada um faz.
 tipo: referência
 status: estável
-verificado-em: 2026-10-29 @ 6e8cdf6
+verificado-em: 2026-12-01 @ d2876a1
 fontes: [crates/taba-node/src/config/params/mod.rs, crates/taba-node/src/config/mod.rs, crates/taba-node/src/config/source/mod.rs]
 ---
 
@@ -251,6 +251,7 @@ O nó **não sobe** (mensagem em português, uma por problema) quando:
 | `telemetry.topics.max-topics` | `TABA_TELEMETRY_TOPICS_MAX_TOPICS` | **1000** (do código) | Máximo de séries por tópico no modo `per-topic`; o excedente é agregado em `messaging.destination.name="_other"`. |
 | `telemetry.logs.level` | `TABA_TELEMETRY_LOGS_LEVEL` | **info** (do código) | Nível mínimo dos logs estruturados: `trace`, `debug`, `info`, `warn` ou `error`. |
 | `telemetry.logs.format` | `TABA_TELEMETRY_LOGS_FORMAT` | **text** | Formato dos logs no `stdout`: `text` (texto simples, sem cores), `color` (texto com cores ANSI, bom para terminal e `docker compose logs`) ou `json` (uma linha JSON por evento, para coletores de log). Não muda o que o OTLP exporta. O `docker-compose.yml` usa `color`. |
+| `telemetry.logs.events` | `TABA_TELEMETRY_LOGS_EVENTS` | **false** | Escreve também os eventos de diagnóstico (`debug`, target `taba::event`: quando o nó decidiu ou terminou algo) qualquer que seja o `telemetry.logs.level`, no `stdout` e no OTLP. Para investigar um problema sem ligar todas as linhas `debug` ([13-observabilidade.md](13-observabilidade.md#eventos-de-diagnóstico)). |
 | `stats.topics.top-groups` | `TABA_STATS_TOPICS_TOP_GROUPS` | **10** | Quantos grupos (`topGroups`) o `GET /metrics/topics/{topic}` devolve. |
 | `stats.topics.cache-ttl` | `TABA_STATS_TOPICS_CACHE_TTL` | — | Validade do resultado agregado de `/metrics/topics` (evita repetir a consulta a todos os nós). Com um nó só não há consulta a repetir: o parâmetro ainda não tem efeito. ⚠️ **Aceito, mas sem efeito hoje** (o código lê o valor e não o usa). |
 | `stats.topics.backlog.depth`<br>`stats.topics.backlog.age` | `TABA_STATS_TOPICS_BACKLOG_DEPTH`<br>`TABA_STATS_TOPICS_BACKLOG_AGE` | condição desligada<br>condição desligada | `depth` e `oldestAge` acima dos quais o tópico entra na condição `backlog`. Sem valor, a condição não dispara. |

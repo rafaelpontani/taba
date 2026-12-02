@@ -3,7 +3,7 @@ título: Entrega de mensagens
 resumo: Como o Taba entrega, confirma e reentrega mensagens — invisibilidade, lista de prontos, dono da entrega, long polling, canal entre nós, ack, limite de entregas, dead-letter e entrega justa entre grupos.
 tipo: explicação
 status: estável
-verificado-em: 2026-11-03 @ cc4da15
+verificado-em: 2026-12-01 @ 29b8281
 fontes: [crates/taba-node/src/engine/messages, crates/taba-node/src/engine/messages/index, crates/taba-node/src/cluster/replication/messages_api.rs, crates/taba-node/src/cluster/replication/signals.rs, crates/taba-node/src/cluster/channel, crates/taba-node/src/http/messages]
 ---
 
@@ -149,7 +149,7 @@ Cluster de 3 nós (A, B, C), tópico `pedidos` com 6 mensagens, cada nó primár
 | Cenário | O que acontece |
 |---|---|
 | **1. Lista local com mensagem** | O `GET` chega a A; A é o dono de m1: a entrega (sozinho na fila comum, por quórum na FIFO) e devolve. Nenhum outro nó é consultado. É o caso comum com fila cheia |
-| **2. Lista local vazia, outro nó tem** | A esvaziou e avisou "sem prontas em `pedidos`"; B e C têm a tabela `{A: não, B: sim, C: sim}` em memória. A sorteia um (com peso pela quantidade informada), chama `take` em B (`POST /cluster/topics/{topic}/messages/take`); B, o dono, faz o registro + commit e devolve a mensagem a A, que a repassa. Se B já esvaziou, A tenta C, até `delivery.take.max-attempts` (padrão 3) |
+| **2. Lista local vazia, outro nó tem** | A esvaziou e avisou "sem prontas em `pedidos`"; B e C têm a tabela `{A: não, B: sim, C: sim}` em memória. A sorteia um (com peso pela quantidade informada), chama `take` em B (`POST /cluster/topics/{topic}/messages/take`); B, o dono, faz o registro + commit e devolve a mensagem a A, que a repassa. Se B já esvaziou, A tenta C, até `delivery.take.max-attempts` (padrão 3). Só é consultado um dono cujo canal está **de pé e não silencioso**; um canal recém-reaberto conta antes de o par falar nele (D247). Um com o canal caído é pulado, e por isso, enquanto ele está caído, um `GET` sem `waitTime` pode responder com menos mensagens, ou nenhuma ([D247.1](31-pendencias.md#d247)) |
 | **3. Nenhum nó tem** | A vira **ouvinte local** e avisa os demais, **uma vez**, "`pedidos` tem ouvintes em A". Quando chega mensagem pronta em B, B vê o ouvinte em A e manda "há mensagens novas aqui"; A chama `take` em B e entrega ao ouvinte. Sem mensagem até `waitTime`, responde vazio |
 
 ![Cenário 1: lista local](../diagrams/img/pt-BR/consumption-scenario1-local-list.svg)

@@ -35,15 +35,15 @@ case "$lang" in
   python) volumes=(-v gwpip:/root/.cache/pip) ;;
   node) volumes=(-v gwnpm:/root/.npm) ;;
   go) volumes=(-v gwgocache:/go/pkg/mod) ;;
-  # NuGet: cache de cada contêiner (volume anônimo); drivers em paralelo que dividiam o mesmo volume quebravam o restore
+  # NuGet: a cache per container (anonymous volume); drivers in parallel that shared the same volume broke the restore
   csharp) volumes=(-v /root/.nuget/packages -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1) ;;
-  # Maven: só o repositório no volume. O entrypoint da imagem copia settings-docker.xml para /root/.m2 a cada início, e
-  # os drivers Java em paralelo que dividiam /root/.m2 quebravam com "cp: cannot create regular file ... File exists".
-  # TABA_M2_DIR (uma pasta do host) troca o volume pela pasta que o CI guarda em cache: o Maven Central responde 429 aos
-  # runners do GitHub quando cada job baixa tudo de novo (KI-040).
+  # Maven: only the repository in the volume. The image's entrypoint copies settings-docker.xml to /root/.m2 at every
+  # start, and Java drivers in parallel that shared /root/.m2 broke with "cp: cannot create regular file ... File exists".
+  # TABA_M2_DIR (a host folder) replaces the volume with the folder the CI caches: Maven Central answers 429 to the
+  # GitHub runners when every job downloads everything again (KI-040).
   java) volumes=(-v "${TABA_M2_DIR:-gwm2}:/root/.m2/repository") ;;
-  # Cargo: o CARGO_HOME inteiro no volume. A trava de download dele fica em CARGO_HOME, fora de registry: com só o registry
-  # no volume, cada contêiner tinha a sua trava e os drivers em paralelo desempacotavam os mesmos pacotes ao mesmo tempo
+  # Cargo: the whole CARGO_HOME in the volume. Its download lock lives in CARGO_HOME, outside registry: with only the
+  # registry in the volume, each container had its own lock and drivers in parallel unpacked the same packages at once
   rust) volumes=(-v gwrusttarget:/cache -e CARGO_HOME=/cache/cargo) ;;
 esac
 

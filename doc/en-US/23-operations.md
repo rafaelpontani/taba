@@ -3,7 +3,7 @@ title: Operations (runbook)
 summary: Practical guide for whoever runs a Taba cluster — start, verify, scale, upgrade, retire nodes, diagnose each health condition, what to do on each failure and what not to do.
 type: guide
 status: stable
-verified-on: 2026-10-14 @ efeb47a
+verified-on: 2026-12-01 @ d2876a1
 sources: [docker-compose.yml, docker/haproxy.cfg, docker/cluster.sh, docker/validate.sh, crates/taba-node/src/cluster/health, crates/taba-node/src/cluster/drain, crates/taba-node/src/http/operations.rs]
 ---
 
@@ -202,7 +202,7 @@ It is not a point-in-time recovery (there are no message versions or "go back to
 - **Minimum:** `liveness` probe on `/health/live`, `readiness` on `/health/ready`; alert on `worstCondition != "ok"` for more than a few minutes; `up == 0`; `quorumAvailable == false`.
 - **Prometheus:** scrape `GET /metrics` of **each** node (one target per node). Example alerts in [13-observability.md](13-observability.md).
 - **Topics:** `taba-cli stats topics --condition backlog` (the `stats.topics.*` thresholds must be configured). ⚠️ The aggregation of topic metrics **across nodes** is not implemented: query each node or add in the backend.
-- **Logs:** `telemetry.logs.format=json` for ingestion; `color` for the terminal. Look for `error`: message loss (`taba.message.lost`), bootstrap failure, drain that exceeded the deadline.
+- **Logs:** `telemetry.logs.format=json` for ingestion; `color` for the terminal. Look for `error`: message loss (`taba.message.lost`), bootstrap failure, drain that exceeded the deadline. To follow what a node decides (votes, sweeps, waits) without every `debug` line, `telemetry.logs.events=true` ([diagnostic events](13-observability.md#diagnostic-events)).
 
 ## Kubernetes
 

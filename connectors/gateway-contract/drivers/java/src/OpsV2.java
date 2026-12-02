@@ -229,9 +229,6 @@ class OpsV2 implements Ops {
             case "allowSnsToSend":
                 sqs.setQueueAttributes(SetQueueAttributesRequest.builder().queueUrl(p.get("queue")).attributesWithStrings(Map.of("Policy", Main.policy(p))).build());
                 return new Main.Result();
-            case "sleep":
-                Thread.sleep((long) (Double.parseDouble(p.get("seconds")) * 1000));
-                return new Main.Result();
             case "useCredentials": {
                 String[] c = Main.CREDS.get(p.get("name"));
                 make(StaticCredentialsProvider.create(AwsBasicCredentials.create(c[0], c[1])));

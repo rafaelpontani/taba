@@ -433,9 +433,11 @@ impl ClusterService {
         rules: ClusterRules,
         cancel: CancellationToken,
     ) -> Arc<Self> {
+        let membership = Membership::new(rules.pending_ttl, rules.virtual_nodes);
+        membership.set_node(&local.node_id);
         Arc::new(Self {
             local: RwLock::new(local),
-            membership: Membership::new(rules.pending_ttl, rules.virtual_nodes),
+            membership,
             node,
             transport,
             clock,
@@ -998,6 +1000,13 @@ impl ClusterService {
                         if result.is_ok() { "ok" } else { "failed" },
                     );
                 }
+                tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                    "event.name" = "taba.members.commit_handled",
+                    node = %self.node_id(),
+                    operation_id = %request.operation_id,
+                    pending = change.is_some(),
+                    outcome = if result.is_ok() { "ok" } else { "failed" },
+                }, "member change commit handled");
                 let table = result.map_err(from_membership)?;
                 self.membership_changed();
                 self.announce_frozen(change.as_ref());
@@ -1149,9 +1158,18 @@ impl ClusterService {
     /// A join's coordinator waits for the syncing node to become ready (or leave).
     async fn wait_for_sync_turn(&self, joining: &str) -> Result<(), TabaError> {
         let deadline = tokio::time::Instant::now() + self.rules.join_timeout;
+        let mut waiting = false;
         while self.membership.syncing().iter().any(|n| n != joining)
             || !self.open_votes().is_empty()
         {
+            if !waiting {
+                waiting = true;
+                tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                    "event.name" = "taba.members.join_waiting",
+                    node = %self.node_id(),
+                    member = %joining,
+                }, "join waits for the syncing node or the open votes");
+            }
             if tokio::time::Instant::now() >= deadline || self.cancel.is_cancelled() {
                 return Err(TabaError::new(
                     ErrorCode::ClusterRegistrationFailed,
@@ -1224,7 +1242,7 @@ impl ClusterService {
             self.now(),
             self.rules.freezing_duration,
         ) {
-            tracing::warn!(node_id = %request.node_id, left_secs = left.as_secs(), "ingresso rejeitado (freezing)");
+            tracing::warn!(node_id = %request.node_id, left_secs = left.as_secs(), "join refused (freezing)");
             return Err(TabaError::new(
                 ErrorCode::ClusterNodeFrozen,
                 "The node was excluded from the cluster and is in a freezing period.",
@@ -2189,6 +2207,7 @@ impl ClusterService {
     /// up to `cluster.bootstrap.retry.max-attempts` (`0` does not limit).
     pub async fn bootstrap(self: &Arc<Self>) -> Result<(), BootstrapError> {
         self.remember_previous_table();
+        let started = Instant::now();
         let mut attempts = 0u32;
         loop {
             attempts += 1;
@@ -2210,6 +2229,13 @@ impl ClusterService {
                     last: failure.message,
                 });
             }
+            tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                "event.name" = "taba.bootstrap.retry",
+                node = %self.node_id(),
+                attempt = attempts,
+                reason = failure.reason,
+                elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            }, "the join attempt failed; the node tries again");
             tokio::select! {
                 () = self.cancel.cancelled() => return Err(BootstrapError::Cancelled),
                 () = tokio::time::sleep(self.rules.bootstrap_retry_interval) => {}

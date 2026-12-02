@@ -479,9 +479,9 @@ impl Backup {
                     continue;
                 };
                 for entry in &footer.entries {
-                    // O journal chega ao bucket com atraso (`backup.meta.interval`): um ack recente só está no log
-                    // de excluídas deste nó. Sem olhar o log, a mensagem confirmada voltaria à vida, só aqui, e o ack
-                    // dela nunca mais fecharia o quórum.
+                    // The journal reaches the bucket late (`backup.meta.interval`): a recent ack is only in this node's
+                    // log of excluded messages. Without reading the log, the acked message would come back to life,
+                    // only here, and its ack would never close the quorum again.
                     if removed.contains(&entry.id)
                         || self.messages.holds(&name, &entry.id)
                         || self.messages.is_excluded(&name, &entry.id)
@@ -609,7 +609,7 @@ impl Backup {
         for (id, _, liveness) in self.observed() {
             if liveness == super::Liveness::Dead && !members.contains(&id) {
                 let deleted = self.store.delete(&keys::node(&id)).await;
-                self.note("DELETE do batimento morto", &deleted);
+                self.note("dead heartbeat DELETE", &deleted);
             }
         }
     }

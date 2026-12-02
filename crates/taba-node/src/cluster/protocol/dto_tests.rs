@@ -298,7 +298,7 @@ fn an_invalid_body_on_a_cluster_route_is_a_400_with_a_validation_code() {
 
     // The same for the fields that parse but are not valid values.
     let not_a_guid = JoinRequest {
-        node_id: "nao-e-guid".into(),
+        node_id: "not-a-guid".into(),
         addresses: vec!["10.0.0.5".into()],
         port: 8081,
         version: "0.9.0".into(),

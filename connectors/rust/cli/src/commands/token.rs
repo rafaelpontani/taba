@@ -184,7 +184,7 @@ fn update(ctx: &mut Ctx<'_>, p: &Parsed) -> Result<(), CliError> {
 fn revoke(ctx: &mut Ctx<'_>, p: &Parsed) -> Result<(), CliError> {
     ctx.require_confirmation(
         p.flag("yes"),
-        &format!("Revogar o token `{}`?", p.positional[0]),
+        &format!("Revoke the token `{}`?", p.positional[0]),
     )?;
     let client = ctx.api_client()?;
     client.call(&call(ctx, "DELETE", token_path(&p.positional[0])))?;

@@ -16,6 +16,7 @@ use common::cluster::{
     PortHold, TestCluster, balancer, definitions_of, eventually, eventually_async, host_of,
     pause_sync, settled, start_isolated, wait_joined, wait_phase,
 };
+use common::events::events;
 use taba_node::cluster::protocol::MessageRecord;
 use taba_node::cluster::restore::Status;
 use taba_node::cluster::state::NodeState;
@@ -231,9 +232,22 @@ async fn a_node_with_no_previous_life_never_starts_alone_without_first_node() {
     for (name, value) in ENV {
         builder = builder.env(name, value);
     }
+    let log = events();
+    let mark = log.cursor();
     cluster.spawn_node(builder).await.unwrap();
-    // Much longer than the cold-start wait.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // An attempt that failed well after the cold-start wait (300 ms): the node had the time to start alone
+    // and decided to try again.
+    log.wait_after_where(
+        mark,
+        "taba.bootstrap.retry",
+        &[("node", &cluster.node_id(1)), ("reason", "list")],
+        |e| {
+            e.field("elapsed_ms")
+                .parse::<u64>()
+                .is_ok_and(|ms| ms >= 1_000)
+        },
+    )
+    .await;
     assert_ne!(
         cluster.node(1).node.shared().state(),
         NodeState::Active,
@@ -641,6 +655,8 @@ async fn a_slow_bucket_holds_only_the_fifo_queues_the_rest_of_the_cluster_is_ava
     // The bucket answers, but slowly: the scan at the end of the pass does not finish.
     s3.set_slow(true);
     cluster.network.add_balancer(balancer(), Vec::new());
+    let log = events();
+    let mark = log.cursor();
     for node in &fallen {
         come_back(&mut cluster, node).await;
     }
@@ -657,8 +673,16 @@ async fn a_slow_bucket_holds_only_the_fifo_queues_the_rest_of_the_cluster_is_ava
         tokio::time::sleep(Duration::from_millis(25)).await;
     };
     assert_eq!(message["id"], id.as_str());
-    // The vote does not close while the scan is going: the FIFO queue accepts but does not deliver.
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    // Every node is in its scan, which waits for the bucket: none of them finished the pass, so the vote
+    // cannot close. The FIFO queue accepts but does not deliver.
+    for number in 1..=3 {
+        log.wait_after(
+            mark,
+            "taba.restore.scan_started",
+            &[("node", &cluster.node_id(number))],
+        )
+        .await;
+    }
     assert!((1..=3).all(|n| status_of(&cluster, n) == Status::Restoring));
     let accepted = cluster
         .node(1)

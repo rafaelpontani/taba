@@ -51,7 +51,7 @@ const fn histogram(
     }
 }
 
-// ---- Processo e host ----
+// ---- Process and host ----
 
 pub static PROCESS_UPTIME: Def = def(
     "process.uptime",
@@ -75,7 +75,7 @@ pub static PROCESS_THREAD_COUNT: Def = def(
     "process.thread.count",
     Kind::UpDownCounter,
     "{thread}",
-    "Threads do sistema operacional do processo.",
+    "Operating system threads of the process.",
 );
 pub static PROCESS_OPEN_FILES: Def = def(
     "process.open_file_descriptor.count",
@@ -90,7 +90,7 @@ pub static NODE_CONNECTIONS: Def = def(
     "Open HTTP connections, by port.",
 );
 
-// ---- Armazenamento ----
+// ---- Storage ----
 
 pub static STORAGE_MEMORY_USAGE: Def = def(
     "taba.storage.memory.usage",
@@ -141,7 +141,7 @@ pub static STORAGE_DISK_ERRORS: Def = def(
     "Disk input/output failures.",
 );
 
-// ---- API HTTP ----
+// ---- HTTP API ----
 
 pub static HTTP_SERVER_DURATION: Def = histogram(
     "http.server.request.duration",
@@ -186,7 +186,7 @@ pub static AUTH_TOKENS: Def = def(
     "Access tokens this node knows.",
 );
 
-// ---- Entrega ----
+// ---- Delivery ----
 
 pub static DELIVERY_READY: Def = def(
     "taba.delivery.ready",
@@ -351,7 +351,7 @@ pub static WRITE_RECEIVED: Def = def(
     "taba.write.received",
     Kind::Counter,
     "{message}",
-    "Registros, commits e rollbacks recebidos.",
+    "Registers, commits and rollbacks received.",
 );
 pub static WRITE_PENDING: Def = def(
     "taba.write.pending",

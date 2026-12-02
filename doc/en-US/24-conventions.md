@@ -3,7 +3,7 @@ title: Conventions
 summary: The rules for whoever changes the code — language, folder structure, Rust code rules, API and configuration conventions, tests, documentation in several languages, diagrams, commits — and the checklist when finishing a change.
 type: guide
 status: stable
-verified-on: 2026-10-27 @ ada9ff1
+verified-on: 2026-12-01 @ ef4bfb4
 sources: [AGENTS.md, Cargo.toml, crates/taba-node/src, crates/taba-node/tests, .releaserc.json, doc/diagrams]
 ---
 
@@ -17,7 +17,7 @@ sources: [AGENTS.md, Cargo.toml, crates/taba-node/src, crates/taba-node/tests, .
 |---|---|
 | **Documentation** | One folder per language under `doc/`, named by the language code: `doc/pt-BR/` (Brazilian Portuguese) and `doc/en-US/` (US English). **Every change goes to all the folders** (see [Documentation in several languages](#documentation-in-several-languages)) |
 | **Names in the code**: variables, functions, types, modules, fields, **tests**, configuration keys, routes, **error codes**, events | **English**. No identifier in Portuguese, **not even in tests** |
-| **Comments** and **user-facing messages** (API error, log, command-line help) | Portuguese during development (they will be translated together with the documentation) |
+| **Comments** and **user-facing messages** (API error, log, command-line help) | **English**. All code, including the text of a log line, is in English |
 | **On-disk names**: SQLite tables and columns, `_topic.db`, `${topic}`, `state` keys | English |
 | **Repository root** (`README.md`, `AGENTS.md`) | **en-US** |
 
@@ -25,7 +25,7 @@ sources: [AGENTS.md, Cargo.toml, crates/taba-node/src, crates/taba-node/tests, .
 
 - Each language lives in its own folder, `doc/<language>/` (today `pt-BR` and `en-US`), with the **same files**: the number prefix (`NN-`) is the identity of the document, and the rest of the name is in the language of the folder (`22-configuracao.md` in `pt-BR`, `22-configuration.md` in `en-US`). `README.md`, `llms.txt` and the `scripts/` follow the same rule.
 - **Every change to the documentation must be applied to all the language folders** in the same change: the content, the metadata (`verified-on` / `verificado-em`), the "Sources and evidence" section and the links. A folder that falls behind makes the documentation contradict itself. If you do not speak a language, change the others anyway and mark the gap in [31-pending-items.md](31-pending-items.md) (a `PRB-NNN` naming the file) instead of leaving it silent.
-- What is **identifier or example output** stays as it is in all languages: routes, keys, error codes, JSON fields, `UC-…` codes and what the server returns today (the `message` of an error and the log text are still in Portuguese until the code is translated).
+- What is **identifier or example output** stays as it is in all languages: routes, keys, error codes, JSON fields, `UC-…` codes and what the server returns today (the `message` of an error and the log text, in English).
 - The generated files (`26a`, `26b`, `30`, `31`) are produced per language by the scripts of each folder; edit the source, not the output.
 - To add a language: copy a complete folder to `doc/<language>/`, translate it, add it to the table of [`doc/README.md`](../README.md) and to the diagram translation tables ([Diagram index](#diagram-index)).
 
@@ -88,6 +88,7 @@ Summary (details in [25-testing.md](25-testing.md)):
 - Each test **cites the use cases** it covers on a `/// UC: UC-XXX-NNN` line right above the `#[test]`. `uc_coverage` fails if the code does not exist.
 - Unit test in the sibling `tests.rs`; integration in `tests/`; cluster in `tests/` with `TestCluster`; connectors have their own tests that also cite `UC`.
 - **Test names in English** and descriptive (`creating_a_queue_returns_201_with_location_and_the_defaults`).
+- **A test never waits for a fixed time**: it waits for a state or for a diagnostic event the node emits, with a timeout only as a safety net ([how](25-testing.md#waiting-for-a-signal-not-for-a-time), D246).
 
 ## Everyday commands
 

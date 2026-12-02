@@ -494,13 +494,8 @@ async fn permissions_gate_each_route() {
         "auth.forbidden"
     );
 
-    // admin: inclui create.
-    let created = create_topic(
-        &node,
-        &admin,
-        json!({ "name": "do-admin", "type": "queue" }),
-    )
-    .await;
+    // admin: includes create.
+    let created = create_topic(&node, &admin, json!({ "name": "admins", "type": "queue" })).await;
     assert_eq!(created.status(), 201);
     let patch = call(
         &node,

@@ -353,6 +353,24 @@ impl Channels {
             })
     }
 
+    /// The channel can carry a call now: it is open and not silent (something arrived on it, or it was opened, less
+    /// than the silence deadline ago). Unlike [`Channels::is_live`], a connection just reopened counts before the
+    /// peer says anything on it: whoever asks the peer for a `take` gets its answer by the call (D247).
+    pub fn is_reachable(&self, node_id: &str) -> bool {
+        let Some(peer) = self.lock().get(node_id).cloned() else {
+            return false;
+        };
+        let state = peer.lock();
+        state.up
+            && state.link.as_ref().is_some_and(|link| {
+                link.heard
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .elapsed()
+                    < self.dead_after()
+            })
+    }
+
     // ---- Sending signals ----
 
     /// Queues the signal for all the peers. A node that is still syncing only sends its state

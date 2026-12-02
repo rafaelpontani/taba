@@ -742,9 +742,9 @@ func TestManyGoroutinesCanUseOneClientAtTheSameTime(t *testing.T) {
 func TestCancellingTheContextCancelsTheCallWithoutAClientError(t *testing.T) {
 	f := newFixture(t)
 	defer f.close()
-	f.server.setFallback(hung)
 	ctx, cancel := context.WithCancel(ctxb)
-	time.AfterFunc(100*time.Millisecond, cancel)
+	// Cancelled when the request reaches the server: the call is in flight.
+	f.server.setFallbackFunc(func(recorded) answer { cancel(); return hung })
 	started := time.Now()
 	_, err := f.client.Consume(ctx, "q", &ConsumeOptions{WaitTime: Int(20)})
 	if err != context.Canceled {
@@ -805,9 +805,9 @@ func TestSubscribeAcksOnlyWhatTheHandlerAcceptedAndStopsOnCancel(t *testing.T) {
 func TestSubscribeReturnsWithoutAnErrorWhenCancelledDuringTheLongPolling(t *testing.T) {
 	f := newFixture(t)
 	defer f.close()
-	f.server.setFallback(hung)
 	ctx, cancel := context.WithCancel(ctxb)
-	time.AfterFunc(100*time.Millisecond, cancel)
+	// Cancelled when the request reaches the server: the call is in flight.
+	f.server.setFallbackFunc(func(recorded) answer { cancel(); return hung })
 	started := time.Now()
 	if err := f.client.Subscribe(ctx, "q", nil, func(*Message) error { return nil }, nil); err != nil {
 		t.Fatal(err)

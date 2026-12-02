@@ -184,7 +184,7 @@ namespace Taba.Tests
                 byte[] png = { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe };
                 await _client.PublishTextAsync(topic, "café, 世界 😀");
                 await _client.PublishAsync(topic, png, new PublishOptions { ContentType = "image/png" });
-                await _client.PublishAsync(topic, Utf8("[1,2,3]"), new PublishOptions { ContentType = "application/vnd.lote+json" });
+                await _client.PublishAsync(topic, Utf8("[1,2,3]"), new PublishOptions { ContentType = "application/vnd.batch+json" });
 
                 var bodies = new Dictionary<string, byte[]>();
                 for (int round = 0; round < 10 && bodies.Count < 3; round++)
@@ -198,7 +198,7 @@ namespace Taba.Tests
 
                 Assert.That(Encoding.UTF8.GetString(bodies["text/plain"]), Is.EqualTo("café, 世界 😀"));
                 Assert.That(bodies["image/png"], Is.EqualTo(png));
-                Assert.That(Encoding.UTF8.GetString(bodies["application/vnd.lote+json"]), Is.EqualTo("[1,2,3]"));
+                Assert.That(Encoding.UTF8.GetString(bodies["application/vnd.batch+json"]), Is.EqualTo("[1,2,3]"));
             }
             finally
             {
@@ -237,6 +237,9 @@ namespace Taba.Tests
                 Assert.That(watch.Elapsed, Is.GreaterThanOrEqualTo(TimeSpan.FromSeconds(1.5)), "it waited the waitTime");
 
                 Task<IList<Message>> waiting = _client.ConsumeAsync(topic, new ConsumeOptions { WaitTime = 15, VisibilityTimeout = 30 });
+                // Not a condition of the result: a publish that arrives first is delivered at once too. The pause only
+                // makes the wake-up path likely; the node's waiting gauge is on the operations port, which the
+                // HAProxy does not expose.
                 await Task.Delay(500);
                 watch.Restart();
                 await _client.PublishRawJsonAsync(topic, "{\"arrived\":true}");

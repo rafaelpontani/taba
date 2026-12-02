@@ -135,7 +135,7 @@ async fn consume_ids(node: &TestNode) -> Vec<String> {
 async fn an_excluded_node_sends_back_the_lost_messages_it_still_has_and_then_rejoins() {
     let cluster = setup(&[]).await;
     let lost = record(&cluster, 1, "perdida");
-    let unlisted = record(&cluster, 2, "ninguem declarou");
+    let unlisted = record(&cluster, 2, "nobody declared");
     let absent = record(&cluster, 3, "node 3 does not have");
     for number in [1, 2] {
         declare_loss(&cluster, number, &lost);
@@ -333,7 +333,7 @@ async fn a_node_that_left_by_drain_recovers_the_lost_messages_before_it_returns_
     // A message only node 3 has and nobody declared lost: no owner can give it back, so after the return it shows that
     // the local state was cleared. `lost` cannot show it: with replication.factor=3 the new node owns every block and
     // its synchronization brings `lost` back (that race made the old check fail sometimes, KI-039).
-    let only_here = record(&cluster, 2, "só aqui");
+    let only_here = record(&cluster, 2, "only here");
     hold(node3, &only_here);
     let old_id = cluster.node_id(3);
     let drain = node3
@@ -517,7 +517,7 @@ async fn resending_a_recover_batch_ignores_what_was_already_applied() {
 async fn a_process_that_restarts_hands_back_the_lost_messages_its_old_disk_has() {
     let mut cluster = setup(&[("TABA_DRAIN_ON_STOP", "false"), ("TABA_MEMORY_LIMIT", "1B")]).await;
     let lost = record(&cluster, 1, "perdida");
-    let unlisted = record(&cluster, 2, "ninguem declarou");
+    let unlisted = record(&cluster, 2, "nobody declared");
     for number in [1, 2] {
         declare_loss(&cluster, number, &lost);
     }
@@ -575,7 +575,7 @@ async fn restart_third(
             builder
         })
         .await
-        .expect("o processo reinicia");
+        .expect("the process restarts");
     // The disk folder stays up: the `TempDir` dies with the test, after the check.
     std::mem::forget(dir);
     (number, storage)
@@ -590,9 +590,9 @@ async fn a_restarted_process_joins_without_waiting_and_recovers_its_old_disk_aft
         ("TABA_CLUSTER_RECOVERY_TIMEOUT", "30s"),
     ])
     .await;
-    let from_one = record(&cluster, 1, "so o no 1 declarou");
-    let from_two = record(&cluster, 2, "so o no 2 declarou");
-    let unlisted = record(&cluster, 3, "ninguem declarou");
+    let from_one = record(&cluster, 1, "only node 1 declared");
+    let from_two = record(&cluster, 2, "only node 2 declared");
+    let unlisted = record(&cluster, 3, "nobody declared");
     declare_loss(&cluster, 1, &from_one);
     declare_loss(&cluster, 2, &from_two);
     let old_id = cluster.node_id(3);

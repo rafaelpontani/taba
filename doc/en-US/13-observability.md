@@ -3,7 +3,7 @@ title: Observability
 summary: How to monitor Taba — OpenTelemetry (OTLP) and Prometheus, node and topic metrics, cluster and topic conditions, health checks, traces, logs and events.
 type: reference
 status: stable
-verified-on: 2026-10-28 @ 2447d5e
+verified-on: 2026-12-01 @ d2876a1
 sources: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -436,7 +436,7 @@ One trace per client operation, with internal spans per step. HTTP spans follow 
 
 ## Logs
 
-**Structured** logs: on `stdout` with `telemetry.logs.format` (`text`, default, `color` or `json`) and, with OTLP, as *log records* with `trace_id` and `span_id`. The level is `telemetry.logs.level` (`trace`, `debug`, `info`, `warn`, `error`; `info` if absent). Per-message logs on the hot path stay at `debug`.
+**Structured** logs: on `stdout` with `telemetry.logs.format` (`text`, default, `color` or `json`) and, with OTLP, as *log records* with `trace_id` and `span_id`. The level is `telemetry.logs.level` (`trace`, `debug`, `info`, `warn`, `error`; `info` if absent). Per-message logs on the hot path stay at `debug`. `telemetry.logs.events=true` adds the [diagnostic events](#diagnostic-events) whatever the level is.
 
 > The `stdout` log **does not yet carry `trace_id`/`span_id`** (PRB-050); only OTLP does.
 
@@ -470,14 +470,49 @@ Point-in-time events (**not** health conditions), emitted as *log records* with 
 | `taba.distributor.no_target` | Publishing to a distributor with no queue matching | `info` |
 | `taba.distributor.partial` | At least one copy on a distributor failed | `warn` |
 | `taba.volatile.deleted` | Volatile queue deleted for idleness | `info` |
-| `taba.volatile.check_blocked` | The manager did not complete the final check: some node did not answer | — |
+| `taba.volatile.check_blocked` | The manager did not complete the final check: some node did not answer | `warn` |
 | `taba.message.dead_lettered` | Message sent to the dead-letter on reaching `maxDeliveries` | `warn` |
 | `taba.message.deduplicated` | FIFO publication discarded by deduplication (at volume, use `taba.fifo.deduplicated`) | `debug` |
 | `taba.message.expired` | Message discarded by `ttl` (at volume, use `taba.retention.expired`) | `info` |
 | `taba.message.lost` | **Message loss** in synchronization. There is no metric or health condition: whoever wants to alert uses the event in the log backend | `error` |
 | `taba.message.recovered` | Message returned by a node that came back | `info` |
+| `taba.message.restored_from_backup` | In synchronization, no live node had the message and it was read back from the S3 backup | `warn` |
 
 The system **does not send notifications on its own**: alerts belong to the backend.
+
+## Diagnostic events
+
+Records that say when a node **decided or finished** something (a vote closed, a sweep ended, a request started waiting). They have two readers: the operator investigating a problem in production and the tests, which wait for them instead of sleeping ([25-testing.md](25-testing.md#waiting-for-a-signal-not-for-a-time)).
+
+- Level `debug`, target `taba::event`. `telemetry.logs.events=true` turns them on (on `stdout` and in OTLP) without the rest of the `debug` lines, whatever `telemetry.logs.level` is.
+- `event.name` in the form `taba.<area>.<event>`, in English. The names are a contract: the tests cite them, and `tests/events.rs` fails if a test waits for a name the node does not emit or that is missing from this page.
+- Every one carries `node`, the id of the node that emitted it: several nodes share a process in the tests and a log backend in production.
+- Only the fields mean something; the text of the message may change.
+
+An event enters the table below together with the test that waits for it; none is created in advance.
+
+| `event.name` | When | Fields |
+|---|---|---|
+| `taba.backup.disk_pause` | The memory-to-disk pass (drain, flush) stopped before writing: the disk is at `backup.disk.pause-at` or more, and it waits for the eviction to free space | `node`, `usage` |
+| `taba.backup.exclusion_held` | An exclusion vote waits: the candidate does not answer, but its heartbeat in S3 is fresh (alive in another partition?) | `node`, `candidate` |
+| `taba.backup.segment_sent` | The node sent (or tried to send) a segment of messages to S3 | `node`, `messaging.destination.name`, `messages`, `outcome` (`ok`, `failed`) |
+| `taba.bootstrap.retry` | An attempt to join the cluster failed and the node tries again after `cluster.bootstrap.retry.interval` (the cause is in the `bootstrap failure` error line of the same attempt) | `node`, `attempt`, `reason` (`list`, `join`, `sync`, `phase2`, `excluded`, `config`), `elapsed_ms` (since the first attempt) |
+| `taba.dead_letter.move_ended` | The owner's move of a message to the dead-letter ended: `moved`, or `failed` (another operation holds it, a node did not confirm: it is tried again later) | `node`, `messaging.destination.name`, `message.id`, `outcome` |
+| `taba.drain.leaving` | The drain has all the memory on disk (and sent to S3, with a backup) and the node asks to leave the cluster; the leave may still wait for another member change | `node` |
+| `taba.members.changed` | The node applied a change to its member table (its commit, or the change told by the channel) | `node`, `version`, `change` (`add`, `remove`, `exclude`), `member`, `members` (the IDs after the change, separated by commas) |
+| `taba.members.commit_handled` | The node handled the commit of a member change; `pending=false` when it had already applied it through the channel | `node`, `operation_id`, `pending`, `outcome` (`ok`, `failed`) |
+| `taba.members.join_waiting` | The coordinator of a join holds the request: a node is syncing or an exclusion vote is open (one member change at a time); it says so once per request | `node`, `member` (the node that asked to join) |
+| `taba.notify.cycle_ended` | An owner's cycle of new-message notices ended: no ready message left (`empty`) or no node left to notify (`no_listener`) | `node`, `messaging.destination.name`, `notices`, `reason` |
+| `taba.notify.sent` | An owner sent a new-message notice to a node with a listener | `node`, `messaging.destination.name`, `to`, `count`, `after_ms` (since the previous notice of the cycle; `0` for the first) |
+| `taba.restore.life_removal_retry` | The folder of a restored life could not be deleted yet (on Windows, a file another handle still holds) and the node tries again after `wait_ms` | `node`, `life`, `tries` (attempts so far), `wait_ms` |
+| `taba.restore.lives_dropped` | The node handled the folders of its previous lives at the end of the restoration ([doc 37](37-guarantees.md)): `deleted`, `failed` (a folder could not be deleted) or `kept` (the restoration did not resolve everything, or the cluster is still restoring: they stay for the next start) | `node`, `outcome`, `lives`; `failed` when deleted or failed; `sent`, `resolved`, `done`, `restoring` when kept |
+| `taba.restore.round` | A round of the restoration with the vote polled the other nodes and decided whether to send the previous lives: `go`, `go_with_missing` (`G` passed without some expected nodes), `wait` (expected nodes missing) or `held` (strict mode after `G`, waiting for the operator) | `node`, `decision`, `missing` (how many expected nodes are missing) |
+| `taba.restore.scan_started` | The scan of S3 at the start began, the last step of the restoration pass with a backup ([doc 33](33-s3-backup.md)): until it ends the node has not finished the pass and the vote does not close | `node`, `topics` (how many topics it goes through) |
+| `taba.retention.swept` | A pass of the sweep (`ttl`, invisibility that expired, dead-letter) ended; `now` is the instant of the node's clock read before the pass, which the pass saw or passed | `node`, `now` (milliseconds since the epoch) |
+| `taba.sync.cleanup` | The cleanup of the copies of the blocks the node stopped owning: `wait` while a member is not active or a member change is pending (it says so on every check), `cleaned` once per table version | `node`, `version` (of the member table), `outcome`, `removed` |
+| `taba.tls.reloaded` | The periodic reload of the cluster certificates folder (`cluster.tls.reload-interval`) ended: `applied` (the new set is in force) or `refused` (the folder is not entirely valid and the previous set applies) | `node`, `outcome`; `pairs` (complete pairs in the new set) when applied |
+| `taba.upgrade.decided` | A round of the version upgrade decided: `idle` (nothing to retire), `wait` (`detail` says why: `not-ready`, `syncing`, `unknown-version`, `not-actor`, `draining`, `min-active`), `drain` or `stalled` (`detail` is the member) | `node`, `outcome`, `detail` |
+| `taba.volatile.swept` | A round of the manager of the volatile queues ended, together with the checks it started: what was due at `now` was deleted or kept by then | `node`, `now` (milliseconds since the epoch), `checked` (how many checks the round started) |
 
 ## Pending items in this area
 
@@ -487,5 +522,5 @@ D90 (defaults of the condition thresholds), D91 (ceiling and tags of topic metri
 
 - `telemetry/metrics/defs.rs` (the metrics table above is generated from here), `telemetry/otlp`, `telemetry/prometheus`, `telemetry/trace`, `telemetry/process`, `http/metrics`, `http/topic_stats`, `http/operations.rs`, `cluster/health/mod.rs` (the 8 conditions and the severity), `engine/messages/stats`.
 - Examples of `/health/cluster` and `/metrics/topics/{topic}` copied from a real node.
-- Use cases: UC-OPS (observability, statistics, metrics and health), UC-CFG; see [26a](26a-implemented-use-cases.md). Tests: `tests/metrics.rs`, `topic_stats.rs`, `otlp.rs`, `operations.rs`.
+- Use cases: UC-OPS (observability, statistics, metrics and health), UC-CFG; see [26a](26a-implemented-use-cases.md). Tests: `tests/metrics.rs`, `topic_stats.rs`, `otlp.rs`, `operations.rs`, `events.rs` (the diagnostic events and their names).
 - History: `11-observabilidade.md`, `06b-api-operacao.md`.

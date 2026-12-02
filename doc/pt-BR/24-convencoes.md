@@ -3,7 +3,7 @@ título: Convenções
 resumo: As regras de quem altera o código — idioma, estrutura de pastas, regras de código Rust, convenções da API e da configuração, testes, documentação, diagramas, commits — e o checklist ao terminar uma mudança.
 tipo: guia
 status: estável
-verificado-em: 2026-10-27 @ ada9ff1
+verificado-em: 2026-12-01 @ ef4bfb4
 fontes: [AGENTS.md, Cargo.toml, crates/taba-node/src, crates/taba-node/tests, .releaserc.json, doc/diagrams]
 ---
 
@@ -17,7 +17,7 @@ fontes: [AGENTS.md, Cargo.toml, crates/taba-node/src, crates/taba-node/tests, .r
 |---|---|
 | **Documentação** | Uma pasta por idioma em `doc/`, com o código do idioma: `doc/pt-BR/` (português do Brasil) e `doc/en-US/` (inglês dos EUA). **Toda mudança vale para todas as pastas** (ver [Documentação em vários idiomas](#documentação-em-vários-idiomas)) |
 | **Nomes no código**: variáveis, funções, tipos, módulos, campos, **testes**, chaves de configuração, rotas, **códigos de erro**, eventos | **Inglês**. Nada de identificador em português, **nem em teste** |
-| **Comentários** e **mensagens para o usuário** (erro da API, log, ajuda da linha de comando) | Português durante o desenvolvimento (serão traduzidos junto com a documentação) |
+| **Comentários** e **mensagens para o usuário** (erro da API, log, ajuda da linha de comando) | **Inglês**. Todo o código, inclusive o texto de uma linha de log, é em inglês |
 | **Nomes em disco**: tabelas e colunas do SQLite, `_topic.db`, `${topic}`, chaves do `state` | Inglês |
 | **Raiz do repositório** (`README.md`, `AGENTS.md`) | **en-US** (`README-pt-BR.md` é a versão em português do README) |
 
@@ -25,7 +25,7 @@ fontes: [AGENTS.md, Cargo.toml, crates/taba-node/src, crates/taba-node/tests, .r
 
 - Cada idioma fica numa pasta própria, `doc/<idioma>/` (hoje `pt-BR` e `en-US`), com os **mesmos arquivos**: o prefixo numérico (`NN-`) é a identidade do documento, e o resto do nome está no idioma da pasta (`22-configuracao.md` em `pt-BR`, `22-configuration.md` em `en-US`). `README.md`, `llms.txt` e os `scripts/` seguem a mesma regra.
 - **Toda mudança na documentação deve ser aplicada a todas as pastas de idioma** na mesma alteração: o conteúdo, os metadados (`verificado-em` / `verified-on`), a seção "Fontes e provas" e os links. Uma pasta que fica para trás faz a documentação se contradizer. Quem não domina um idioma altera as outras pastas mesmo assim e registra a lacuna em [31-pendencias.md](31-pendencias.md) (um `PRB-NNN` com o nome do arquivo), em vez de deixá-la em silêncio.
-- O que é **identificador ou saída do programa** não se traduz em idioma nenhum: rotas, chaves, códigos de erro, campos JSON, códigos `UC-…` e o que o servidor devolve hoje (o `message` de um erro e o texto dos logs seguem em português até o código ser traduzido).
+- O que é **identificador ou saída do programa** não se traduz em idioma nenhum: rotas, chaves, códigos de erro, campos JSON, códigos `UC-…` e o que o servidor devolve hoje (o `message` de um erro e o texto dos logs, em inglês).
 - Os arquivos gerados (`26a`, `26b`, `30`, `31`) saem por idioma dos scripts de cada pasta; edite a fonte, não a saída.
 - Para acrescentar um idioma: copie uma pasta completa para `doc/<idioma>/`, traduza, ponha o idioma na tabela de [`doc/README.md`](../README.md) e nas tabelas de tradução dos diagramas ([Índice dos diagramas](#índice-dos-diagramas)).
 
@@ -88,6 +88,7 @@ Resumo (detalhes em [25-testes.md](25-testes.md)):
 - Cada teste **cita os casos de uso** que cobre numa linha `/// UC: UC-XXX-NNN` logo acima do `#[test]`. O `uc_coverage` falha se o código não existir.
 - Teste unitário no `tests.rs` irmão; integração em `tests/`; cluster em `tests/` com `TestCluster`; conectores têm testes próprios que também citam `UC`.
 - **Nomes de teste em inglês** e descritivos (`creating_a_queue_returns_201_with_location_and_the_defaults`).
+- **Um teste nunca espera um tempo fixo**: espera um estado ou um evento de diagnóstico que o nó emite, com timeout só como rede de segurança ([como](25-testes.md#esperar-um-sinal-não-um-tempo), D246).
 
 ## Comandos do dia a dia
 

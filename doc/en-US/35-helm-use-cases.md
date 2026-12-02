@@ -3,7 +3,7 @@ title: Helm chart — use cases
 summary: The operating modes of the Taba Helm chart (minimal, development, own secrets, Ingress, backup to built-in (SeaweedFS) or external S3, restore, collectors, OTLP, KEDA autoscaling, upgrade, advanced configuration, failures and no permanent disk), each with its values, the expected result and the bash tests that prove it.
 type: guide
 status: stable
-verified-on: 2026-10-16 @ 4faa639
+verified-on: 2026-12-01 @ ef4bfb4
 sources: [deploy/helm/tests, deploy/helm/taba/ci, deploy/helm/taba/values.yaml]
 ---
 
