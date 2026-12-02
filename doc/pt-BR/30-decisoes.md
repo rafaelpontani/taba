@@ -3,7 +3,7 @@ título: Decisões
 resumo: O registro das decisões já tomadas, por tema, com o código estável de cada dúvida (D…) e onde está descrita, e os problemas já resolvidos (PRB-…) — o "porquê" por trás do que os outros documentos descrevem.
 tipo: referência
 status: estável
-verificado-em: 2026-12-01 @ d2876a1
+verificado-em: 2026-12-02 @ 788dd1d
 fontes: [crates/taba-node/src, connectors, .github/workflows, doc/pt-BR/31-pendencias.md]
 ---
 
@@ -373,6 +373,12 @@ Como o cluster retoma do disco depois de uma queda total: [07-cluster.md](07-clu
 | Código | Decisão |
 |---|---|
 | D247 | **Um `GET` pede `take` a todo dono com mensagens prontas cujo canal está de pé e não silencioso (`Channels::is_reachable`), inclusive um canal que acabou de reabrir e no qual o par ainda não falou.** Antes, consultava só os donos com canal vivo (`is_live`: o par já tinha falado no link), e no momento depois de uma reconexão um `GET` sem `waitTime` respondia só com as mensagens locais, talvez nenhuma, com mensagens prontas do outro lado ([KI-037](36f-problemas-conhecidos.md#ki-037-dois-testes-do-backup-que-consomem-menos-mensagens-do-que-o-bucket-devolveu)). A votação de exclusão continua com `is_live`. Teste: `tests/replication.rs::a_get_right_after_the_channels_reopen_still_asks_the_other_owners` (UC-ENT-017). O que um `GET` responde enquanto o canal está caído é a [D247.1](31-pendencias.md#d247). |
+
+## Builds de release baixam o Maven de um espelho do Maven Central (D248)
+
+| Código | Decisão |
+|---|---|
+| D248 | **Os builds de release baixam os artefatos do Maven do espelho público do Maven Central mantido pelo Google (`https://maven-central.storage-download.googleapis.com/maven2/`), não de `repo.maven.apache.org`.** O Maven Central responde `429 Too Many Requests` aos runners do GitHub, e o job `Connector packages` do `release.yml` falhava nisso quase toda versão, porque não tem cache do Maven de propósito (o que é publicado é montado de um download limpo; um cache num workflow de release poderia ser envenenado por um pull request). O GitHub não tem proxy do Maven Central (o GitHub Packages só hospeda pacotes próprios). `.github/maven/settings.xml` declara o espelho (`mirrorOf central`); `TABA_MAVEN_SETTINGS` faz `package-connectors.sh` e `connectors/omb/lib.sh` o montarem e passarem com `MAVEN_ARGS`; definida no job `connector-packages` do `release.yml` e do `ci.yml` (para um pull request provar). Mesmos artefatos e checksums da Central. Sem a variável, uma execução local não muda ([27-ci-cd.md](27-ci-cd.md#os-workflows-githubworkflows), [KI-040](36f-problemas-conhecidos.md#ki-040-os-drivers-java-do-contrato-do-gateway-que-não-acham-o-plugin-de-dependências-do-maven)). |
 
 ## Problemas resolvidos (PRB)
 

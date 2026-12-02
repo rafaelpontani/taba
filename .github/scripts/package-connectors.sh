@@ -59,6 +59,12 @@ if [ -n "$maven" ]; then
   mkdir -p "$maven"
   maven_mount=(-v "$(host "$maven"):/maven")
 fi
+# TABA_MAVEN_SETTINGS (a settings.xml on the host): release.yml points it at .github/maven/settings.xml, the mirror of
+# Maven Central that does not answer 429 to the GitHub runners (KI-040, D248). MAVEN_ARGS is read by Maven 3.9.
+if [ -n "${TABA_MAVEN_SETTINGS:-}" ]; then
+  maven_mount+=(-v "$(host "$(dirname "$TABA_MAVEN_SETTINGS")")/$(basename "$TABA_MAVEN_SETTINGS"):/tmp/taba-maven-settings.xml:ro"
+    -e "MAVEN_ARGS=-s /tmp/taba-maven-settings.xml")
+fi
 # shellcheck disable=SC2016 # expanded by the shell of the container
 build maven:3.9-eclipse-temurin-11 java \
   'mvn -q -B -Dmaven.test.skip=true -Dmaven.repo.local=/tmp/m2 package
