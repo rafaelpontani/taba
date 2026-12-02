@@ -441,16 +441,25 @@ async fn while_it_drains_the_node_writes_every_new_replica_straight_to_disk() {
     .await;
     assert_eq!(messages.pending(), 0, "nothing new stayed in memory");
 
+    // While the request to leave (lost on the way) is still waiting for its answer the drain is leaving, and a cancel
+    // is a conflict that changes nothing; once that request fails, the cancel goes through.
+    eventually_async("the drain cancelled after the leave failed", || async {
+        let cancel = node3
+            .client
+            .delete(node3.operations_url("/node/drain"))
+            .send()
+            .await
+            .unwrap();
+        match cancel.status().as_u16() {
+            200 => true,
+            409 => false,
+            other => panic!("cancel answered {other}"),
+        }
+    })
+    .await;
     for host in ["10.0.0.1", "10.0.0.2"] {
         cluster.network.lose_kind(host, "unregister", 0);
     }
-    let cancel = node3
-        .client
-        .delete(node3.operations_url("/node/drain"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(cancel.status(), 200);
     cluster.shutdown().await;
 }
 
