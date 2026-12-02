@@ -11,7 +11,7 @@
 # O uso é o do programa: o que vem depois do nome da imagem são os comandos.
 #   docker run --rm -e TABA_CLI_URL=http://taba:8080 taba-cli topic list
 
-FROM rust:1-alpine@sha256:557a94c82b485a14b569120e00867267108c734efe33f10cc31ca0cd5dd1eca9 AS build
+FROM rust:1-alpine@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS build
 RUN apk add --no-cache build-base
 WORKDIR /src/rust
 # Binário pequeno e estático. Com --target o RUSTFLAGS não vale para as macros de procedimento.
