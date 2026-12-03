@@ -3,8 +3,8 @@ title: "Known issues: open"
 summary: "The intermittent tests and known issues still open (or reopened): each with its status, dates, cause found so far, next step and the history of occurrences and attempts. The fixed ones are in 36f."
 type: reference
 status: partial
-verified-on: 2026-12-01 @ 29b8281
-sources: [crates/taba-node/tests/backup.rs, connectors/pulumi/scripts/generate.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs]
+verified-on: 2026-12-03 @ 7f04f9c
+sources: [.github/workflows/release.yml, .github/workflows/codeql.yml, crates/taba-node/tests/backup.rs, connectors/pulumi/scripts/generate.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs]
 ---
 
 # Known issues: open
@@ -12,6 +12,23 @@ sources: [crates/taba-node/tests/backup.rs, connectors/pulumi/scripts/generate.s
 > Read first: [25-testing.md](25-testing.md).
 
 This file holds the sections of the issues that are **open** (`Open` or `Reopened`). Their index, where each file is and the pattern of a section are in [36-known-issues.md](36-known-issues.md); the fixed ones are in [36f-known-issues.md](36f-known-issues.md).
+
+## KI-042: The verification of a release and CodeQL stopped by the API rate limit of the repository
+
+**Status:** Open · **Found on:** 2026-12-03 · **Fixed on:** —
+
+- **Where:** the `Verify alignment` job of `release.yml` (the `verify` job) and the `CodeQL` jobs (`codeql.yml`, upload of the results), on the candidate `v0.3.26-rc.1` and on the pull request "Release v0.3.26" (#163).
+- **Symptom:** `##[error]attestation \`terraform-provider-taba_…zip\`` on 9 files of the Terraform provider in the first attempt; in the second, every check of the job failed (`git \`v0.3.26-rc.1\``, the images, the Release, `SHA256SUMS`), each with `API rate limit exceeded for installation` (`403`). In the same hour the CodeQL jobs (`rust`, `actions`, `csharp`) failed at the upload with the same message. The same files checked locally with `gh attestation verify` passed.
+- **Cause:** the `GITHUB_TOKEN` of the workflows shares one hourly quota of the repository (the installation of GitHub Actions). In about an hour that quota went to: the release of the candidate (46 assets), its `verify`, which calls the API once per asset (`gh attestation verify`) and per tag, image and chart, the CI, CodeQL and Fuzzing of two pull requests and the builds of a merge into `release`, plus each attempt again. The Terraform and Pulumi providers raised the number of assets of a Release, and so the number of calls of the `verify`.
+- **Next step:** make the `verify` cheaper: check the attestations of the files of the Release with one call where `gh` allows it (or a sample plus the `SHA256SUMS`, whose own attestation covers the rest), and stop on the first `API rate limit exceeded` with a message that says so, instead of marking each later check as failed. Avoid triggering a new run while a release is being verified (a merge into `release` right after a candidate).
+- **Do not:** treat a red `Verify alignment` as a broken release without reading the message: a `403` of rate limit says nothing about the published files. Do not retry in a loop: each attempt spends more of the same quota.
+- **Workaround:** wait for the hourly quota to reset and run the failed job again (`gh run rerun <run> --failed`).
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-03 | Found on `v0.3.26-rc.1`: `Verify alignment` failed twice (attestations of the Terraform provider, then every check with `API rate limit exceeded for installation`), and CodeQL failed at the upload on #163 and on the merge of #164. Passed after the quota reset, run again at 18:08 (BRT): the `verify` of the candidate (third attempt) and CodeQL. The final `v0.3.26`, released at 18:28 with no other run at the same time, passed its `verify` at the first attempt. |
 
 ## KI-038: The check of the Pulumi SDKs that stops with no message in CI
 
@@ -101,4 +118,5 @@ What the issues above taught, so the next one is found faster (the checklist for
 - `src/cluster/replication/definitions.rs` (`offer`, `spread`, `relay`, `coordinate`), `src/cluster/service/mod.rs` (`recover_previous_life`, `finish_join`, `activate`) and `tests/cold_start.rs` (UC-RTN-058); the timeline of the lost offer is in the log kept from the hunt of 2026-10-26.
 - The hang of 2026-10-26 was reproduced locally and in a Linux container; the stack, the logs and the run counts are the ones in the history table.
 - The failures were seen in the repository's CI logs; the "found" dates come from the git history and the logs.
+- KI-042: `.github/workflows/release.yml` (job `verify`) and `.github/workflows/codeql.yml`; the runs of `v0.3.26-rc.1` and of pull request #163.
 - KI-038: `connectors/pulumi/scripts/generate.sh` (the download steps) and `connectors/pulumi/scripts/test.sh` (`sdks`); the log of the job on pull request #131.
