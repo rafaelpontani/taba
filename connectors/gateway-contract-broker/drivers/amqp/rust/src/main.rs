@@ -5,13 +5,14 @@
 //!         --prefix gb-rust-0101 --lang rust --variant current --scenario file.scn ...
 
 use std::collections::{BTreeMap, HashMap};
+use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use futures_lite::StreamExt;
+use futures_lite::{Stream, StreamExt};
 use lapin::options::*;
 use lapin::types::{AMQPValue, ByteArray, FieldArray, FieldTable, LongString, ShortString};
-use lapin::{BasicProperties, Channel, Confirmation, Connection, ConnectionProperties, ErrorKind, ExchangeKind};
+use lapin::{BasicProperties, Channel, Confirmation, Connection, ConnectionProperties, ErrorKind, Event, ExchangeKind};
 use serde_json::Value;
 
 /// An answer of the broker that closed the channel or the connection.
@@ -49,6 +50,8 @@ struct State {
     password: String,
     vhost: Option<String>,
     conn: Option<Connection>,
+    /// The events of the connection: lapin reports there the reason of a channel the broker closed.
+    events: Option<Pin<Box<dyn Stream<Item = Event> + Send>>>,
     ch: Option<Channel>,
     confirm: bool,
 }
@@ -103,6 +106,7 @@ impl State {
     async fn drop_connection(&mut self) {
         self.ch = None;
         self.confirm = false;
+        self.events = None;
         if let Some(c) = self.conn.take() {
             if c.status().connected() {
                 let _ = tokio::time::timeout(Duration::from_secs(5), c.close(200, "OK".into())).await;
@@ -126,14 +130,47 @@ impl State {
                     }
                     other => other,
                 })?;
+            self.events = Some(Box::pin(c.events_listener()));
             self.conn = Some(c);
         }
         Ok(())
     }
 
+    /// Forgets the events already received, so that the next error read is about the channel in use.
+    fn forget_events(&mut self) {
+        if let Some(events) = self.events.as_mut() {
+            while let Some(Some(_)) = futures_lite::future::block_on(futures_lite::future::poll_once(events.next())) {}
+        }
+    }
+
+    /// The reason of the channel that the broker closed: the next error of the connection's events.
+    async fn closed_reason(&mut self) -> Failure {
+        let Some(events) = self.events.as_mut() else {
+            return Failure::Other("the channel was closed and the connection has no events".into());
+        };
+        let wait = async {
+            while let Some(event) = events.next().await {
+                if let Event::Error(e) = event {
+                    return Some(e);
+                }
+            }
+            None
+        };
+        let got = tokio::time::timeout(Duration::from_secs(10), wait).await;
+        match got {
+            Ok(Some(e)) => self.lost(e),
+            _ => {
+                self.ch = None;
+                self.confirm = false;
+                Failure::Other("the channel was closed with no reason in 10 s".into())
+            }
+        }
+    }
+
     async fn channel(&mut self) -> Res<Channel> {
         self.connection().await?;
         if self.ch.as_ref().map(|c| c.status().connected()) != Some(true) {
+            self.forget_events();
             let created = self.conn.as_ref().unwrap().create_channel().await;
             self.ch = Some(created.map_err(|e| self.lost(e))?);
             self.confirm = false;
@@ -161,12 +198,22 @@ impl State {
 
     /// A synchronous call after an asynchronous one (ack, nack, publish without confirms), so that a channel the broker
     /// closed in the meantime shows up on this line and not on the next one.
+    /// It uses the channel of the call, never a new one: when the broker's channel.close arrives before this line runs,
+    /// the channel is no longer open and the reason is read from the connection's events.
     async fn barrier(&mut self) -> Res<()> {
-        let ch = self.channel().await?;
+        let Some(ch) = self.ch.clone() else { return self.channel().await.map(|_| ()) };
+        if !ch.status().connected() {
+            return Err(self.closed_reason().await);
+        }
         let r = ch
             .exchange_declare("amq.direct".into(), ExchangeKind::Direct, ExchangeDeclareOptions { passive: true, ..Default::default() }, FieldTable::default())
             .await;
-        r.map_err(|e| self.lost(e))
+        match r {
+            Ok(()) => Ok(()),
+            // The close arrived while the declare was being sent.
+            Err(e) if matches!(e.kind(), ErrorKind::InvalidChannelState(..)) => Err(self.closed_reason().await),
+            Err(e) => Err(self.lost(e)),
+        }
     }
 }
 
@@ -872,6 +919,7 @@ async fn main() {
         password: unquote(password),
         vhost: None,
         conn: None,
+        events: None,
         ch: None,
         confirm: false,
     };
