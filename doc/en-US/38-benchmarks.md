@@ -126,8 +126,20 @@ Taba consumes 2 times what RabbitMQ does on one node and 1.8 times on three; the
 
 ![Messages processed over time, three nodes](../diagrams/img/en-US/bench-processed-3.svg)
 
+### Through the AMQP gateway
+
+Run of 2026-12-03, profile `quick` (one round of 2 minutes after 1 minute of warm-up), durability default, one node, on the same laptop and limits (4 cores and 3 GB per server). `taba-amqp` is Taba through the AMQP 0-9-1 gateway, measured with the OMB driver of RabbitMQ (one connection, publisher confirms, `autoAck` consumer), against RabbitMQ 3.13.7 with quorum queues and the native Taba in the same run:
+
+| Cell | Taba (AMQP) | RabbitMQ (quorum queue) | Taba (HTTP) |
+|---|---|---|---|
+| Maximum rate | 21,017 msg/s, p50 1.7 s, 2.3 cores | 13,936 msg/s, p50 1.6 s, 2.4 cores | 27,692 msg/s, p50 102 ms, 2.2 cores |
+| 10,000 msg/s | sustained, p50 591 ms, p99 1.2 s | sustained, p50 612 ms, p99 2.2 s | sustained, p50 3 ms, p99 7 ms |
+
+The gateway gives a RabbitMQ application 1.5 times the throughput of RabbitMQ on the same resources, the criterion of the plan (RMQ-21: at least the same). Before D265 it was about 2,700 msg/s: every publication and every acknowledgement was a call awaited on the one core of the connection's task. The latency through AMQP is the one of the client's pipeline (one connection with thousands of messages waiting for their confirm), not of the node; the limits of `gateway.amqp.*` are still not measured (PRB-121).
+
 ## What the comparison does not hide
 
+- **`taba-amqp` is Taba through the AMQP 0-9-1 gateway**, measured with the same OMB driver as RabbitMQ (`driver-rabbitmq`, quorum queues, the root token as the password; [39-gateway.md](39-gateway.md#amqp-0-9-1)). It answers what a RabbitMQ application gets by moving to Taba without changing its code; `taba` (the HTTP connector) is the ceiling it is compared to.
 - The body Taba stores is **8 bytes larger** than the OMB payload (the publish time travels in it).
 - Taba uses an HTTP/1.1 request per call and reads up to 100 messages per request; the others use a binary protocol with batching on the client.
 - The Taba `fanout` copies the message to one queue per subscription; in the others the subscriptions are consumer groups on one log.

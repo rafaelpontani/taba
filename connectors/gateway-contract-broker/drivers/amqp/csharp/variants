@@ -1,0 +1,3 @@
+# One variant per line: current = RabbitMQ.Client 7.x (asynchronous only), old = 6.x (synchronous).
+current
+old

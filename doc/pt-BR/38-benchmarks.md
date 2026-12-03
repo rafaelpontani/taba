@@ -126,8 +126,20 @@ O Taba consome 2 vezes o que o RabbitMQ consome em um nó e 1,8 vez em três; a 
 
 ![Mensagens processadas ao longo do tempo, três nós](../diagrams/img/pt-BR/bench-processed-3.svg)
 
+### Pelo gateway AMQP
+
+Rodada de 2026-12-03, perfil `quick` (uma rodada de 2 minutos depois de 1 minuto de aquecimento), durabilidade default, um nó, no mesmo notebook e com os mesmos limites (4 núcleos e 3 GB por servidor). `taba-amqp` é o Taba pelo gateway AMQP 0-9-1, medido com o driver de RabbitMQ do OMB (uma conexão, publisher confirms, consumidor `autoAck`), contra o RabbitMQ 3.13.7 com filas quorum e o Taba nativo na mesma rodada:
+
+| Célula | Taba (AMQP) | RabbitMQ (fila quorum) | Taba (HTTP) |
+|---|---|---|---|
+| Taxa máxima | 21.017 msg/s, p50 1,7 s, 2,3 núcleos | 13.936 msg/s, p50 1,6 s, 2,4 núcleos | 27.692 msg/s, p50 102 ms, 2,2 núcleos |
+| 10.000 msg/s | sustentado, p50 591 ms, p99 1,2 s | sustentado, p50 612 ms, p99 2,2 s | sustentado, p50 3 ms, p99 7 ms |
+
+O gateway dá a uma aplicação de RabbitMQ 1,5 vez a vazão do RabbitMQ com os mesmos recursos, o critério do plano (RMQ-21: no mínimo igual). Antes da D265 eram cerca de 2.700 msg/s: cada publicação e cada ack era uma chamada esperada no único núcleo da task da conexão. A latência pelo AMQP é a do pipeline do cliente (uma conexão com milhares de mensagens esperando o confirm), não a do nó; os limites de `gateway.amqp.*` ainda não foram medidos (PRB-121).
+
 ## O que a comparação não esconde
 
+- **`taba-amqp` é o Taba pelo gateway AMQP 0-9-1**, medido com o mesmo driver do OMB que o RabbitMQ (`driver-rabbitmq`, filas quorum, o token raiz como senha; [39-gateway.md](39-gateway.md#amqp-0-9-1)). Responde o que uma aplicação de RabbitMQ ganha ao passar para o Taba sem mudar o código; o `taba` (o conector HTTP) é o teto com que ele é comparado.
 - O corpo que o Taba guarda é **8 bytes maior** que o payload do OMB (a hora de publicação viaja nele).
 - O Taba usa uma requisição HTTP/1.1 por chamada e lê até 100 mensagens por requisição; os outros usam protocolo binário com lote no cliente.
 - O `fanout` do Taba copia a mensagem para uma fila por assinatura; nos outros as assinaturas são grupos de consumidores sobre um só log.

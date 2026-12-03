@@ -1,0 +1,14 @@
+[package]
+name = "gbdriver"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# The Rust driver of the broker gateway contract tests. lapin is pinned here and every other crate in Cargo.lock
+# (cargo build --locked).
+[dependencies]
+base64 = "0.22"
+futures-lite = "2"
+lapin = { version = "=4.13.0", default-features = false, features = ["tokio"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net"] }

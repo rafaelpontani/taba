@@ -16,30 +16,40 @@ async fn topic_and_queue() -> Fake {
     fake
 }
 
+/// The queues that are exact targets (`match: all`) of the topic `orders`.
+fn targets(fake: &Fake) -> Vec<String> {
+    fake.topic("orders").unwrap()["targets"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .inspect(|t| assert_eq!(t["match"], "all"))
+        .map(|t| t["queue"].as_str().unwrap().to_owned())
+        .collect()
+}
+
 fn subscribe(attributes: &str) -> String {
     format!("Action=Subscribe&TopicArn={TOPIC}&Protocol=sqs&Endpoint={QUEUE}{attributes}")
 }
 
 /// UC: UC-GTW-027
 #[tokio::test]
-async fn subscribing_a_queue_adds_its_name_as_a_prefix_and_the_arn_says_topic_and_queue() {
+async fn subscribing_a_queue_adds_it_as_an_exact_target_and_the_arn_says_topic_and_queue() {
     let fake = topic_and_queue().await;
     let (status, xml) = ask(&fake, &subscribe("")).await;
     assert_eq!(status, StatusCode::OK, "{xml}");
     assert_eq!(element(&xml, "SubscriptionArn"), Some(SUB), "{xml}");
+    assert_eq!(targets(&fake), ["billing"]);
     assert_eq!(
         fake.topic("orders").unwrap()["prefixes"],
-        serde_json::json!(["billing"])
+        serde_json::json!([])
     );
 
     // Subscribing again is the same subscription.
     let (status, again) = ask(&fake, &subscribe("")).await;
     assert_eq!(status, StatusCode::OK, "{again}");
     assert_eq!(element(&again, "SubscriptionArn"), Some(SUB));
-    assert_eq!(
-        fake.topic("orders").unwrap()["prefixes"],
-        serde_json::json!(["billing"])
-    );
+    assert_eq!(targets(&fake), ["billing"]);
 }
 
 /// UC: UC-GTW-027
@@ -58,10 +68,7 @@ async fn a_fifo_queue_is_subscribed_by_its_topic_name_and_listed_with_its_fifo_n
         element(&xml, "SubscriptionArn"),
         Some("arn:aws:sns:us-east-1:000000000000:orders:jobs.fifo")
     );
-    assert_eq!(
-        fake.topic("orders").unwrap()["prefixes"],
-        serde_json::json!(["jobs"])
-    );
+    assert_eq!(targets(&fake), ["jobs"]);
     let (_, listed) = ask(
         &fake,
         &format!("Action=ListSubscriptionsByTopic&TopicArn={TOPIC}"),
@@ -184,18 +191,12 @@ async fn the_twenty_first_subscription_is_refused_and_the_first_twenty_stay() {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{xml}");
     assert_eq!(code(&xml), "SubscriptionLimitExceeded");
-    assert_eq!(
-        fake.topic("orders").unwrap()["prefixes"]
-            .as_array()
-            .unwrap()
-            .len(),
-        20
-    );
+    assert_eq!(targets(&fake).len(), 20);
 }
 
 /// UC: UC-GTW-027
 #[tokio::test]
-async fn unsubscribing_removes_the_prefix_and_doing_it_twice_is_not_an_error() {
+async fn unsubscribing_removes_the_target_and_doing_it_twice_is_not_an_error() {
     let fake = topic_and_queue().await;
     fake.queue("shipping", false);
     ask(&fake, &subscribe("")).await;
@@ -207,10 +208,7 @@ async fn unsubscribing_removes_the_prefix_and_doing_it_twice_is_not_an_error() {
 
     let (status, xml) = ask(&fake, &format!("Action=Unsubscribe&SubscriptionArn={SUB}")).await;
     assert_eq!(status, StatusCode::OK, "{xml}");
-    assert_eq!(
-        fake.topic("orders").unwrap()["prefixes"],
-        serde_json::json!(["shipping"])
-    );
+    assert_eq!(targets(&fake), ["shipping"]);
     let (status, _) = ask(&fake, &format!("Action=Unsubscribe&SubscriptionArn={SUB}")).await;
     assert_eq!(status, StatusCode::OK);
 
@@ -310,4 +308,47 @@ async fn the_attributes_of_a_subscription_say_it_is_confirmed_and_never_raw() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{xml}");
+}
+
+/// UC: UC-GTW-027
+#[tokio::test]
+async fn while_the_cluster_is_upgraded_a_subscription_is_a_prefix_and_both_kinds_are_listed_and_removed()
+ {
+    let fake = topic_and_queue().await;
+    fake.queue("shipping", false);
+    // A node of an earlier version: the target is refused with 409, so the subscription is the prefix, as before.
+    *fake.upgrading.lock().unwrap() = true;
+    let (status, xml) = ask(&fake, &subscribe("")).await;
+    assert_eq!(status, StatusCode::OK, "{xml}");
+    assert_eq!(
+        fake.topic("orders").unwrap()["prefixes"],
+        serde_json::json!(["billing"])
+    );
+    // Upgraded: the next one is a target, and the old prefix still counts as a subscription.
+    *fake.upgrading.lock().unwrap() = false;
+    ask(
+        &fake,
+        &format!("Action=Subscribe&TopicArn={TOPIC}&Protocol=sqs&Endpoint=arn:aws:sqs:us-east-1:000000000000:shipping"),
+    )
+    .await;
+    assert_eq!(targets(&fake), ["shipping"]);
+    let (_, listed) = ask(
+        &fake,
+        &format!("Action=ListSubscriptionsByTopic&TopicArn={TOPIC}"),
+    )
+    .await;
+    assert!(
+        listed.contains(":orders:billing<") && listed.contains(":orders:shipping<"),
+        "{listed}"
+    );
+    // Subscribing the prefixed queue again adds nothing; unsubscribing removes the prefix.
+    ask(&fake, &subscribe("")).await;
+    assert_eq!(targets(&fake), ["shipping"]);
+    let (status, _) = ask(&fake, &format!("Action=Unsubscribe&SubscriptionArn={SUB}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        fake.topic("orders").unwrap()["prefixes"],
+        serde_json::json!([])
+    );
+    assert_eq!(targets(&fake), ["shipping"]);
 }

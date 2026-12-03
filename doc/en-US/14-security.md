@@ -103,7 +103,7 @@ curl -s -X POST localhost:8080/tokens -H "Authorization: Bearer $TOK" -H 'Conten
 ### Other rules
 
 - **Change:** only `name` and `expiresAt` (`null` removes the deadline). **Permissions and prefixes are immutable** (`400 validation.immutable-field`): to change the reach, create another and revoke this one.
-- **Revoke:** takes effect on **all** nodes at the commit; the following calls answer `401`.
+- **Revoke:** takes effect on **all** nodes at the commit; the following calls answer `401`. A connection of the AMQP gateway, whose password is a token, checks it when it opens and again every 30 s, and closes with `320` when it was revoked: up to 30 s late (PRB-116, [39-gateway.md](39-gateway.md#amqp-0-9-1)).
 - **Validity:** `expiresAt` is absolute and optional; each node ignores the expired one and deletes it in the local sweep (`retention.sweep.interval`), without propagating. **Depends on the clock** of the nodes (NTP).
 - **Node in synchronization or drain:** does not have the complete table and **does not validate the token**: it forwards the `Authorization` and **the destination checks**.
 - Logs: token created, changed or revoked (`info`, with the `id`); `401`/`403` (`warn`, `debug` at volume).
@@ -202,6 +202,8 @@ So a collector inside the infrastructure scrapes `:9090/metrics` with no credent
 | D63 | Operations routes without authentication | Own port + network + `allowed-ips` |
 | — | Whoever has the key of one node impersonates any node | Isolate the cluster port; CA if necessary |
 | — | The token travels in clear if the load balancer does not terminate TLS | HTTPS in front of the client API |
+| — | The AMQP password is a token, in clear on `5672` | TLS at the load balancer, or AMQPS on the node (`gateway.amqp.tls-port`) |
+| PRB-116 | A revoked token keeps its AMQP connection for up to 30 s | Short-lived tokens for AMQP applications |
 
 ## Sources and evidence
 

@@ -36,6 +36,12 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     commit-message: { prefix: chore }
+    # The JDK stays on 11: the Lombok the OMB compiles with does not run on a newer JDK (bench/Dockerfile.runner).
+    ignore:
+      - dependency-name: eclipse-temurin
+        update-types: [version-update:semver-major]
+      - dependency-name: maven
+        versions: ["3.9-eclipse-temurin-1[2-9]*", "3.9-eclipse-temurin-[2-9]*"]
     groups:
       bench-image: { patterns: ["*"] }
 

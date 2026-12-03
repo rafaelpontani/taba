@@ -27,7 +27,8 @@ pub struct Published {
 }
 
 /// A client API that keeps topics in memory: create, read, list (paged), patch, delete and publish (a distributor answers
-/// with a delivery per queue whose name starts with one of its prefixes).
+/// with a delivery per queue whose name starts with one of its prefixes, or that is one of its exact targets), and
+/// add and remove exact targets.
 #[derive(Clone, Default)]
 pub struct Fake {
     topics: Arc<Mutex<BTreeMap<String, Value>>>,
@@ -36,6 +37,8 @@ pub struct Fake {
     pub failing_copy: Arc<Mutex<Option<String>>>,
     /// The size of a page of `GET /topics` (0 = everything).
     pub page_size: Arc<Mutex<usize>>,
+    /// `true`: `/topics/{topic}/targets` answers `409 cluster.conflict`, as in a cluster still being upgraded.
+    pub upgrading: Arc<Mutex<bool>>,
 }
 
 impl Fake {
@@ -59,6 +62,10 @@ impl Fake {
             .route("/topics", post(create).get(list))
             .route("/topics/{topic}", get(read).patch(patch).delete(remove))
             .route("/topics/{topic}/messages", post(publish))
+            .route(
+                "/topics/{topic}/targets",
+                post(add_target).delete(remove_target),
+            )
             .with_state(self.clone())
     }
 }
@@ -130,6 +137,48 @@ async fn patch(
     (StatusCode::OK, Json(topic.clone()))
 }
 
+async fn change_target(
+    fake: &Fake,
+    name: &str,
+    target: Value,
+    add: bool,
+) -> (StatusCode, Json<Value>) {
+    if *fake.upgrading.lock().unwrap() {
+        return error(StatusCode::CONFLICT, "cluster.conflict");
+    }
+    let mut topics = fake.topics.lock().unwrap();
+    let Some(topic) = topics.get_mut(name) else {
+        return error(StatusCode::NOT_FOUND, "topic.not-found");
+    };
+    let mut targets = topic["targets"].as_array().cloned().unwrap_or_default();
+    targets.retain(|t| *t != target);
+    if add {
+        targets.push(target);
+    }
+    if targets.is_empty() {
+        topic.as_object_mut().unwrap().remove("targets");
+    } else {
+        topic["targets"] = Value::Array(targets);
+    }
+    (StatusCode::OK, Json(topic.clone()))
+}
+
+async fn add_target(
+    State(fake): State<Fake>,
+    Path(name): Path<String>,
+    Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    change_target(&fake, &name, body, true).await
+}
+
+async fn remove_target(
+    State(fake): State<Fake>,
+    Path(name): Path<String>,
+    Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    change_target(&fake, &name, body, false).await
+}
+
 async fn remove(State(fake): State<Fake>, Path(name): Path<String>) -> StatusCode {
     let removed = fake.topics.lock().unwrap().remove(&name);
     match removed {
@@ -177,7 +226,14 @@ async fn publish(
         .values()
         .filter(|t| t["type"] == "queue")
         .filter_map(|t| t["name"].as_str().map(str::to_owned))
-        .filter(|q| prefixes.iter().any(|p| q.starts_with(p.as_str())))
+        .filter(|q| {
+            prefixes.iter().any(|p| q.starts_with(p.as_str()))
+                || topic["targets"].as_array().is_some_and(|targets| {
+                    targets
+                        .iter()
+                        .any(|t| t["match"] == "all" && t["queue"] == q.as_str())
+                })
+        })
         .collect();
     let deliveries: Vec<Value> = queues
         .iter()

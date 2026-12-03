@@ -18,8 +18,8 @@ use serde_json::{Map, Value, json};
 
 use super::{Ctx, number_in, required_text, text, text_map, texts, url_encode};
 use crate::core::time::parse_ms;
-use crate::gateway::aws::errors::AwsError;
-use crate::gateway::naming::{self, Queue};
+use crate::gateway::aws::errors::{AwsError, AwsReply};
+use crate::gateway::aws::naming::{self, Queue};
 
 /// The tags of the gateway: their keys start with this and the SQS tag actions never show or change them.
 const OWN_TAG: &str = "sqs.";

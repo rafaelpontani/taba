@@ -537,3 +537,27 @@ fn the_example_configuration_files_are_valid() {
     assert_eq!(minio.backup.drain_timeout, Duration::from_secs(30));
     assert_eq!(minio.backup.evict_above, 85);
 }
+
+/// UC: UC-DST-019
+#[test]
+fn the_exact_targets_of_a_distributor_go_to_the_backup_and_come_back() {
+    let definition = crate::core::topic::TopicDefinition::from_json(&serde_json::json!({
+        "id": "0190f3a0-0000-7000-8000-000000000001",
+        "name": "events-exchange",
+        "type": "distributor",
+        "tags": {"amqp.exchange": "events", "amqp.type": "topic"},
+        "createdAt": "2026-12-02T21:00:00.000Z",
+        "prefixes": [],
+        "targets": [
+            {"queue": "orders", "match": "topic", "pattern": "order.*.created"},
+            {"distributor": "audit-exchange", "match": "all"},
+            {"queue": "eu", "match": "headers", "headers": {"region": "eu"}, "headersMatch": "any"}
+        ]
+    }))
+    .unwrap();
+    assert_eq!(definition.targets().map(<[_]>::len), Some(3));
+    let body = definitions::topic_body(&definition, 1);
+    let restored = definitions::parse_topic(body.to_string().as_bytes()).expect("restored");
+    assert_eq!(restored, definition);
+    assert_eq!(restored.to_json(), definition.to_json());
+}

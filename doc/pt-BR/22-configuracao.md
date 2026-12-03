@@ -3,7 +3,7 @@ título: Configuração
 resumo: Como configurar o nó (arquivo YAML e variáveis TABA_*), a precedência, e a tabela completa de parâmetros com o padrão efetivo e o que cada um faz.
 tipo: referência
 status: estável
-verificado-em: 2026-12-01 @ d2876a1
+verificado-em: 2026-12-02 @ f13faa3
 fontes: [crates/taba-node/src/config/params/mod.rs, crates/taba-node/src/config/mod.rs, crates/taba-node/src/config/source/mod.rs]
 ---
 
@@ -314,6 +314,25 @@ Os protocolos SQS e SNS são atendidos em **uma porta só**, e cada um vem **des
 | `gateway.sns.enabled` | `TABA_GATEWAY_SNS_ENABLED` | **false** | Liga o protocolo SNS e, com ele, a porta do gateway. É independente do SQS, mas as filas em que um tópico publica são filas SQS do gateway (ou filas do Taba). |
 
 | `gateway.aws.credentials-file` | `TABA_GATEWAY_AWS_CREDENTIALS_FILE` | sem valor | Arquivo JSON com as chaves de acesso das aplicações: `{"<accessKeyId>": {"secret": "...", "token": "tb_..."}}`. O mesmo arquivo serve aos gateways SQS e SNS. O gateway confere a assinatura SigV4 com o `secret` e age com as permissões e prefixos do `token` do Taba. É lido de novo a cada `auth.reload-interval`; um arquivo que não pode ser lido na partida impede o nó de subir. Com a autenticação do Taba desligada, não precisa de arquivo e nenhuma assinatura é conferida. |
+
+## Gateway AMQP 0-9-1
+
+O protocolo AMQP 0-9-1 dos clients de RabbitMQ, numa **porta própria**, **desligado** por padrão. A senha de uma conexão é um token do Taba. Como funciona e o que é suportado: [39-gateway.md](39-gateway.md#amqp-0-9-1).
+
+| Chave | Variável | Padrão | O que faz |
+|---|---|---|---|
+| `gateway.amqp.enabled` | `TABA_GATEWAY_AMQP_ENABLED` | **false** | Liga o gateway AMQP e abre a porta dele. |
+| `gateway.amqp.port` | `TABA_GATEWAY_AMQP_PORT` | **5672** | A porta AMQP. Precisa ser diferente das outras portas do nó (conferido com o gateway ligado). |
+| `gateway.amqp.tls-port` | `TABA_GATEWAY_AMQP_TLS_PORT` | **5671** | A porta AMQPS, aberta só com o certificado e a chave abaixo. |
+| `gateway.amqp.tls.cert-file` | `TABA_GATEWAY_AMQP_TLS_CERT_FILE` | sem valor | Certificado PEM (com a cadeia) do AMQPS no nó. Informado junto com a chave; lido quando o nó inicia. O lugar recomendado para o TLS continua sendo o balanceador. |
+| `gateway.amqp.tls.key-file` | `TABA_GATEWAY_AMQP_TLS_KEY_FILE` | sem valor | Chave privada PEM desse certificado. |
+| `gateway.amqp.max-connections` | `TABA_GATEWAY_AMQP_MAX_CONNECTIONS` | **10000** | O máximo de conexões AMQP de um nó; mais uma é recusada. Acima de 0. |
+| `gateway.amqp.accept-rate` | `TABA_GATEWAY_AMQP_ACCEPT_RATE` | **200** | Conexões novas por segundo que um nó aceita; uma rajada acima disso é recusada. |
+| `gateway.amqp.frame-max` | `TABA_GATEWAY_AMQP_FRAME_MAX` | **131072** | O maior frame proposto no `connection.tune`, de 4096 a 1048576 (o padrão do RabbitMQ). |
+| `gateway.amqp.heartbeat` | `TABA_GATEWAY_AMQP_HEARTBEAT` | **60s** | O heartbeat proposto no `connection.tune`; uma conexão calada por dois deles é fechada. Um proxy na frente precisa de timeouts de ociosidade acima dele. |
+| `gateway.amqp.prefetch-max` | `TABA_GATEWAY_AMQP_PREFETCH_MAX` | **1000** | O crédito de um consumidor cujo `basic.qos` é `0` (ilimitado) ou acima disso. Acima de 0. |
+| `gateway.amqp.max-inflight` | `TABA_GATEWAY_AMQP_MAX_INFLIGHT` | **10000** | O máximo de mensagens sem confirmação de uma conexão, somando os canais. |
+| `gateway.amqp.consumer-timeout` | `TABA_GATEWAY_AMQP_CONSUMER_TIMEOUT` | **30m** | Quanto tempo uma entrega pode ficar sem confirmação; depois o canal fecha com `406` e a mensagem volta (o `consumer_timeout` do RabbitMQ). |
 
 ## Limites fixos (não são configuração)
 

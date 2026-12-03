@@ -220,6 +220,44 @@ impl Forwarder {
         Err(no_destination(self.service.node_state()))
     }
 
+    /// Forwards the call to one member (the owner of a message, for the dead-letter route), without trying another.
+    pub async fn forward_to(
+        &self,
+        member: &Member,
+        request: ForwardRequest,
+    ) -> Result<ForwardResponse, TabaError> {
+        let _busy = InFlight::new(self, &member.node_id);
+        match self
+            .service
+            .call_peer(member, Request::Forward(request), FORWARD_TIMEOUT)
+            .await
+        {
+            Ok(Response::Forwarded(response)) => {
+                self.count("ok");
+                Ok(response)
+            }
+            Ok(_) => {
+                self.count("error");
+                Err(TabaError::new(
+                    ErrorCode::ForwardBadGateway,
+                    "Unexpected response from the node that received the forward.",
+                ))
+            }
+            Err(CallError::Timeout) => {
+                self.count("timeout");
+                Err(TabaError::new(
+                    ErrorCode::ForwardTimeout,
+                    "The node that received the forward did not answer in time.",
+                ))
+            }
+            Err(CallError::Remote(error)) => Err(error),
+            Err(CallError::Unreachable(_)) => {
+                self.count("no-destination");
+                Err(no_destination(self.service.node_state()))
+            }
+        }
+    }
+
     /// The side that receives the forward: executes the call against this node's client API.
     pub async fn execute(&self, request: ForwardRequest) -> Result<Response, TabaError> {
         let executor = self.executor.get().ok_or_else(TabaError::route_not_found)?;

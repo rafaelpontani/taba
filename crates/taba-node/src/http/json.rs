@@ -81,6 +81,11 @@ pub fn typed<T: DeserializeOwned>(headers: &HeaderMap, body: &[u8]) -> Result<T,
 }
 
 impl Fields {
+    /// The fields as they came, for a reader of its own.
+    pub fn into_map(self) -> Map<String, Value> {
+        self.0
+    }
+
     /// The first field the route does not define.
     pub fn reject_unknown(&self, allowed: &[&str]) -> Result<(), TabaError> {
         match self.0.keys().find(|k| !allowed.contains(&k.as_str())) {

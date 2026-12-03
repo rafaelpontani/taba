@@ -2658,6 +2658,24 @@
               "format": "int64",
               "minimum": 0
             }
+          },
+          {
+            "name": "routingKey",
+            "in": "query",
+            "description": "On a distributor: the key its exact targets of `match` `exact` and `topic` read (up to 255 bytes). Not stored with the message; ignored on a queue.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "routingHeaders",
+            "in": "query",
+            "description": "On a distributor: a JSON object of text values that its targets of `match: headers` read. Not stored with the message; ignored on a queue.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -3142,6 +3160,139 @@
         }
       }
     },
+    "/topics/{topic}/messages/dead-letter": {
+      "post": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Sends up to `api.batch.max-messages` delivered messages to the queue's dead-letter now, each with the\n`receiptToken` of its delivery and `deadLetterReason` `rejected` (the `reject` without requeue of AMQP; doc 16). The\nmove is the same the owner does at `maxDeliveries`: atomic, by quorum. The items are independent. Not on a FIFO\nqueue nor on a dead-letter.",
+        "description": "Permission: `consume`.",
+        "operationId": "deadLetterMessages",
+        "parameters": [
+          {
+            "name": "topic",
+            "in": "path",
+            "description": "The queue name.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeadLetterBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One result per item, in order: `204` (moved) or the error of that item (`404 message.not-found`, `409 message.stale-receipt`, `400 validation.required`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation.out-of-range` (no items, or more than `api.batch.max-messages`), `validation.not-applicable` (a FIFO queue or a dead-letter), `validation.unknown-field`, `validation.required` or `validation.failed` (an unknown `reason`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`auth.unauthorized`: the token is missing, malformed, unknown, revoked or expired. Only with authentication on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`auth.forbidden` (the token lacks the permission; `required` says which) or `auth.out-of-scope` (the topic is\noutside the token's prefixes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`topic.not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`topic.wrong-type`: the topic is a distributor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`message.too-large`: the request exceeds `api.batch.max-bytes`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`media.unsupported`: the request is not `application/json`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The rate limit of the route's category was exceeded. `Retry-After` says in how many seconds to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`cluster.quorum-unavailable`, `cluster.registration-failed`, `cluster.commit-timeout`, `cluster.node-syncing`,\n`cluster.node-draining` or `node.failed`: nothing was accepted (or, on `cluster.commit-timeout`, the change\ncompletes in the background).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/topics/{topic}/messages/visibility": {
       "post": {
         "tags": [
@@ -3519,6 +3670,230 @@
           }
         }
       }
+    },
+    "/topics/{topic}/targets": {
+      "post": {
+        "tags": [
+          "Topics"
+        ],
+        "summary": "Adds an exact target to a distributor (doc 16, \"Routing by key\"): from now on, a publication whose `routingKey` and\n`routingHeaders` match the target's rule also goes to its queue (or distributor). The same target twice is one\ntarget. Each change is applied by the owner of the definition to the targets it has, so two at the same time never\nlose one another; in a cluster that is still being upgraded it is `409 cluster.conflict` until every node runs this\nversion.",
+        "description": "Permission: `manage`, within the token's prefixes (the destination too).",
+        "operationId": "addTopicTarget",
+        "parameters": [
+          {
+            "name": "topic",
+            "in": "path",
+            "description": "The distributor name.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The distributor with the target.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Topic"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation.failed` (a field of the target, a cycle of distributors) or `validation.not-applicable` (the topic is a queue).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`auth.unauthorized`: the token is missing, malformed, unknown, revoked or expired. Only with authentication on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`auth.forbidden` (the token lacks the permission; `required` says which) or `auth.out-of-scope` (the topic is\noutside the token's prefixes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`topic.not-found`: the distributor or the destination.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`cluster.conflict`: a node still runs an earlier version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The rate limit of the route's category was exceeded. `Retry-After` says in how many seconds to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`cluster.quorum-unavailable`, `cluster.registration-failed`, `cluster.commit-timeout`, `cluster.node-syncing`,\n`cluster.node-draining` or `node.failed`: nothing was accepted (or, on `cluster.commit-timeout`, the change\ncompletes in the background).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Topics"
+        ],
+        "summary": "Removes an exact target of a distributor; one it does not have is not an error.",
+        "description": "Permission: `manage`, within the token's prefixes (the destination too).",
+        "operationId": "removeTopicTarget",
+        "parameters": [
+          {
+            "name": "topic",
+            "in": "path",
+            "description": "The distributor name.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The distributor without the target.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Topic"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation.failed` or `validation.not-applicable` (the topic is a queue).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`auth.unauthorized`: the token is missing, malformed, unknown, revoked or expired. Only with authentication on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`auth.forbidden` (the token lacks the permission; `required` says which) or `auth.out-of-scope` (the topic is\noutside the token's prefixes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`topic.not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`cluster.conflict`: a node still runs an earlier version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The rate limit of the route's category was exceeded. `Retry-After` says in how many seconds to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`cluster.quorum-unavailable`, `cluster.registration-failed`, `cluster.commit-timeout`, `cluster.node-syncing`,\n`cluster.node-draining` or `node.failed`: nothing was accepted (or, on `cluster.commit-timeout`, the change\ncompletes in the background).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3753,6 +4128,30 @@
             "description": "Empty when nothing was ready: the answer is then `200`, never `204`."
           }
         }
+      },
+      "DeadLetterBatch": {
+        "type": "object",
+        "description": "Messages that the consumer sends to the dead-letter now.",
+        "required": [
+          "messages"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AckItem"
+            },
+            "description": "1 to `api.batch.max-messages`, each with the `receiptToken` of its delivery."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the message carries as `deadLetterReason`: `rejected` (default) or `max-deliveries`."
+          }
+        },
+        "additionalProperties": false
       },
       "DeliveryError": {
         "type": "object",
@@ -4648,6 +5047,26 @@
               "null"
             ],
             "description": "Required on a FIFO queue; elsewhere it guides the fair delivery."
+          },
+          "routingHeaders": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "On a distributor: the headers its targets of `match: headers` read. Not stored with the message.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "routingKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On a distributor: the key its exact targets of `match` `exact` and `topic` read (up to 255 bytes; doc 16)."
           }
         },
         "additionalProperties": false
@@ -5008,6 +5427,16 @@
             "propertyNames": {
               "type": "string"
             }
+          },
+          "targets": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TopicTarget"
+            },
+            "description": "Distributor only, absent when it has none: the exact targets, changed with `/topics/{topic}/targets`."
           },
           "ttl": {
             "type": [
@@ -5826,6 +6255,60 @@
           }
         ],
         "description": "An item of a page of topic numbers: a topic, or, with `groupBy`, a row per tag value."
+      },
+      "TopicTarget": {
+        "type": "object",
+        "description": "An exact target of a distributor (doc 16, \"Routing by key\"): where a publication goes when its routing matches.",
+        "properties": {
+          "distributor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Another distributor, which routes the publication again with its own targets (up to 8 in a chain, no cycles)."
+          },
+          "headers": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "For `headers`: the names and values the publication must carry.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "headersMatch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `headers`: `all` (default) or `any`."
+          },
+          "match": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`all` (default: every publication), `exact` (the `routingKey` is the `pattern`), `topic` (words separated by\n`.`, `*` is one word and `#` zero or more) or `headers` (the `routingHeaders` against `headers`)."
+          },
+          "pattern": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `exact` and `topic`, up to 255 bytes."
+          },
+          "queue": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The destination queue (or `distributor`, exactly one of the two)."
+          }
+        }
       },
       "TopicType": {
         "type": "string",

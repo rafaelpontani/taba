@@ -43,6 +43,11 @@ x-taba: &taba
     TABA_GATEWAY_SQS_ENABLED: ${TABA_GATEWAY_SQS_ENABLED:-true}
     TABA_GATEWAY_SNS_ENABLED: ${TABA_GATEWAY_SNS_ENABLED:-true}
     TABA_GATEWAY_AWS_CREDENTIALS_FILE: /etc/taba/secrets/aws-credentials.json
+    # AMQP 0-9-1 gateway (doc 39): ON in this example, so an application written for a RabbitMQ client connects to
+    # amqp://any-user:<root token>@localhost:5672/ (the password is a Taba token, the user name is ignored, the only
+    # virtual host is "/"). For anything real, give each application a token of its own.
+    # To turn it off: TABA_GATEWAY_AMQP_ENABLED=false docker compose up -d
+    TABA_GATEWAY_AMQP_ENABLED: ${TABA_GATEWAY_AMQP_ENABLED:-true}
     # S3 backup (the example's SeaweedFS). Demo credentials: change them in any real use.
     TABA_BACKUP_S3_BUCKET: taba
     TABA_BACKUP_S3_ENDPOINT: http://seaweedfs:8333
@@ -151,6 +156,7 @@ services:
     ports:
       - "8080:8080"
       - "9324:9324"   # gateway for the AWS SDKs: SQS and SNS (gateway.sqs.enabled, gateway.sns.enabled)
+      - "5672:5672"   # AMQP 0-9-1 gateway (gateway.amqp.enabled)
 
   # The client command line, already pointed at the cluster. It only runs on demand:
   #   docker compose run --rm taba-cli topic list

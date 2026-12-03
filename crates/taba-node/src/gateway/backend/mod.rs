@@ -6,6 +6,9 @@
 //! The call carries the connection address of whoever called the gateway and the client-IP headers the proxy added,
 //! so the rate limit still counts by the real client. To become a separate process one day, only this module changes:
 //! the in-process call turns into an HTTP call.
+//!
+//! It knows no protocol: a failure is a [`Failure`] (the status, the Taba error code and the `Retry-After`), and each
+//! protocol turns it into its own error (`aws::errors` for SQS and SNS, `amqp` for the reply codes of AMQP).
 
 use std::net::SocketAddr;
 
@@ -16,11 +19,33 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, header};
 use serde_json::Value;
 use tower::ServiceExt;
 
-use super::aws::errors::AwsError;
-
 /// The largest answer of the client API the gateway reads (a batch of 1000 messages of 5 MB is out of its reach, but a
 /// delivery of 10 messages of 1 MiB is not).
 const MAX_REPLY: usize = 64 * 1024 * 1024;
+
+/// A call that did not get an answer of the client API, or an answer that is an error: what every protocol needs to build
+/// its own error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    /// The HTTP status of the client API (`500` when the call itself could not be made).
+    pub status: u16,
+    /// The Taba error code (`topic.not-found`); empty when the answer had none.
+    pub code: String,
+    pub message: String,
+    pub retry_after: Option<u64>,
+}
+
+impl Failure {
+    /// A failure of the gateway itself, not of the client API.
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self {
+            status: 500,
+            code: "internal".to_owned(),
+            message: message.into(),
+            retry_after: None,
+        }
+    }
+}
 
 /// Who is calling: what the client API needs to know about the caller.
 #[derive(Clone)]
@@ -79,26 +104,23 @@ impl Reply {
         self.json().get("code")?.as_str().map(str::to_owned)
     }
 
-    /// The failure as an AWS error. Only meaningful when [`Self::is_success`] is false.
-    pub fn aws_error(&self) -> AwsError {
+    /// The answer as a [`Failure`]. Only meaningful when [`Self::is_success`] is false.
+    pub fn failure(&self) -> Failure {
         let body = self.json();
-        let code = body.get("code").and_then(Value::as_str).unwrap_or("");
-        let message = body
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("The request could not be completed.");
-        AwsError::from_taba(self.status, code, message, self.retry_after)
-    }
-
-    /// The same failure as an SNS error (a topic that does not exist is `NotFound`, a refusal is `InvalidParameter`).
-    pub fn sns_error(&self) -> AwsError {
-        let body = self.json();
-        let code = body.get("code").and_then(Value::as_str).unwrap_or("");
-        let message = body
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("The request could not be completed.");
-        AwsError::from_taba_sns(self.status, code, message, self.retry_after)
+        Failure {
+            status: self.status,
+            code: body
+                .get("code")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
+            message: body
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("The request could not be completed.")
+                .to_owned(),
+            retry_after: self.retry_after,
+        }
     }
 }
 
@@ -121,7 +143,7 @@ impl Backend {
         path_and_query: &str,
         content_type: Option<&str>,
         body: Vec<u8>,
-    ) -> Result<Reply, AwsError> {
+    ) -> Result<Reply, Failure> {
         let mut builder = Request::builder().method(method).uri(path_and_query);
         if let Some(token) = &caller.token {
             builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
@@ -133,7 +155,7 @@ impl Backend {
             builder = builder.header(name, value);
         }
         let mut request = builder.body(Body::from(body)).map_err(|_| {
-            AwsError::internal("The gateway could not build a call to the client API.")
+            Failure::internal("The gateway could not build a call to the client API.")
         })?;
         request.extensions_mut().insert(ConnectInfo(caller.peer));
         let response = match self.router.clone().oneshot(request).await {
@@ -143,7 +165,7 @@ impl Backend {
         let (parts, body) = response.into_parts();
         let body = to_bytes(body, MAX_REPLY)
             .await
-            .map_err(|_| AwsError::internal("The answer of the client API is too large."))?;
+            .map_err(|_| Failure::internal("The answer of the client API is too large."))?;
         let retry_after = parts
             .headers
             .get(header::RETRY_AFTER)
@@ -163,7 +185,7 @@ impl Backend {
         method: Method,
         path_and_query: &str,
         body: Option<&Value>,
-    ) -> Result<Reply, AwsError> {
+    ) -> Result<Reply, Failure> {
         match body {
             Some(value) => {
                 self.call(
@@ -182,35 +204,19 @@ impl Backend {
         }
     }
 
-    /// Like [`Self::json`], but a failure of the client API becomes the AWS error and a success returns the JSON.
+    /// Like [`Self::json`], but an answer that is an error becomes its [`Failure`] and a success returns the JSON.
     pub async fn ok_json(
         &self,
         caller: &Caller,
         method: Method,
         path_and_query: &str,
         body: Option<&Value>,
-    ) -> Result<Value, AwsError> {
+    ) -> Result<Value, Failure> {
         let reply = self.json(caller, method, path_and_query, body).await?;
         if reply.is_success() {
             Ok(reply.json())
         } else {
-            Err(reply.aws_error())
-        }
-    }
-
-    /// Like [`Self::ok_json`], with the failures translated for SNS.
-    pub async fn ok_json_sns(
-        &self,
-        caller: &Caller,
-        method: Method,
-        path_and_query: &str,
-        body: Option<&Value>,
-    ) -> Result<Value, AwsError> {
-        let reply = self.json(caller, method, path_and_query, body).await?;
-        if reply.is_success() {
-            Ok(reply.json())
-        } else {
-            Err(reply.sns_error())
+            Err(reply.failure())
         }
     }
 }

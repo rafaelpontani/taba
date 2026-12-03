@@ -10,7 +10,7 @@ use axum::http::request::Parts;
 use super::credentials::Credentials;
 use super::errors::AwsError;
 use super::sigv4::{self, SigError, Signed};
-use crate::gateway::naming;
+use crate::gateway::aws::naming;
 
 /// What a request resolved to once it is authenticated.
 pub struct Identity {

@@ -9,9 +9,9 @@ use axum::http::Method;
 use serde_json::{Map, Value, json};
 
 use super::Ctx;
-use crate::gateway::aws::errors::AwsError;
+use crate::gateway::aws::errors::{AwsError, AwsReply, SnsResult};
+use crate::gateway::aws::naming;
 use crate::gateway::aws::params::{required_text, text, text_map, texts, url_encode};
-use crate::gateway::naming;
 
 const MAX_TAGS: usize = 20;
 const TAG_KEY_MAX: usize = 64;
@@ -35,13 +35,14 @@ pub fn topic_of(params: &Value, parameter: &str) -> Result<String, AwsError> {
 pub async fn read_distributor(ctx: &Ctx<'_>, name: &str) -> Result<Value, AwsError> {
     let value = ctx
         .backend()
-        .ok_json_sns(
+        .ok_json(
             ctx.caller,
             Method::GET,
             &format!("/topics/{}", url_encode(name)),
             None,
         )
-        .await?;
+        .await
+        .sns()?;
     if value.get("type").and_then(Value::as_str) != Some("distributor") {
         return Err(AwsError::sns_not_found("Topic does not exist"));
     }
@@ -134,13 +135,14 @@ pub async fn create_topic(ctx: &Ctx<'_>, params: &Value) -> Result<Value, AwsErr
         // The topic exists: SNS answers with its ARN, unless the name is taken by a queue.
         let existing = ctx
             .backend()
-            .ok_json_sns(
+            .ok_json(
                 ctx.caller,
                 Method::GET,
                 &format!("/topics/{}", url_encode(&name)),
                 None,
             )
-            .await?;
+            .await
+            .sns()?;
         if existing.get("type").and_then(Value::as_str) != Some("distributor") {
             return Err(AwsError::sns_invalid_parameter(format!(
                 "The name {name} is already used by a queue: a topic and a queue of the gateway cannot share a name."
@@ -159,13 +161,14 @@ pub async fn delete_topic(ctx: &Ctx<'_>, params: &Value) -> Result<Value, AwsErr
         Err(error) => return Err(error),
     }
     ctx.backend()
-        .ok_json_sns(
+        .ok_json(
             ctx.caller,
             Method::DELETE,
             &format!("/topics/{}", url_encode(&name)),
             None,
         )
-        .await?;
+        .await
+        .sns()?;
     Ok(json!({}))
 }
 
@@ -198,8 +201,9 @@ pub async fn distributor_page(
         }
         let page = ctx
             .backend()
-            .ok_json_sns(ctx.caller, Method::GET, &path, None)
+            .ok_json(ctx.caller, Method::GET, &path, None)
             .await
+            .sns()
             .map_err(|error| {
                 if error.query_code == "NotFound" {
                     AwsError::sns_invalid_parameter("Invalid parameter: NextToken")
@@ -241,11 +245,11 @@ pub async fn list_topics(ctx: &Ctx<'_>, params: &Value) -> Result<Value, AwsErro
     Ok(Value::Object(result))
 }
 
-/// `GetTopicAttributes`. The subscriptions are the prefixes of the distributor, all of them confirmed.
+/// `GetTopicAttributes`. The subscriptions are the exact targets (and the older prefixes) of the distributor, all confirmed.
 pub async fn get_topic_attributes(ctx: &Ctx<'_>, params: &Value) -> Result<Value, AwsError> {
     let name = topic_of(params, "TopicArn")?;
     let topic = read_distributor(ctx, &name).await?;
-    let subscriptions = prefixes_of(&topic).len();
+    let subscriptions = super::subscriptions::subscribed_of(&topic).len();
     Ok(json!({"Attributes": {
         "TopicArn": naming::topic_arn(&ctx.region, &name),
         "Owner": naming::ACCOUNT,
@@ -284,13 +288,14 @@ async fn replace_tags(
     }
     let map: Map<String, Value> = tags.into_iter().map(|(k, v)| (k, json!(v))).collect();
     ctx.backend()
-        .ok_json_sns(
+        .ok_json(
             ctx.caller,
             Method::PATCH,
             &format!("/topics/{}", url_encode(name)),
             Some(&json!({"tags": map})),
         )
-        .await?;
+        .await
+        .sns()?;
     Ok(())
 }
 

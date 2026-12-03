@@ -40,7 +40,7 @@ Cada nó é **o mesmo programa** (o binário `taba`, escrito em Rust), empacotad
 
 | Não é | Consequência |
 |---|---|
-| Um substituto de protocolo | Não fala AMQP, MQTT nem o protocolo do Kafka; trocar de broker é trocar o cliente |
+| Um substituto de todo protocolo | Gateways opcionais falam SQS, SNS e AMQP 0-9-1 (um perfil dele: filas de trabalho, `fanout`, roteamento por chave, dead-letter, TTL; [39-gateway.md](39-gateway.md)); não fala MQTT nem o protocolo do Kafka |
 | Uma plataforma de streaming | Não relê o histórico: depois do ack a mensagem some (na FIFO, só o corpo; ver [09-topicos.md](09-topicos.md)). Em troca, o trabalho por mensagem (ack, reentrega, dead-letter, ordem por grupo, `ttl`) é feito pelo broker, não pela aplicação |
 | Multi-região | Um cluster vive numa só rede |
 | Uma interface web | Há API, linha de comando com uma interface de terminal em tela cheia ([20b-cli-ui.md](20b-cli-ui.md)) e telemetria; não há painel web |
@@ -120,7 +120,7 @@ Estes oito princípios explicam muitas escolhas do código. Cada um aponta para 
 | Escala | Adicione ou retire um nó; ele se rebalanceia sozinho | Gerenciada | Partições redistribuídas à mão ou por ferramentas | Nós; líderes das filas rebalanceados por comando |
 | Backup | Contínuo no S3, restaurado ao subir | Gerenciado | Ferramentas externas | Exportação de definições; ferramentas externas |
 | Cobrança | Só a infraestrutura | Por requisição | Infraestrutura ou plano | Infraestrutura ou plano |
-| Protocolo | HTTP/JSON | HTTP/JSON | Binário próprio | AMQP e outros |
+| Protocolo | HTTP/JSON; gateways SQS, SNS e AMQP 0-9-1 | HTTP/JSON | Binário próprio | AMQP e outros |
 
 ## Estado do projeto
 

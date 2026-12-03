@@ -1,0 +1,25 @@
+# Bodies, properties and headers come back exactly as they were published: text, accented text, binary, empty, larger than
+# one frame, every property and a header of every common type.
+declareQueue name={p}-props durable=true
+confirmSelect
+publish exchange= key={p}-props body=plain contentType=text/plain => confirmed=true
+get queue={p}-props noAck=true => body=plain contentType=text/plain headers=0
+publish exchange= key={p}-props body=caf%C3%A9%20%E2%9C%93%20%E6%97%A5%E6%9C%AC => confirmed=true
+get queue={p}-props noAck=true => body=caf%C3%A9%20%E2%9C%93%20%E6%97%A5%E6%9C%AC contentType=
+publish exchange= key={p}-props bodyB64=AP8Q/wABAgM= contentType=application/octet-stream => confirmed=true
+get queue={p}-props noAck=true => bodyB64=AP8Q/wABAgM= contentType=application/octet-stream
+publish exchange= key={p}-props body= => confirmed=true
+get queue={p}-props noAck=true => size=0 empty=false
+publishBig exchange= key={p}-props size=300000 => confirmed=true
+get queue={p}-props noAck=true => size=300000
+# Every property.
+publish exchange= key={p}-props body={"order":1} contentType=application/json props=contentEncoding:utf-8,correlationId:corr-1,replyTo:{p}-reply,messageId:mid-1,timestamp:1700000000,type:order.created,appId:gw-tests,deliveryMode:2,priority:3 => confirmed=true
+get queue={p}-props noAck=true => body={"order":1} contentType=application/json prop_contentEncoding=utf-8 prop_correlationId=corr-1 prop_replyTo={p}-reply prop_messageId=mid-1 prop_timestamp=1700000000 prop_type=order.created prop_appId=gw-tests prop_deliveryMode=2 prop_priority=3
+# Headers of every common type: string, 32 and 64-bit integers, boolean, double, bytes, timestamp, table and array.
+publish exchange= key={p}-props body=headers headers=s:str:caf%C3%A9,i:int:42,neg:int:-7,l:long:9000000000,b:bool:true,f:float:1.5,bin:bytes:AAEC,t:timestamp:1700000001,tab:table:{"k":"v"%2C"n":2},arr:array:[1%2C"x"] => confirmed=true
+get queue={p}-props noAck=true => body=headers headers=10 header_s=caf%C3%A9 header_i=42 header_neg=-7 header_l=9000000000 header_b=true header_f=1.5 header_bin=b64:AAEC header_t=1700000001 header_tab={"k":"v","n":2} header_arr=[1,"x"]
+# A header together with the properties.
+publish exchange= key={p}-props body=both contentType=text/plain props=correlationId:c2,replyTo:r2 headers=tenant:str:acme => confirmed=true
+get queue={p}-props noAck=true => body=both contentType=text/plain prop_correlationId=c2 prop_replyTo=r2 header_tenant=acme headers=1
+get queue={p}-props => empty=true
+deleteQueue queue={p}-props

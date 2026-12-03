@@ -100,7 +100,7 @@ As pendências "sem bloqueio" de [31-pendencias.md](31-pendencias.md) são, em s
 
 ## Fora do escopo (por enquanto)
 
-Interface gráfica de administração; autenticação avançada (OAuth/OIDC, política por operação); protocolos AMQP, MQTT e Kafka; processamento de streams e reprocessamento do histórico; **multi-região**; os conectores **C** e **C++** (fase 2 do marco 2, D68.4). Itens fora do escopo podem ser reavaliados.
+Interface gráfica de administração; autenticação avançada (OAuth/OIDC, política por operação); os protocolos MQTT e Kafka (o AMQP 0-9-1 tem um gateway, [39-gateway.md](39-gateway.md#amqp-0-9-1), e o MQTT é o próximo sobre a base dele, D250); processamento de streams e reprocessamento do histórico; **multi-região**; os conectores **C** e **C++** (fase 2 do marco 2, D68.4). Itens fora do escopo podem ser reavaliados.
 
 ## Fontes e provas
 

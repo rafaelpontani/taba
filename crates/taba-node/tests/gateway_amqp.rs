@@ -1,0 +1,477 @@
+//! The AMQP gateway against a real node (doc 39, "AMQP"), with AMQP written by hand on the gateway's own codec: the port
+//! only opens with `gateway.amqp.enabled`, the password is a Taba token, a message published by AMQP is read back by AMQP
+//! and by the native API, what was not acknowledged goes back to the queue when the channel closes, and a draining node
+//! says goodbye with `320 CONNECTION_FORCED`. The client libraries of six languages run the full contract in
+//! `connectors/gateway-contract-broker`.
+
+mod common;
+
+use std::time::Duration;
+
+use common::TestNode;
+use serde_json::Value;
+use taba_node::gateway::amqp::codec::{
+    ContentHeader, FRAME_BODY, FRAME_HEADER, FRAME_METHOD, Frame, Method, PROTOCOL_HEADER,
+    Properties, Reader, Table, Writer,
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+const ROOT: &str = "raiz-raiz-raiz-raiz-raiz-raiz-raiz-0001";
+
+async fn amqp_node() -> TestNode {
+    TestNode::builder()
+        .env("TABA_GATEWAY_AMQP_ENABLED", "true")
+        .env("TABA_GATEWAY_AMQP_PORT", "0")
+        .start()
+        .await
+}
+
+/// A server method as the tests read it: class, method and the reader over its arguments.
+struct Got {
+    class: u16,
+    method: u16,
+    payload: Vec<u8>,
+}
+
+impl Got {
+    fn args(&self) -> Reader<'_> {
+        Reader::new(&self.payload[4..])
+    }
+}
+
+struct Client {
+    stream: TcpStream,
+    buf: Vec<u8>,
+}
+
+impl Client {
+    async fn connect(node: &TestNode) -> Self {
+        let addr = node.node.amqp_addr().expect("the AMQP port is open");
+        let stream = TcpStream::connect(addr).await.unwrap();
+        Self {
+            stream,
+            buf: Vec::new(),
+        }
+    }
+
+    async fn frame(&mut self) -> Option<Frame> {
+        loop {
+            if let Some((frame, used)) = Frame::parse(&self.buf, 1 << 20).unwrap() {
+                self.buf.drain(..used);
+                return Some(frame);
+            }
+            let mut chunk = [0u8; 8192];
+            let n = tokio::time::timeout(Duration::from_secs(10), self.stream.read(&mut chunk))
+                .await
+                .expect("the server answers")
+                .ok()?;
+            if n == 0 {
+                return None;
+            }
+            self.buf.extend_from_slice(&chunk[..n]);
+        }
+    }
+
+    /// The next method frame (heartbeats skipped).
+    async fn method(&mut self) -> Got {
+        loop {
+            let frame = self.frame().await.expect("a frame");
+            if frame.kind == FRAME_METHOD {
+                let p = &frame.payload;
+                return Got {
+                    class: u16::from_be_bytes([p[0], p[1]]),
+                    method: u16::from_be_bytes([p[2], p[3]]),
+                    payload: frame.payload,
+                };
+            }
+        }
+    }
+
+    async fn send(&mut self, channel: u16, w: Writer) {
+        let mut out = Vec::new();
+        w.frame(FRAME_METHOD, channel).write(&mut out);
+        self.stream.write_all(&out).await.unwrap();
+    }
+
+    /// The handshake up to `connection.open-ok`, or the `connection.close` the server answered instead.
+    async fn open(&mut self, password: &str, vhost: &str) -> Got {
+        self.stream.write_all(PROTOCOL_HEADER).await.unwrap();
+        let start = self.method().await;
+        assert_eq!((start.class, start.method), (10, 10));
+        let mut ok = Writer::method(10, 11);
+        ok.table(&Table::new())
+            .shortstr("PLAIN")
+            .longstr(format!("\0any-user\0{password}").as_bytes())
+            .shortstr("en_US");
+        self.send(0, ok).await;
+        let tune = self.method().await;
+        if tune.method == 50 {
+            return tune;
+        }
+        let mut tune_ok = Writer::method(10, 31);
+        tune_ok.short(2047).long(131_072).short(0);
+        self.send(0, tune_ok).await;
+        let mut open = Writer::method(10, 40);
+        open.shortstr(vhost).shortstr("").bit(false);
+        self.send(0, open).await;
+        self.method().await
+    }
+
+    async fn channel(&mut self, channel: u16) {
+        let mut open = Writer::method(20, 10);
+        open.shortstr("");
+        self.send(channel, open).await;
+        let ok = self.method().await;
+        assert_eq!((ok.class, ok.method), (20, 11));
+    }
+
+    /// `confirm.select`: every publication is then acknowledged by the server once it is stored.
+    async fn confirms(&mut self, channel: u16) {
+        let mut w = Writer::method(85, 10);
+        w.bit(false);
+        self.send(channel, w).await;
+        let ok = self.method().await;
+        assert_eq!((ok.class, ok.method), (85, 11));
+    }
+
+    /// Publishes and waits for the server's `basic.ack`.
+    async fn publish_confirmed(
+        &mut self,
+        channel: u16,
+        routing_key: &str,
+        body: &[u8],
+        properties: Properties,
+    ) {
+        self.publish(channel, routing_key, body, properties).await;
+        let ack = self.method().await;
+        assert_eq!((ack.class, ack.method), (60, 80), "confirmed");
+    }
+
+    async fn declare(&mut self, channel: u16, queue: &str) -> Got {
+        let mut w = Writer::method(50, 10);
+        w.short(0)
+            .shortstr(queue)
+            .bit(false)
+            .bit(true)
+            .bit(false)
+            .bit(false)
+            .bit(false)
+            .table(&Table::new());
+        self.send(channel, w).await;
+        self.method().await
+    }
+
+    async fn publish(
+        &mut self,
+        channel: u16,
+        routing_key: &str,
+        body: &[u8],
+        properties: Properties,
+    ) {
+        self.publish_to(channel, "", routing_key, body, properties)
+            .await;
+    }
+
+    async fn publish_to(
+        &mut self,
+        channel: u16,
+        exchange: &str,
+        routing_key: &str,
+        body: &[u8],
+        properties: Properties,
+    ) {
+        let mut w = Writer::method(60, 40);
+        w.short(0)
+            .shortstr(exchange)
+            .shortstr(routing_key)
+            .bit(false)
+            .bit(false);
+        self.send(channel, w).await;
+        let header = ContentHeader {
+            class: 60,
+            body_size: body.len() as u64,
+            properties,
+        };
+        let mut out = Vec::new();
+        Frame {
+            kind: FRAME_HEADER,
+            channel,
+            payload: header.encode(),
+        }
+        .write(&mut out);
+        Frame {
+            kind: FRAME_BODY,
+            channel,
+            payload: body.to_vec(),
+        }
+        .write(&mut out);
+        self.stream.write_all(&out).await.unwrap();
+    }
+
+    async fn get(&mut self, channel: u16, queue: &str) -> Option<(u64, bool, Properties, Vec<u8>)> {
+        let mut w = Writer::method(60, 70);
+        w.short(0).shortstr(queue).bit(false);
+        self.send(channel, w).await;
+        let first = self.method().await;
+        if first.method == 72 {
+            return None;
+        }
+        assert_eq!((first.class, first.method), (60, 71));
+        let mut args = first.args();
+        let tag = args.longlong().unwrap();
+        let redelivered = args.bit().unwrap();
+        let header = ContentHeader::decode(&self.frame().await.unwrap().payload).unwrap();
+        let mut body = Vec::new();
+        while (body.len() as u64) < header.body_size {
+            body.extend_from_slice(&self.frame().await.unwrap().payload);
+        }
+        Some((tag, redelivered, header.properties, body))
+    }
+}
+
+/// UC: UC-GTW-033
+#[tokio::test]
+async fn a_server_named_queue_is_gone_when_close_ok_arrives() {
+    let node = amqp_node().await;
+    let mut client = Client::connect(&node).await;
+    client.open("guest", "/").await;
+    client.channel(1).await;
+    let mut w = Writer::method(50, 10);
+    w.short(0)
+        .shortstr("")
+        .bit(false)
+        .bit(false)
+        .bit(true)
+        .bit(false)
+        .bit(false)
+        .table(&Table::new());
+    client.send(1, w).await;
+    let ok = client.method().await;
+    assert_eq!((ok.class, ok.method), (50, 11));
+    let name = ok.args().shortstr().unwrap();
+    assert!(name.starts_with("amq.gen-"), "{name}");
+
+    let mut close = Writer::method(10, 50);
+    close.short(200).shortstr("bye").short(0).short(0);
+    client.send(0, close).await;
+    let close_ok = client.method().await;
+    assert_eq!((close_ok.class, close_ok.method), (10, 51));
+    // No waiting: the moment close-ok arrives, the queue is already gone.
+    let topics: Value = node.client_get("/topics").await.json().await.unwrap();
+    assert!(!topics.to_string().contains("amq_gen"), "{topics}");
+}
+
+/// UC: UC-GTW-038
+#[tokio::test]
+async fn the_amqp_port_only_opens_with_the_key_on() {
+    let off = TestNode::single().await;
+    assert!(off.node.amqp_addr().is_none());
+    let on = amqp_node().await;
+    assert!(on.node.amqp_addr().is_some());
+}
+
+/// UC: UC-GTW-032
+#[tokio::test]
+async fn the_password_is_a_taba_token_and_only_the_vhost_slash_exists() {
+    let node = TestNode::builder()
+        .production()
+        .env("TABA_AUTH_ROOT_TOKEN", ROOT)
+        .env("TABA_GATEWAY_AMQP_ENABLED", "true")
+        .env("TABA_GATEWAY_AMQP_PORT", "0")
+        .start()
+        .await;
+    let mut wrong = Client::connect(&node).await;
+    let close = wrong.open("tb_not.atoken", "/").await;
+    assert_eq!((close.class, close.method), (10, 50));
+    assert_eq!(close.args().short().unwrap(), 403);
+
+    let mut other = Client::connect(&node).await;
+    let close = other.open(ROOT, "other").await;
+    assert_eq!((close.class, close.method), (10, 50));
+    assert_eq!(close.args().short().unwrap(), 530);
+
+    let mut root = Client::connect(&node).await;
+    let ok = root.open(ROOT, "/").await;
+    assert_eq!((ok.class, ok.method), (10, 41));
+}
+
+/// UC: UC-GTW-040
+#[tokio::test]
+async fn the_publications_of_a_channel_are_in_flight_together_and_answered_in_order() {
+    let node = amqp_node().await;
+    let mut client = Client::connect(&node).await;
+    assert_eq!(client.open("guest", "/").await.method, 41);
+    client.channel(1).await;
+    client.declare(1, "burst").await;
+    client.confirms(1).await;
+
+    // Many publications sent without waiting: one confirm each, in the order they were published.
+    const BURST: u64 = 300;
+    for i in 0..BURST {
+        client
+            .publish(
+                1,
+                "burst",
+                format!("m{i}").as_bytes(),
+                Properties::default(),
+            )
+            .await;
+    }
+    for expected in 1..=BURST {
+        let ack = client.method().await;
+        assert_eq!((ack.class, ack.method), (60, 80), "a confirm");
+        assert_eq!(ack.args().longlong().unwrap(), expected, "in order");
+    }
+
+    // A method after a publication sees it: `basic.get` right after `basic.publish`, with no confirm between them.
+    client.channel(2).await;
+    client.declare(2, "after").await;
+    client
+        .publish(2, "after", b"just-published", Properties::default())
+        .await;
+    let got = client
+        .get(2, "after")
+        .await
+        .expect("the publication before the get");
+    assert_eq!(got.3, b"just-published");
+
+    // A missing exchange closes the channel, after the publications before it are confirmed.
+    for i in 0..3 {
+        client
+            .publish(
+                1,
+                "burst",
+                format!("late{i}").as_bytes(),
+                Properties::default(),
+            )
+            .await;
+    }
+    client
+        .publish_to(1, "no-such-exchange", "k", b"lost", Properties::default())
+        .await;
+    for expected in BURST + 1..=BURST + 3 {
+        let ack = client.method().await;
+        assert_eq!((ack.class, ack.method), (60, 80));
+        assert_eq!(ack.args().longlong().unwrap(), expected);
+    }
+    let close = client.method().await;
+    assert_eq!((close.class, close.method), (20, 40), "channel.close");
+    assert_eq!(close.args().short().unwrap(), 404);
+}
+
+/// UC: UC-GTW-038, UC-GTW-036
+#[tokio::test]
+async fn a_message_published_by_amqp_is_read_by_amqp_and_by_the_native_api() {
+    let node = amqp_node().await;
+    let mut client = Client::connect(&node).await;
+    let ok = client.open("guest", "/").await;
+    assert_eq!(
+        ok.method, 41,
+        "with the authentication off any password passes"
+    );
+    client.channel(1).await;
+    let declared = client.declare(1, "orders.created").await;
+    assert_eq!((declared.class, declared.method), (50, 11));
+    assert_eq!(declared.args().shortstr().unwrap(), "orders.created");
+
+    client.confirms(1).await;
+    client
+        .publish_confirmed(1, "orders.created", b"plain", Properties::default())
+        .await;
+    let with_headers = Properties {
+        content_type: Some("text/plain".into()),
+        correlation_id: Some("c-1".into()),
+        ..Properties::default()
+    };
+    client
+        .publish_confirmed(1, "orders.created", b"rich", with_headers.clone())
+        .await;
+
+    // The plain one, as a native consumer reads it: the body as it is.
+    let page: Value = node
+        .client_get("/topics/orders_created/messages?maxMessages=10&visibilityTimeout=0")
+        .await
+        .json()
+        .await
+        .unwrap();
+    let native = page["messages"].as_array().unwrap().clone();
+    assert_eq!(native.len(), 2, "{native:?}");
+    assert!(native.iter().any(|m| m["body"] == "plain"), "{native:?}");
+
+    let mut got = Vec::new();
+    while let Some((tag, _, properties, body)) = client.get(1, "orders.created").await {
+        got.push((body, properties));
+        let mut ack = Writer::method(60, 80);
+        ack.longlong(tag).bit(false);
+        client.send(1, ack).await;
+    }
+    got.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(got[0], (b"plain".to_vec(), Properties::default()));
+    assert_eq!(got[1], (b"rich".to_vec(), with_headers));
+}
+
+/// UC: UC-GTW-033
+#[tokio::test]
+async fn a_closed_channel_gives_back_what_it_did_not_acknowledge() {
+    let node = amqp_node().await;
+    let mut client = Client::connect(&node).await;
+    client.open("guest", "/").await;
+    client.channel(1).await;
+    client.declare(1, "work").await;
+    client.confirms(1).await;
+    client
+        .publish_confirmed(1, "work", b"job", Properties::default())
+        .await;
+    let (_, redelivered, _, _) = client.get(1, "work").await.expect("the message");
+    assert!(!redelivered);
+    let mut close = Writer::method(20, 40);
+    close.short(200).shortstr("bye").short(0).short(0);
+    client.send(1, close).await;
+    let ok = client.method().await;
+    assert_eq!((ok.class, ok.method), (20, 41));
+    client.channel(2).await;
+    let (_, redelivered, _, body) = client.get(2, "work").await.expect("back in the queue");
+    assert!(redelivered);
+    assert_eq!(body, b"job");
+}
+
+/// UC: UC-GTW-034
+#[tokio::test]
+async fn a_draining_node_closes_its_connections_with_320() {
+    let node = amqp_node().await;
+    let mut client = Client::connect(&node).await;
+    client.open("guest", "/").await;
+    let response = node
+        .client
+        .post(node.operations_url("/node/drain"))
+        .send()
+        .await
+        .unwrap();
+    assert!(response.status().is_success(), "{}", response.status());
+    let close = client.method().await;
+    assert_eq!((close.class, close.method), (10, 50));
+    assert_eq!(close.args().short().unwrap(), 320);
+    client.send(0, Writer::method(10, 51)).await;
+    let mut tail = Vec::new();
+    let n = client.stream.read_to_end(&mut tail).await.unwrap_or(0);
+    assert_eq!(n, 0, "the server closed the socket");
+}
+
+/// UC: UC-GTW-031
+#[tokio::test]
+async fn a_frame_that_is_not_amqp_closes_the_connection_with_an_error() {
+    let node = amqp_node().await;
+    let mut client = Client::connect(&node).await;
+    client.open("guest", "/").await;
+    // A frame type that does not exist.
+    client
+        .stream
+        .write_all(&[9, 0, 0, 0, 0, 0, 0, 0xCE])
+        .await
+        .unwrap();
+    let close = client.method().await;
+    assert_eq!((close.class, close.method), (10, 50));
+    assert_eq!(close.args().short().unwrap(), 501);
+    let _ = Method::decode(&close.payload);
+}

@@ -51,6 +51,10 @@ pub(crate) struct PublishItem {
     deduplication_id: Option<String>,
     /// Seconds the message stays invisible from the publication. Not for a FIFO queue.
     delay_seconds: Option<u64>,
+    /// On a distributor: the key its exact targets of `match` `exact` and `topic` read (up to 255 bytes; doc 16).
+    routing_key: Option<String>,
+    /// On a distributor: the headers its targets of `match: headers` read. Not stored with the message.
+    routing_headers: Option<std::collections::BTreeMap<String, String>>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -75,6 +79,21 @@ pub(crate) struct AckBatch {
     /// 1 to `api.batch.max-messages`.
     messages: Vec<AckItem>,
 }
+
+/// Messages that the consumer sends to the dead-letter now.
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct DeadLetterBatch {
+    /// 1 to `api.batch.max-messages`, each with the `receiptToken` of its delivery.
+    messages: Vec<AckItem>,
+    /// What the message carries as `deadLetterReason`: `rejected` (default) or `max-deliveries`.
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+/// The header of a dead-letter call that one node forwarded to the owner of the message: the owner does not forward
+/// it again.
+const DEAD_LETTER_HOP: &str = "taba-dead-letter-hop";
 
 /// A change of invisibility of a batch, as `PUT /topics/{topic}/messages/{id}/visibility`.
 #[derive(Deserialize, ToSchema)]
@@ -271,6 +290,7 @@ impl PublishItem {
             group_id: self.group_id,
             deduplication_id: self.deduplication_id,
             delay_secs: self.delay_seconds,
+            routing: super::routing(self.routing_key, self.routing_headers.unwrap_or_default())?,
         })
     }
 }
@@ -492,6 +512,158 @@ pub(super) async fn ack_batch(
         }
     };
     Ok(Json(BatchResponse { results }))
+}
+
+/// Sends up to `api.batch.max-messages` delivered messages to the queue's dead-letter now, each with the
+/// `receiptToken` of its delivery and `deadLetterReason` `rejected` (the `reject` without requeue of AMQP; doc 16). The
+/// move is the same the owner does at `maxDeliveries`: atomic, by quorum. The items are independent. Not on a FIFO
+/// queue nor on a dead-letter.
+///
+/// Permission: `consume`.
+#[utoipa::path(
+    post,
+    path = "/topics/{topic}/messages/dead-letter",
+    tag = "Messages",
+    operation_id = "deadLetterMessages",
+    params(("topic" = String, Path, description = "The queue name.")),
+    request_body(content = DeadLetterBatch, content_type = "application/json"),
+    responses(
+        (status = 200, description = "One result per item, in order: `204` (moved) or the error of that item (`404 message.not-found`, `409 message.stale-receipt`, `400 validation.required`).", body = BatchResponse),
+        (status = 400, description = "`validation.out-of-range` (no items, or more than `api.batch.max-messages`), `validation.not-applicable` (a FIFO queue or a dead-letter), `validation.unknown-field`, `validation.required` or `validation.failed` (an unknown `reason`).", body = ErrorResponse),
+        (status = 404, description = "`topic.not-found`.", body = ErrorResponse),
+        (status = 409, description = "`topic.wrong-type`: the topic is a distributor.", body = ErrorResponse),
+        (status = 413, description = "`message.too-large`: the request exceeds `api.batch.max-bytes`.", body = ErrorResponse),
+        (status = 415, description = "`media.unsupported`: the request is not `application/json`.", body = ErrorResponse),
+        AuthErrors, RateLimited, ClusterUnavailable
+    )
+)]
+pub(super) async fn dead_letter_batch(
+    State(state): State<AppState>,
+    Path(topic): Path<String>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Json<BatchResponse>, ApiError> {
+    annotate(&state, &topic, "settle");
+    state.messages.queue_view(&topic)?;
+    let request: DeadLetterBatch = read_items(&state, &headers, body, |r: &DeadLetterBatch| {
+        r.messages.len()
+    })
+    .await?;
+    let reason = match request.reason.as_deref() {
+        None | Some("rejected") => crate::engine::messages::REJECTED_REASON,
+        Some("max-deliveries") => crate::engine::messages::MAX_DELIVERIES_REASON,
+        Some(_) => {
+            return Err(TabaError::new(
+                ErrorCode::ValidationFailed,
+                "`reason` is `rejected` or `max-deliveries`.",
+            )
+            .with_detail("reason", ErrorCode::ValidationFailed, "Unknown reason.")
+            .into());
+        }
+    };
+    trace::batch_count(request.messages.len());
+    let hop = headers.contains_key(DEAD_LETTER_HOP);
+    let mut results = Vec::with_capacity(request.messages.len());
+    for item in request.messages {
+        let result = match &state.replicated {
+            Some(cluster) => {
+                match cluster
+                    .dead_letter_now(&topic, &item.id, item.receipt_token.as_deref(), reason)
+                    .await
+                {
+                    Ok(crate::cluster::replication::DeadLetterNow::Moved) => Ok(()),
+                    Ok(crate::cluster::replication::DeadLetterNow::AtOwner(_)) if hop => Err(
+                        TabaError::new(
+                            ErrorCode::ClusterConflict,
+                            "The owner of the message moved while the call was in flight; repeat it.",
+                        )
+                        .with_retry_after(1),
+                    ),
+                    Ok(crate::cluster::replication::DeadLetterNow::AtOwner(owner)) => {
+                        forward_dead_letter(&state, &headers, &topic, &item, reason, &owner).await
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            None => {
+                let (topic, id, token) =
+                    (topic.clone(), item.id.clone(), item.receipt_token.clone());
+                blocking(&state, move |messages| {
+                    Ok(messages.dead_letter_now(&topic, &id, token.as_deref(), reason))
+                })
+                .await?
+            }
+        };
+        results.push(ItemResult::acked(result, item.id));
+    }
+    Ok(Json(BatchResponse { results }))
+}
+
+/// The dead-letter of one message, on the node that owns it: the same call with the item alone and the hop header.
+async fn forward_dead_letter(
+    state: &AppState,
+    headers: &HeaderMap,
+    topic: &str,
+    item: &AckItem,
+    reason: &str,
+    owner: &crate::cluster::members::Member,
+) -> Result<(), TabaError> {
+    let forwarder = state
+        .cluster
+        .as_ref()
+        .and_then(|c| c.replication())
+        .map(|r| r.forwarder.clone())
+        .ok_or_else(TabaError::internal)?;
+    let mut carried: Vec<(String, String)> = headers
+        .iter()
+        .filter(|(name, _)| {
+            matches!(
+                name.as_str(),
+                "authorization" | "x-forwarded-for" | "x-real-ip" | "forwarded"
+            )
+        })
+        .filter_map(|(name, value)| {
+            Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
+        })
+        .collect();
+    carried.push(("content-type".into(), "application/json".into()));
+    carried.push((DEAD_LETTER_HOP.into(), "1".into()));
+    let body = serde_json::json!({
+        "messages": [{"id": item.id, "receiptToken": item.receipt_token}],
+        "reason": reason,
+    });
+    let reply = forwarder
+        .forward_to(
+            owner,
+            crate::cluster::protocol::ForwardRequest {
+                method: "POST".into(),
+                path_and_query: format!("/topics/{topic}/messages/dead-letter"),
+                headers: carried,
+                body: serde_json::to_vec(&body).unwrap_or_default(),
+                client_ip: None,
+            },
+        )
+        .await?;
+    let answer: Value = serde_json::from_slice(&reply.body).unwrap_or(Value::Null);
+    let first = answer.get("results").and_then(|r| r.get(0));
+    let error = first
+        .and_then(|r| r.get("error"))
+        .or_else(|| (reply.status >= 400).then_some(&answer));
+    match error {
+        None => Ok(()),
+        Some(error) => {
+            let code = error
+                .get("code")
+                .and_then(Value::as_str)
+                .and_then(ErrorCode::parse)
+                .unwrap_or(ErrorCode::ForwardBadGateway);
+            let message = error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("The owner of the message refused the move.");
+            Err(TabaError::new(code, message.to_owned()))
+        }
+    }
 }
 
 /// Changes the invisibility of up to `api.batch.max-messages` messages already delivered in one request, each as

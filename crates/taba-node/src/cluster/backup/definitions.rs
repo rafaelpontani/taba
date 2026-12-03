@@ -44,7 +44,7 @@ pub(crate) fn attach(backup: &Arc<Backup>) {
     }));
 }
 
-fn topic_body(definition: &TopicDefinition, now_ms: u64) -> Value {
+pub(super) fn topic_body(definition: &TopicDefinition, now_ms: u64) -> Value {
     json!({ "kind": "topic", "savedMs": now_ms, "definition": definition.to_json() })
 }
 

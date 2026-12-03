@@ -6,6 +6,7 @@
 //! in the XML. [`AwsError`] holds both names, and each protocol writes its own.
 
 use crate::core::error::ErrorCode;
+use crate::gateway::backend::{Failure, Reply};
 
 /// An error as an AWS client sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -417,6 +418,56 @@ impl AwsError {
 impl std::fmt::Display for AwsError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}: {}", self.json_code, self.message)
+    }
+}
+
+/// A failure of the client API, as SQS answers it.
+impl From<Failure> for AwsError {
+    fn from(failure: Failure) -> Self {
+        Self::from_taba(
+            failure.status,
+            &failure.code,
+            &failure.message,
+            failure.retry_after,
+        )
+    }
+}
+
+/// An answer of the client API that is an error, as the AWS protocols answer it.
+pub trait AwsReply {
+    /// The failure as an SQS error.
+    fn aws_error(&self) -> AwsError;
+    /// The failure as an SNS error (a topic that does not exist is `NotFound`, a refusal is `InvalidParameter`).
+    fn sns_error(&self) -> AwsError;
+}
+
+impl AwsReply for Reply {
+    fn aws_error(&self) -> AwsError {
+        self.failure().into()
+    }
+
+    fn sns_error(&self) -> AwsError {
+        sns_failure(self.failure())
+    }
+}
+
+fn sns_failure(failure: Failure) -> AwsError {
+    AwsError::from_taba_sns(
+        failure.status,
+        &failure.code,
+        &failure.message,
+        failure.retry_after,
+    )
+}
+
+/// The result of a call of the backend, with its failure translated for SNS.
+pub trait SnsResult<T> {
+    fn sns(self) -> Result<T, AwsError>;
+}
+
+impl<T> SnsResult<T> for Result<T, Failure> {
+    fn sns(self) -> Result<T, AwsError> {
+        self.map_err(sns_failure)
     }
 }
 

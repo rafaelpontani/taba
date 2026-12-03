@@ -216,19 +216,21 @@ async fn a_publication_reaches_the_queues_subscribed_and_only_those_and_the_nati
         assert_eq!(status, 200, "{subscribed}");
     }
 
-    // The native API sees a distributor with the names of the queues as its prefixes.
+    // The native API sees a distributor with an exact target of `match: all` per queue, and no prefix.
     let native = node.client_get("/topics/gwsns-t").await;
     assert_eq!(native.status(), 200);
     let native: Value = native.json().await.unwrap();
     assert_eq!(native["type"], "distributor");
-    let mut prefixes: Vec<String> = native["prefixes"]
+    assert_eq!(native["prefixes"], json!([]));
+    let mut targets: Vec<String> = native["targets"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| p.as_str().unwrap().to_owned())
+        .inspect(|t| assert_eq!(t["match"], "all"))
+        .map(|t| t["queue"].as_str().unwrap().to_owned())
         .collect();
-    prefixes.sort();
-    assert_eq!(prefixes, vec!["gwsns-a", "gwsns-b"]);
+    targets.sort();
+    assert_eq!(targets, vec!["gwsns-a", "gwsns-b"]);
 
     // One publication, one copy in each queue, in the envelope of SNS with the id the publisher got.
     let (status, published) = sns(
@@ -309,6 +311,53 @@ async fn a_publication_reaches_the_queues_subscribed_and_only_those_and_the_nati
     assert_eq!(status, 200);
     assert_eq!(node.client_get("/topics/gwsns-t").await.status(), 404);
     assert_eq!(node.client_get("/topics/gwsns-a").await.status(), 200);
+    node.shutdown().await;
+}
+
+/// UC: UC-GTW-029
+#[tokio::test]
+async fn a_subscription_reaches_only_its_queue_and_subscriptions_at_the_same_time_are_all_kept() {
+    let node = builder().start().await;
+    wait_joined(&node).await;
+    // `gwsx-q` is the start of `gwsx-q2`: with a prefix, the second one would get the copies too.
+    let (url_short, arn_short) = queue(&node, "gwsx-q").await;
+    let (url_long, _) = queue(&node, "gwsx-q2").await;
+    let mut arns = vec![arn_short];
+    for n in 0..6 {
+        arns.push(queue(&node, &format!("gwsx-c{n}")).await.1);
+    }
+    let (status, created) = sns(&node, "Action=CreateTopic&Name=gwsx-t").await;
+    assert_eq!(status, 200, "{created}");
+    let topic = element(&created, "TopicArn").unwrap().to_owned();
+
+    // Seven subscriptions at the same instant: each is one change of the targets, so none is lost.
+    let calls = arns.iter().map(|arn| {
+        let form = format!("Action=Subscribe&TopicArn={topic}&Protocol=sqs&Endpoint={arn}");
+        let node = &node;
+        async move { sns(node, &form).await }
+    });
+    for (status, body) in futures_util::future::join_all(calls).await {
+        assert_eq!(status, 200, "{body}");
+    }
+    let (status, listed) = sns(
+        &node,
+        &format!("Action=ListSubscriptionsByTopic&TopicArn={topic}"),
+    )
+    .await;
+    assert_eq!(status, 200, "{listed}");
+    assert_eq!(listed.matches("<SubscriptionArn>").count(), 7, "{listed}");
+
+    let (status, published) = sns(
+        &node,
+        &format!("Action=Publish&TopicArn={topic}&Message=only"),
+    )
+    .await;
+    assert_eq!(status, 200, "{published}");
+    assert_eq!(receive(&node, &url_short).await.len(), 1);
+    assert!(
+        receive(&node, &url_long).await.is_empty(),
+        "the queue whose name only starts the same gets nothing"
+    );
     node.shutdown().await;
 }
 

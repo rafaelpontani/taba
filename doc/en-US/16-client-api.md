@@ -3,7 +3,7 @@ title: Client API
 summary: Route-by-route manual of the API that applications use — topics, messages (publish, consume, invisibility, ack, prune), tokens, who the token is, the nodes and the statistics, and the cluster and node operations for the root token — with parameters, DTOs, statuses and examples.
 type: reference
 status: stable
-verified-on: 2026-11-07 @ 4fbb808
+verified-on: 2026-12-02 @ f13faa3
 sources: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, crates/taba-node/src/http/tokens, crates/taba-node/src/http/auth, crates/taba-node/src/http/nodes, crates/taba-node/src/http/topic_stats, crates/taba-node/src/core/topic, crates/taba-node/src/core/validation, crates/taba-node/src/core/content]
 ---
 
@@ -20,6 +20,7 @@ sources: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, 
 | `GET` | `/topics/{topic}` | valid token | admin | `200` `Topic` |
 | `PATCH` | `/topics/{topic}` | `manage` | admin | `200` `Topic` |
 | `DELETE` | `/topics/{topic}` | `manage` | admin | `204` |
+| `POST` `DELETE` | `/topics/{topic}/targets` | `manage` | admin | `200` `Topic` |
 | `POST` | `/topics/{topic}/messages` | `publish` | publishing | `201` / `200` |
 | `GET` | `/topics/{topic}/messages` | `consume` | consumption | `200` |
 | `PUT` | `/topics/{topic}/messages/{id}/visibility` | `consume` | consumption | `200` |
@@ -27,6 +28,7 @@ sources: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, 
 | `POST` | `/topics/{topic}/messages/batch` | `publish` | publishing | `200` `BatchResponse` |
 | `POST` | `/topics/{topic}/messages/ack` | `consume` | consumption | `200` `BatchResponse` |
 | `POST` | `/topics/{topic}/messages/visibility` | `consume` | consumption | `200` `BatchResponse` |
+| `POST` | `/topics/{topic}/messages/dead-letter` | `consume` | consumption | `200` `BatchResponse` |
 | `DELETE` | `/topics/{topic}/messages` | `manage` | admin | `200` `PruneResult` |
 | `POST` `GET` `PATCH` `DELETE` | `/tokens`, `/tokens/{id}` | `admin` (an `admin` token: root only) | admin | see below |
 | `GET` | `/auth/me` | valid token | exempt | `200` `Me` |
@@ -214,6 +216,20 @@ Removes the topic and **all its messages, even the pending ones**: without `ifEm
 
 ---
 
+### Exact targets: `POST` and `DELETE /topics/{topic}/targets`
+
+Adds (`POST`) or removes (`DELETE`) **one** exact target of a distributor; the body is the target, and the answer is the distributor with its `targets`. Rules and matching: [09-topics.md](09-topics.md#exact-targets-of-a-distributor).
+
+```bash
+curl -s -X POST localhost:8080/topics/events/targets -H 'Content-Type: application/json'   -d '{"queue":"orders","match":"topic","pattern":"order.*.created"}'
+# {"name":"events","type":"distributor","prefixes":[],"targets":[{"queue":"orders","match":"topic","pattern":"order.*.created"}],…}
+curl -s -X POST 'localhost:8080/topics/events/messages?routingKey=order.eu.created' -H 'Content-Type: text/plain' -d 'hi'
+```
+
+- The same target twice is one; removing one that is not there answers `200` with the distributor as it is.
+- `400 validation.failed` names the field (an unknown `match`, a `pattern` over 255 bytes, a cycle of distributors), `validation.unknown-field` an unknown field, `validation.not-applicable` a topic that is a queue; `404 topic.not-found` the distributor or the destination; `409 cluster.conflict` (with `Retry-After`) while a node still runs an earlier version.
+- The destination must be within the prefixes of the token too: a target outside them would let the token put messages where it cannot publish.
+
 ## Messages
 
 ### The message body
@@ -241,6 +257,7 @@ The node that receives is the **coordinator**: it generates the `id`, does the r
 | `groupId` | FIFO only | Group (1 to 128, `A-Za-z0-9_-.:`). Outside FIFO, guides fair delivery |
 | `deduplicationId` | no, **FIFO only** | Deduplication key in the group; without it, the SHA-256 of the body. Outside FIFO: `400 validation.not-applicable` |
 | `delaySeconds` | no, **not on FIFO** | Seconds the message stays invisible from the publication, 0 to `delivery.visibility-timeout.max`. The message is born invisible (`invisibleUntil` is the publication plus the delay) and the first delivery comes after that; `deliveryCount` stays 0 until then. On a FIFO queue: `400 validation.not-applicable`. On a distributor it applies to every copy ([12-delivery.md](12-delivery.md#delayed-publication)) |
+| `routingKey`, `routingHeaders` | no | On a distributor: the routing key (up to 255 bytes) and a JSON object of text headers its exact targets read ([10-publishing.md](10-publishing.md#routing-by-key)). Not stored with the message; ignored on a queue |
 
 **Response on a queue — `PublishResponse`:**
 
@@ -365,7 +382,7 @@ Three routes do the operations above for **many messages in one request**: publi
 
 | Route | Permission | Item | Result of an item |
 |---|---|---|---|
-| `POST /topics/{topic}/messages/batch` | `publish` | `{ body, contentType?, bodyEncoding?, groupId?, deduplicationId?, delaySeconds? }` | `201` with `id`; `200` with `duplicate: true` (FIFO) or with `matched` and `deliveries` (distributor); or the error |
+| `POST /topics/{topic}/messages/batch` | `publish` | `{ body, contentType?, bodyEncoding?, groupId?, deduplicationId?, delaySeconds?, routingKey?, routingHeaders? }` | `201` with `id`; `200` with `duplicate: true` (FIFO) or with `matched` and `deliveries` (distributor); or the error |
 | `POST /topics/{topic}/messages/ack` | `consume` | `{ id, receiptToken }` | `204` with `id`; or the error (`404 message.not-found`, `409 message.stale-receipt`, `400 validation.required`) |
 | `POST /topics/{topic}/messages/visibility` | `consume` | `{ id, receiptToken, visibilityTimeout }` | `200` with `id` and `invisibleUntil`; or the error |
 
@@ -383,6 +400,10 @@ curl -s localhost:8080/topics/orders/messages/ack -H 'Content-Type: application/
   -d '{"messages":[{"id":"<id>","receiptToken":"<token>"},{"id":"<id2>","receiptToken":"old"}]}'
 # {"results":[{"status":204,"id":"<id>"},{"status":409,"error":{"code":"message.stale-receipt","message":"…"}}]}
 ```
+
+### Dead-letter on request: `POST …/messages/dead-letter`
+
+Moves up to `api.batch.max-messages` delivered messages to the queue's dead-letter now ([12-delivery.md](12-delivery.md#dead-letter-on-request)). Body: `{"messages":[{"id":"…","receiptToken":"…"}],"reason":"rejected"}` (`reason` `rejected`, the default, or `max-deliveries`). One result per item, in order: `204` (moved), `404 message.not-found`, `409 message.stale-receipt` or `400 validation.required`; the items are independent. A FIFO queue or a dead-letter is `400 validation.not-applicable`, a distributor `409 topic.wrong-type`.
 
 ### `DELETE /topics/{topic}/messages`: prune (empty the queue)
 

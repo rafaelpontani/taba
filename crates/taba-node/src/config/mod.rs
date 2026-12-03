@@ -484,6 +484,27 @@ pub struct Gateway {
     pub sns: GatewaySns,
     /// `gateway.aws.credentials-file`: `accessKeyId -> {secret, token}`, shared by the AWS protocols.
     pub credentials_file: Option<PathBuf>,
+    pub amqp: GatewayAmqp,
+}
+
+/// The AMQP 0-9-1 gateway (`gateway.amqp.*`, doc 39): its own TCP port, and a TLS port with a certificate.
+#[derive(Debug, Clone)]
+pub struct GatewayAmqp {
+    pub enabled: bool,
+    pub port: u16,
+    /// Opens only with `tls.cert-file` and `tls.key-file`.
+    pub tls_port: u16,
+    pub tls_cert_file: Option<String>,
+    pub tls_key_file: Option<String>,
+    pub max_connections: usize,
+    /// New connections per second; `0` is no limit.
+    pub accept_rate: u32,
+    pub frame_max: u32,
+    pub heartbeat: Duration,
+    /// The credit of a consumer that asked for `prefetch 0`.
+    pub prefetch_max: u16,
+    pub max_inflight: usize,
+    pub consumer_timeout: Duration,
 }
 
 #[derive(Debug, Clone)]
@@ -902,7 +923,63 @@ impl Config {
                 .opt::<String>("gateway.aws.credentials-file")?
                 .filter(|path| !path.trim().is_empty())
                 .map(PathBuf::from),
+            amqp: GatewayAmqp {
+                enabled: s.get("gateway.amqp.enabled")?,
+                port: s.get("gateway.amqp.port")?,
+                tls_port: s.get("gateway.amqp.tls-port")?,
+                tls_cert_file: s
+                    .opt::<String>("gateway.amqp.tls.cert-file")?
+                    .filter(|p| !p.trim().is_empty()),
+                tls_key_file: s
+                    .opt::<String>("gateway.amqp.tls.key-file")?
+                    .filter(|p| !p.trim().is_empty()),
+                max_connections: usize::try_from(s.get::<u64>("gateway.amqp.max-connections")?)
+                    .unwrap_or(usize::MAX),
+                accept_rate: s.get("gateway.amqp.accept-rate")?,
+                frame_max: s.get("gateway.amqp.frame-max")?,
+                heartbeat: s.get("gateway.amqp.heartbeat")?,
+                prefetch_max: s.get("gateway.amqp.prefetch-max")?,
+                max_inflight: usize::try_from(s.get::<u64>("gateway.amqp.max-inflight")?)
+                    .unwrap_or(usize::MAX),
+                consumer_timeout: s.get("gateway.amqp.consumer-timeout")?,
+            },
         };
+        if gateway.amqp.enabled {
+            let amqp = &gateway.amqp;
+            let mut taken = vec![ports.api, ports.cluster, ports.operations];
+            if gateway.sqs.enabled || gateway.sns.enabled {
+                taken.push(gateway.port);
+            }
+            if amqp.port != 0 && taken.contains(&amqp.port) {
+                problems.push(format!(
+                    "gateway.amqp.port ({}) repeats another port of the node",
+                    amqp.port
+                ));
+            }
+            if amqp.tls_cert_file.is_some() != amqp.tls_key_file.is_some() {
+                problems.push(
+                    "gateway.amqp.tls.cert-file and gateway.amqp.tls.key-file go together".into(),
+                );
+            }
+            if amqp.tls_cert_file.is_some()
+                && amqp.tls_port != 0
+                && (amqp.tls_port == amqp.port || taken.contains(&amqp.tls_port))
+            {
+                problems.push(format!(
+                    "gateway.amqp.tls-port ({}) repeats another port of the node",
+                    amqp.tls_port
+                ));
+            }
+            if !(4096..=1_048_576).contains(&amqp.frame_max) {
+                problems.push("gateway.amqp.frame-max must be from 4096 to 1048576".into());
+            }
+            if amqp.prefetch_max == 0 || amqp.max_connections == 0 {
+                problems.push(
+                    "gateway.amqp.prefetch-max and gateway.amqp.max-connections must be above 0"
+                        .into(),
+                );
+            }
+        }
         if gateway.sqs.enabled || gateway.sns.enabled {
             // `0` (any free port) is only for the tests and never repeats another port.
             if gateway.port != 0

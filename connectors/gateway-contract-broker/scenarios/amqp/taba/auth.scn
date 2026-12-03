@@ -1,0 +1,27 @@
+# Authentication and permissions (only on Taba): the password is a Taba token (RMQ-06), the user is ignored, only the vhost /
+# (RMQ-08), the permissions and topic prefixes of the token apply to every operation (RMQ-24).
+useCredentials name=ok
+declareQueue name={p}-auth durable=true => queue={p}-auth
+useCredentials name=anyuser
+declareQueue name={p}-auth passive=true => queue={p}-auth
+useCredentials name=badtoken
+declareQueue name={p}-auth passive=true => error=403 closed=connection
+useCredentials name=ok vhost=other
+declareQueue name={p}-auth passive=true => error=530 closed=connection
+# A token that can only consume: it may read, not publish nor declare.
+useCredentials name=consumeonly
+declareQueue name={p}-auth passive=true => queue={p}-auth
+get queue={p}-auth => empty=true
+declareQueue name={p}-auth-new durable=true => error=403 closed=channel
+confirmSelect
+publish exchange= key={p}-auth body=denied => error=403 closed=channel
+# A token limited to a topic prefix: only names that start with it.
+useCredentials name=prefixed
+declareQueue name={p}-pref durable=true => queue={p}-pref
+declareQueue name=other-{p} durable=true => error=403 closed=channel
+confirmSelect
+publish exchange= key={p}-pref body=mine => confirmed=true
+get queue={p}-pref noAck=true => body=mine
+useCredentials name=ok
+deleteQueue queue={p}-pref
+deleteQueue queue={p}-auth

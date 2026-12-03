@@ -53,6 +53,7 @@ Applications **publish messages** to **topics**; Taba stores them on several **n
 | Term | What it is |
 |---|---|
 | **Long polling** | The `GET` that waits (up to 20 s) for messages instead of answering empty. |
+| **Stream session** | The engine core that pushes deliveries: a set of subscriptions, each with its **credit** (how many messages may be in flight), and one wake-up for all of them. The long polling is a session of one subscription; an AMQP consumer is a subscription of its connection's session ([12-delivery.md](12-delivery.md#pushed-delivery-the-stream-core)). |
 | **Ready list** | Per topic, on the owner: the IDs of the next messages to deliver. |
 | **Invisibility** | After delivery, the message stays **invisible** until `invisibleUntil` (default 120 s after delivery). If there is no ack by then, it returns to the ready list with `deliveryCount` +1. |
 | **Ack** | `DELETE` of the message with the received `receiptToken`: confirms consumption and deletes the message. |
@@ -77,7 +78,7 @@ Applications **publish messages** to **topics**; Taba stores them on several **n
 | **Cluster** (`cluster.port`) | 8081 | Other nodes | `/cluster/*` routes and the permanent channel; mutual TLS |
 | **Operations** (`operations.port`) | 9090 | Collectors and orchestrator inside the infrastructure (Prometheus, Telegraf, probes); no token | `/health/*`, `/metrics*`, drain |
 
-Details in [15-api-overview.md](15-api-overview.md).
+Details in [15-api-overview.md](15-api-overview.md). The optional gateways open ports of their own: `9324` for SQS and SNS, `5672` (and `5671` with TLS) for AMQP 0-9-1 ([39-gateway.md](39-gateway.md)).
 
 ## A dependency map of the concepts
 

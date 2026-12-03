@@ -3,7 +3,7 @@ título: Entrega de mensagens
 resumo: Como o Taba entrega, confirma e reentrega mensagens — invisibilidade, lista de prontos, dono da entrega, long polling, canal entre nós, ack, limite de entregas, dead-letter e entrega justa entre grupos.
 tipo: explicação
 status: estável
-verificado-em: 2026-12-01 @ 29b8281
+verificado-em: 2026-12-02 @ f13faa3
 fontes: [crates/taba-node/src/engine/messages, crates/taba-node/src/engine/messages/index, crates/taba-node/src/cluster/replication/messages_api.rs, crates/taba-node/src/cluster/replication/signals.rs, crates/taba-node/src/cluster/channel, crates/taba-node/src/http/messages]
 ---
 
@@ -213,6 +213,19 @@ PUT .../visibility {"visibilityTimeout":0}   →  200
 GET dl/messages  →  {"messages":[]}
 GET dl-dead-letter/messages → {"messages":[{… "deadLetteredAt":"…","deadLetterReason":"max-deliveries"}]}
 ```
+
+## Dead-letter a pedido
+
+Um consumidor pode mandar mensagens entregues para a dead-letter **agora**, sem esperar o `maxDeliveries`: `POST /topics/{topic}/messages/dead-letter` com o `id` e o `receiptToken` de cada entrega ([16-api-cliente.md](16-api-cliente.md#dead-letter-a-pedido-post-messagesdead-letter)). É o `reject` sem requeue do AMQP. O movimento é **o mesmo que o dono faz** no limite (um registro + commit, por quórum, o mesmo `id`), então é atômico, e a mensagem ganha `deadLetterReason` `rejected` (ou `max-deliveries`, quando o pedido diz). Um recibo que não vale mais é `409 message.stale-receipt` naquele item; não vale em fila FIFO nem numa dead-letter (`400 validation.not-applicable`). Permissão `consume`.
+
+## Entrega empurrada: o núcleo de stream
+
+O long polling responde um pedido; uma conexão longa (o gateway AMQP e, depois, o MQTT) precisa das entregas **empurradas** à medida que ficam prontas, de muitas filas ao mesmo tempo, nunca além do que o consumidor aguenta. Isso é o **núcleo de stream** (`engine/stream`), que a API do cliente também usa:
+
+- Uma **sessão** tem **assinaturas**, cada uma com uma fila, uma visibilidade e um **crédito** (quantas entregas ainda pode receber). Ela espera qualquer uma com um só despertar: mensagem nova em qualquer fila dela (os mesmos avisos dos donos que o long polling usa), crédito devolvido, assinatura alterada.
+- Cada rodada pega o que está pronto de cada assinatura com crédito, com o mesmo take do `GET` (num nó ou no cluster), e entrega; uma fila que desaparece encerra só a própria assinatura. As mensagens sem confirmação voltam quando a visibilidade acaba, como sempre: a sessão não guarda nada que a queda de um nó possa perder.
+- O interesse numa fila só é registrado quando a sessão vai esperar, então uma sessão que sempre encontra mensagens não custa ouvinte.
+- **O `GET` da API do cliente é uma sessão de uma assinatura**, com `maxMessages` como crédito e `waitTime` como prazo: o long polling acima é construído sobre ela e se comporta como antes. Durante o drain a sessão ainda pega o que está pronto, mas não espera.
 
 ## Grupos e entrega justa
 

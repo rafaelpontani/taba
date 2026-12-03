@@ -73,6 +73,7 @@ As falhas seguem além dos 2,5 s até uma publicação ser confirmada (uma rodad
 | Disco lento ou com erro | o armazenamento ainda não tem gancho para isso |
 | TCP real, TLS mútuo, timeouts do kernel, disco real | a rede em memória não os reproduz (previsto: rodada em Docker) |
 | Uma parada de tempo real maior que o `write.pending.ttl` no meio de uma operação | os saltos da rodada só movem o relógio de parede, que não expira mais um register ([D245](30-decisoes.md)); um register expirado que libera a mensagem para outra operação não é exercitado ([PRB-085](31-pendencias.md)). As falhas de I3 e I5 vistas com saltos de 35 s eram outra corrida ([PRB-077](30-decisoes.md#problemas-resolvidos-prb)); as de novembro eram saltos que expiravam registers a caminho do commit ([KI-010](36f-problemas-conhecidos.md#ki-010-um-register-que-verificou-a-mensagem-antes-de-tomá-la)) |
+| Consumidores do gateway AMQP (`basic.consume`, uma sessão de muitas assinaturas) | a rodada consome pela API do cliente, cujo long polling é uma sessão de uma assinatura do mesmo núcleo de stream ([12-entrega.md](12-entrega.md#entrega-empurrada-o-núcleo-de-stream)); o gateway em si é conferido pela suíte de contrato de broker, não contra estas garantias |
 | Dois nós prejudicados ao mesmo tempo, ou partição com maioria nos dois lados (R1) | fora do que o cluster padrão promete, e o `NO_VOTE` esconde a votação de exclusão; o R1 tem teste próprio (`tests/partition.rs`, veja a linha dele) |
 
 ## Como rodar
