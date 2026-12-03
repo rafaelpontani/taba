@@ -3,7 +3,7 @@ título: API de cliente
 resumo: Manual rota a rota da API que as aplicações usam — tópicos, mensagens (publicar, consumir, invisibilidade, ack, prune), tokens, quem é o token, os nós e as estatísticas, e as operações de cluster e de nó para o token raiz — com parâmetros, DTOs, status e exemplos.
 tipo: referência
 status: estável
-verificado-em: 2026-11-07 @ 4fbb808
+verificado-em: 2026-12-02 @ f13faa3
 fontes: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, crates/taba-node/src/http/tokens, crates/taba-node/src/http/auth, crates/taba-node/src/http/nodes, crates/taba-node/src/http/topic_stats, crates/taba-node/src/core/topic, crates/taba-node/src/core/validation, crates/taba-node/src/core/content]
 ---
 
@@ -20,6 +20,7 @@ fontes: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, c
 | `GET` | `/topics/{topic}` | token válido | admin | `200` `Topic` |
 | `PATCH` | `/topics/{topic}` | `manage` | admin | `200` `Topic` |
 | `DELETE` | `/topics/{topic}` | `manage` | admin | `204` |
+| `POST` `DELETE` | `/topics/{topic}/targets` | `manage` | admin | `200` `Topic` |
 | `POST` | `/topics/{topic}/messages` | `publish` | publicação | `201` / `200` |
 | `GET` | `/topics/{topic}/messages` | `consume` | consumo | `200` |
 | `PUT` | `/topics/{topic}/messages/{id}/visibility` | `consume` | consumo | `200` |
@@ -27,6 +28,7 @@ fontes: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, c
 | `POST` | `/topics/{topic}/messages/batch` | `publish` | publicação | `200` `BatchResponse` |
 | `POST` | `/topics/{topic}/messages/ack` | `consume` | consumo | `200` `BatchResponse` |
 | `POST` | `/topics/{topic}/messages/visibility` | `consume` | consumo | `200` `BatchResponse` |
+| `POST` | `/topics/{topic}/messages/dead-letter` | `consume` | consumo | `200` `BatchResponse` |
 | `DELETE` | `/topics/{topic}/messages` | `manage` | admin | `200` `PruneResult` |
 | `POST` `GET` `PATCH` `DELETE` | `/tokens`, `/tokens/{id}` | `admin` (token `admin`: só o raiz) | admin | ver abaixo |
 | `GET` | `/auth/me` | token válido | isento | `200` `Me` |
@@ -214,6 +216,20 @@ Remove o tópico e **todas as suas mensagens, mesmo as pendentes**: sem `ifEmpty
 
 ---
 
+### Alvos exatos: `POST` e `DELETE /topics/{topic}/targets`
+
+Inclui (`POST`) ou remove (`DELETE`) **um** alvo exato de um distribuidor; o corpo é o alvo, e a resposta é o distribuidor com os `targets` dele. Regras e casamento: [09-topicos.md](09-topicos.md#alvos-exatos-de-um-distribuidor).
+
+```bash
+curl -s -X POST localhost:8080/topics/events/targets -H 'Content-Type: application/json'   -d '{"queue":"orders","match":"topic","pattern":"order.*.created"}'
+# {"name":"events","type":"distributor","prefixes":[],"targets":[{"queue":"orders","match":"topic","pattern":"order.*.created"}],…}
+curl -s -X POST 'localhost:8080/topics/events/messages?routingKey=order.eu.created' -H 'Content-Type: text/plain' -d 'oi'
+```
+
+- O mesmo alvo duas vezes é um; remover um que não existe responde `200` com o distribuidor como está.
+- `400 validation.failed` nomeia o campo (um `match` desconhecido, um `pattern` com mais de 255 bytes, um ciclo de distribuidores), `validation.unknown-field` um campo desconhecido, `validation.not-applicable` um tópico que é fila; `404 topic.not-found` o distribuidor ou o destino; `409 cluster.conflict` (com `Retry-After`) enquanto um nó ainda roda uma versão anterior.
+- O destino também precisa estar dentro dos prefixos do token: um alvo fora deles deixaria o token pôr mensagens onde não pode publicar.
+
 ## Mensagens
 
 ### O corpo da mensagem
@@ -241,6 +257,7 @@ O nó que recebe é o **coordenador**: gera o `id`, faz o registro + commit e re
 | `groupId` | só na FIFO | Grupo (1 a 128, `A-Za-z0-9_-.:`). Fora da FIFO, orienta a entrega justa |
 | `deduplicationId` | não, **só na FIFO** | Chave de deduplicação no grupo; sem ela, o SHA-256 do corpo. Fora da FIFO: `400 validation.not-applicable` |
 | `delaySeconds` | não, **não na FIFO** | Segundos em que a mensagem fica invisível a partir da publicação, de 0 a `delivery.visibility-timeout.max`. A mensagem nasce invisível (`invisibleUntil` é a publicação mais o atraso) e a primeira entrega vem depois disso; o `deliveryCount` fica em 0 até lá. Na FIFO: `400 validation.not-applicable`. Num distribuidor vale para todas as cópias ([12-entrega.md](12-entrega.md#publicação-com-atraso)) |
+| `routingKey`, `routingHeaders` | não | Num distribuidor: a routing key (até 255 bytes) e um objeto JSON de headers de texto que os alvos exatos dele leem ([10-publicacao.md](10-publicacao.md#roteamento-por-chave)). Não é gravado com a mensagem; ignorado numa fila |
 
 **Resposta numa fila — `PublishResponse`:**
 
@@ -365,7 +382,7 @@ Três rotas fazem as operações acima para **muitas mensagens numa requisição
 
 | Rota | Permissão | Item | Resultado de um item |
 |---|---|---|---|
-| `POST /topics/{topic}/messages/batch` | `publish` | `{ body, contentType?, bodyEncoding?, groupId?, deduplicationId?, delaySeconds? }` | `201` com `id`; `200` com `duplicate: true` (FIFO) ou com `matched` e `deliveries` (distribuidor); ou o erro |
+| `POST /topics/{topic}/messages/batch` | `publish` | `{ body, contentType?, bodyEncoding?, groupId?, deduplicationId?, delaySeconds?, routingKey?, routingHeaders? }` | `201` com `id`; `200` com `duplicate: true` (FIFO) ou com `matched` e `deliveries` (distribuidor); ou o erro |
 | `POST /topics/{topic}/messages/ack` | `consume` | `{ id, receiptToken }` | `204` com `id`; ou o erro (`404 message.not-found`, `409 message.stale-receipt`, `400 validation.required`) |
 | `POST /topics/{topic}/messages/visibility` | `consume` | `{ id, receiptToken, visibilityTimeout }` | `200` com `id` e `invisibleUntil`; ou o erro |
 
@@ -383,6 +400,10 @@ curl -s localhost:8080/topics/orders/messages/ack -H 'Content-Type: application/
   -d '{"messages":[{"id":"<id>","receiptToken":"<token>"},{"id":"<id2>","receiptToken":"velho"}]}'
 # {"results":[{"status":204,"id":"<id>"},{"status":409,"error":{"code":"message.stale-receipt","message":"…"}}]}
 ```
+
+### Dead-letter a pedido: `POST …/messages/dead-letter`
+
+Move até `api.batch.max-messages` mensagens entregues para a dead-letter da fila agora ([12-entrega.md](12-entrega.md#dead-letter-a-pedido)). Corpo: `{"messages":[{"id":"…","receiptToken":"…"}],"reason":"rejected"}` (`reason` `rejected`, o padrão, ou `max-deliveries`). Um resultado por item, na ordem: `204` (movida), `404 message.not-found`, `409 message.stale-receipt` ou `400 validation.required`; os itens são independentes. Fila FIFO ou dead-letter é `400 validation.not-applicable`, distribuidor `409 topic.wrong-type`.
 
 ### `DELETE /topics/{topic}/messages`: prune (esvaziar a fila)
 

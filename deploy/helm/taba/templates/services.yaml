@@ -94,3 +94,35 @@ spec:
   selector:
     {{- include "taba.selectorLabels" . | nindent 4 }}
 {{- end }}
+{{- if .Values.gateway.amqp.enabled }}
+---
+# Gateway AMQP 0-9-1 (doc 39): o endereço dos clients de RabbitMQ (amqp://qualquer:<token>@<este Service>:5672/).
+# Os mesmos pods do Taba; tipo, anotações e origens liberadas próprios, porque TCP não passa pelo Ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "taba.fullname" . }}-amqp
+  labels:
+    {{- include "taba.labels" . | nindent 4 }}
+    app.kubernetes.io/service: amqp
+  {{- with .Values.gateway.amqp.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.gateway.amqp.service.type }}
+  {{- with .Values.gateway.amqp.service.loadBalancerClass }}
+  loadBalancerClass: {{ . }}
+  {{- end }}
+  {{- with .Values.gateway.amqp.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  ports:
+    - { name: amqp, port: {{ .Values.gateway.amqp.port }}, targetPort: amqp }
+    {{- if .Values.gateway.amqp.tls.secretName }}
+    - { name: amqps, port: {{ .Values.gateway.amqp.tls.port }}, targetPort: amqps }
+    {{- end }}
+  selector:
+    {{- include "taba.selectorLabels" . | nindent 4 }}
+{{- end }}

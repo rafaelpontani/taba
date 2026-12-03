@@ -40,6 +40,8 @@ enum Action {
     DeadLetter {
         source: String,
         at_ms: u64,
+        /// Why the owner moved it (`max-deliveries`, or `rejected` by the dead-letter route); the record carries it.
+        reason: Option<String>,
     },
     Visibility {
         until_ms: u64,
@@ -218,7 +220,11 @@ fn ack(operation_id: &str) -> Ack {
 fn apply(messages: &Messages, topic: &str, id: &str, action: Action) -> Result<(), TabaError> {
     match action {
         Action::Publish { meta, body } => messages.apply_publish(topic, meta, body),
-        Action::DeadLetter { source, at_ms } => messages.apply_dead_letter(&source, id, at_ms),
+        Action::DeadLetter {
+            source,
+            at_ms,
+            reason,
+        } => messages.apply_dead_letter(&source, id, at_ms, reason.as_deref()),
         Action::Visibility {
             until_ms,
             delivery: None,
@@ -933,6 +939,7 @@ impl Replica {
                 let at_ms = record
                     .dead_lettered_ms
                     .unwrap_or_else(|| self.clock.now_millis());
+                let reason = record.dead_letter_reason.clone();
                 let check = async {
                     if !checked {
                         return Ok(());
@@ -960,6 +967,7 @@ impl Replica {
                     Action::DeadLetter {
                         source: source.clone(),
                         at_ms,
+                        reason,
                     },
                     check,
                 )

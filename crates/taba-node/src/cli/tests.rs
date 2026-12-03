@@ -146,3 +146,17 @@ fn running_the_node_is_the_default_command() {
         Command::Run
     );
 }
+
+/// UC: UC-GTW-039
+#[test]
+fn gateway_check_amqp_takes_one_file() {
+    let args = parse(["gateway", "check-amqp", "defs.json"].map(String::from)).unwrap();
+    assert_eq!(
+        args.command,
+        Command::CheckAmqp {
+            file: PathBuf::from("defs.json")
+        }
+    );
+    assert!(parse(["gateway", "check-amqp"].map(String::from)).is_err());
+    assert!(parse(["gateway", "check-sqs", "x"].map(String::from)).is_err());
+}

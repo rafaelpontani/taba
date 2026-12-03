@@ -116,16 +116,38 @@ async fn a_body_goes_with_its_content_type() {
 
 /// UC: UC-GTW-006
 #[tokio::test]
-async fn an_error_of_the_api_becomes_an_aws_error_with_the_retry_after() {
+async fn an_error_of_the_api_becomes_a_failure_with_the_code_and_the_retry_after() {
     let refused = backend()
         .ok_json(&caller(None), Method::GET, "/refuse", None)
         .await
         .unwrap_err();
-    assert_eq!(refused.json_code, "ServiceUnavailable");
+    assert_eq!(refused.status, 503);
+    assert_eq!(refused.code, "cluster.node-draining");
     assert_eq!(refused.retry_after, Some(5));
     let missing = backend()
         .ok_json(&caller(None), Method::GET, "/gone", None)
         .await
         .unwrap_err();
-    assert_eq!(missing.json_code, "QueueDoesNotExist");
+    assert_eq!(missing.code, "topic.not-found");
+    assert_eq!(missing.message, "no such topic");
+}
+
+/// UC: UC-GTW-006
+#[tokio::test]
+async fn each_aws_protocol_translates_the_failure_its_own_way() {
+    use crate::gateway::aws::errors::{AwsError, SnsResult};
+    let missing = backend()
+        .ok_json(&caller(None), Method::GET, "/gone", None)
+        .await;
+    let sqs: AwsError = missing.clone().unwrap_err().into();
+    assert_eq!(sqs.json_code, "QueueDoesNotExist");
+    let sns = missing.sns().unwrap_err();
+    assert_eq!(sns.query_code, "NotFound");
+    let refused: AwsError = backend()
+        .ok_json(&caller(None), Method::GET, "/refuse", None)
+        .await
+        .unwrap_err()
+        .into();
+    assert_eq!(refused.json_code, "ServiceUnavailable");
+    assert_eq!(refused.retry_after, Some(5));
 }

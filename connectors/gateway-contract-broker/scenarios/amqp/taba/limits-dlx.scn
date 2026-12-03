@@ -1,0 +1,14 @@
+# What the gateway refuses in dead-lettering (section 5.6 of the plan).
+# A dead-letter exchange that is not the default one (it could reach several queues).
+declareExchange name={p}-dlx type=fanout durable=true
+declareQueue name={p}-dlxsrc durable=true args=x-dead-letter-exchange:str:{p}-dlx => error=406 closed=channel
+# The default exchange with no routing key would send the message back to its own queue.
+declareQueue name={p}-dlxnokey durable=true args=x-dead-letter-exchange:str: => error=406 closed=channel
+declareQueue name={p}-dlxstrat durable=true args=x-queue-type:str:quorum,x-dead-letter-strategy:str:at-least-once => error=406 closed=channel
+deleteExchange name={p}-dlx
+# A dead-letter queue serves one source only (PRB-096).
+declareQueue name={p}-dlone durable=true
+declareQueue name={p}-dls1 durable=true args=x-dead-letter-exchange:str:,x-dead-letter-routing-key:str:{p}-dlone
+declareQueue name={p}-dls2 durable=true args=x-dead-letter-exchange:str:,x-dead-letter-routing-key:str:{p}-dlone => error=406 closed=channel
+deleteQueue queue={p}-dls1
+deleteQueue queue={p}-dlone

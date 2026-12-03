@@ -1,24 +1,28 @@
-//! The gateway for the AWS SDKs (doc 39): an application that already uses SQS or SNS points its client at the port of the
-//! Taba node and keeps its code. SQS and SNS are two modules behind one port ([`dispatch`]), each off by default;
-//! `node.rs` is the only caller.
+//! The gateways (doc 39): an application that already uses SQS, SNS or RabbitMQ points its client at a port of the Taba
+//! node and keeps its code. SQS and SNS are two modules behind one HTTP port ([`dispatch`]); AMQP has its own TCP port;
+//! each is off by default, and `node.rs` is the only caller.
 //!
 //! The gateway keeps no state. It translates a call of the foreign protocol into calls to the **client API**, in the process
 //! ([`backend`]), so authentication, permissions, rate limit, drain and forwarding between nodes are the ones of every other
 //! client. The shape of the code, and what each part tests, is in the plan of doc 39.
 //!
-//! * [`aws`]: what SQS and SNS share (signature, credentials, errors, XML, form).
+//! * [`aws`]: what SQS and SNS share (signature, credentials, errors, XML, form, the envelope of the message
+//!   attributes, queue names, URLs and ARNs).
 //! * [`backend`]: the only door into Taba.
-//! * [`envelope`]: where the message attributes live.
-//! * [`naming`]: queue names, URLs and ARNs.
 //! * [`dispatch`]: the one port; it hands each request to the service it is for.
 //! * [`sqs`]: the SQS protocols and actions.
 //! * [`sns`]: the SNS protocol and actions, over the distributor of Taba.
+//! * [`connection`]: what every long connection has (listener, limits, TLS, drain, authentication, deliveries in
+//!   flight); AMQP is its first protocol and MQTT will be the next.
+//! * [`amqp`]: the AMQP 0-9-1 protocol, on its own port, for the RabbitMQ clients.
+//! * [`routing`]: the routing patterns of each protocol in the canonical syntax of the server.
 
+pub mod amqp;
 pub mod aws;
 pub mod backend;
+pub mod connection;
 pub mod dispatch;
-pub mod envelope;
-pub mod naming;
+pub mod routing;
 pub mod sns;
 pub mod sqs;
 

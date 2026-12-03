@@ -26,9 +26,9 @@ use serde_json::Value;
 use super::aws::auth;
 use super::aws::credentials::Credentials;
 use super::aws::errors::AwsError;
+use super::aws::naming;
 use super::aws::reply::build;
 use super::backend::{Backend, Caller};
-use super::naming;
 use crate::core::clock::Clock;
 
 /// How long the defaults of a queue (visibility, delay, wait) are remembered: a send or a receive would otherwise read the

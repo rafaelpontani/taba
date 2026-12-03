@@ -56,3 +56,10 @@ path = "fuzz_targets/gateway_names.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "gateway_amqp"
+path = "fuzz_targets/gateway_amqp.rs"
+test = false
+doc = false
+bench = false

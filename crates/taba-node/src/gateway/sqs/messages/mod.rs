@@ -2,13 +2,13 @@
 //!
 //! A send is a publication to the queue topic; a receive is a delivery. The `ReceiptHandle` carries the message `id` and the
 //! `receiptToken` ([`super::receipt`]), so deleting or hiding a message needs no state in the gateway. The attributes of a
-//! message travel in the envelope ([`crate::gateway::envelope`]). The calls always pass the visibility, the wait and the
+//! message travel in the envelope ([`crate::gateway::aws::envelope`]). The calls always pass the visibility, the wait and the
 //! number of messages explicitly, because the defaults of SQS and of Taba differ (30 s against 120 s, one message against
 //! ten).
 //!
 //! On a FIFO queue every message needs a `MessageGroupId` and a deduplication id (`MessageDeduplicationId`, or the SHA-256
 //! of the body when the queue has `ContentBasedDeduplication`). Taba takes fewer characters in both than SQS does, so an
-//! id with other punctuation goes as a hash and the envelope keeps the original ([`crate::gateway::naming::taba_id`]).
+//! id with other punctuation goes as a hash and the envelope keeps the original ([`crate::gateway::aws::naming::taba_id`]).
 //! Taba delivers one message at a time of each group and has no delay on a FIFO queue.
 
 use axum::http::Method;
@@ -18,9 +18,9 @@ use super::queues::{queue_of, target};
 use super::receipt;
 use super::{Ctx, number_in, required_text, text, texts, url_encode};
 use crate::core::time::parse_ms;
-use crate::gateway::aws::errors::AwsError;
-use crate::gateway::envelope::{self, Attributes, Origin};
-use crate::gateway::naming::{self, Queue};
+use crate::gateway::aws::envelope::{self, Attributes, Origin};
+use crate::gateway::aws::errors::{AwsError, AwsReply};
+use crate::gateway::aws::naming::{self, Queue};
 
 /// The most entries of a batch.
 const MAX_BATCH: usize = 10;
@@ -468,7 +468,10 @@ pub async fn receive_message(ctx: &Ctx<'_>, params: &Value) -> Result<Value, Aws
                 .and_then(parse_ms)
                 .map(|ms| ms.to_string()),
         );
-        put("SenderId", Some(crate::gateway::naming::ACCOUNT.to_owned()));
+        put(
+            "SenderId",
+            Some(crate::gateway::aws::naming::ACCOUNT.to_owned()),
+        );
         // The ids the application wrote, when Taba holds a hash of them.
         put(
             "MessageGroupId",

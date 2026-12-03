@@ -92,6 +92,8 @@ pub struct Topic {
     pub created_at: String,
     /// Distributor only: the destination prefixes.
     pub prefixes: Option<Vec<String>>,
+    /// Distributor only, absent when it has none: the exact targets, changed with `/topics/{topic}/targets`.
+    pub targets: Option<Vec<TopicTarget>>,
     /// Queue only.
     pub volatile: Option<bool>,
     /// Volatile queue only: seconds without a consumer until the queue is deleted.
@@ -196,6 +198,27 @@ pub struct TopicUpdateRequest {
 // ---------------------------------------------------------------------------------------------------------------
 // Messages
 // ---------------------------------------------------------------------------------------------------------------
+
+/// An exact target of a distributor (doc 16, "Routing by key"): where a publication goes when its routing matches.
+#[derive(ToSchema)]
+#[schema(rename_all = "camelCase")]
+#[allow(dead_code)]
+pub struct TopicTarget {
+    /// The destination queue (or `distributor`, exactly one of the two).
+    pub queue: Option<String>,
+    /// Another distributor, which routes the publication again with its own targets (up to 8 in a chain, no cycles).
+    pub distributor: Option<String>,
+    /// `all` (default: every publication), `exact` (the `routingKey` is the `pattern`), `topic` (words separated by
+    /// `.`, `*` is one word and `#` zero or more) or `headers` (the `routingHeaders` against `headers`).
+    #[schema(rename = "match")]
+    pub matching: Option<String>,
+    /// For `exact` and `topic`, up to 255 bytes.
+    pub pattern: Option<String>,
+    /// For `headers`: the names and values the publication must carry.
+    pub headers: Option<BTreeMap<String, String>>,
+    /// For `headers`: `all` (default) or `any`.
+    pub headers_match: Option<String>,
+}
 
 /// Answer of a publication to a queue.
 #[derive(ToSchema, Serialize)]

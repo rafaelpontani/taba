@@ -19,7 +19,7 @@ use super::auth::{Principal, out_of_scope};
 use super::common::ApiError;
 use super::openapi::{
     AuthErrors, ClusterUnavailable, RateLimited, Topic, TopicCreateRequest, TopicPage,
-    TopicPutRequest, TopicUpdateRequest,
+    TopicPutRequest, TopicTarget, TopicUpdateRequest,
 };
 use super::{AppState, json, topic_stats};
 use crate::core::error::{ErrorCode, ErrorResponse, TabaError};
@@ -29,6 +29,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list, create))
         .routes(routes!(read, update, remove, put))
+        .routes(routes!(add_target, remove_target))
 }
 
 /// The token only creates a topic within its prefixes; on a distributor, each distribution prefix too
@@ -272,6 +273,106 @@ async fn ensure_empty(state: &AppState, queue: &str) -> Result<(), ApiError> {
     Err(TabaError::new(ErrorCode::TopicNotEmpty, message.clone())
         .with_detail("messages", ErrorCode::TopicNotEmpty, message)
         .into())
+}
+
+/// Reads the target of the body, and checks that its destination is within the token's reach (a target out of it
+/// would let the token put messages where it cannot publish).
+fn target_of(
+    principal: &Principal,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Result<crate::core::routing::Target, ApiError> {
+    let fields = json::object(headers, body)?;
+    fields.reject_unknown(&[
+        "queue",
+        "distributor",
+        "match",
+        "pattern",
+        "headers",
+        "headersMatch",
+    ])?;
+    let target = crate::core::routing::Target::from_json(&Value::Object(fields.into_map()))
+        .map_err(|(field, message)| {
+            TabaError::new(ErrorCode::ValidationFailed, message.clone()).with_detail(
+                field,
+                ErrorCode::ValidationFailed,
+                message,
+            )
+        })?;
+    if !principal.reaches(target.destination.name()) {
+        return Err(out_of_scope().into());
+    }
+    Ok(target)
+}
+
+/// Adds an exact target to a distributor (doc 16, "Routing by key"): from now on, a publication whose `routingKey` and
+/// `routingHeaders` match the target's rule also goes to its queue (or distributor). The same target twice is one
+/// target. Each change is applied by the owner of the definition to the targets it has, so two at the same time never
+/// lose one another; in a cluster that is still being upgraded it is `409 cluster.conflict` until every node runs this
+/// version.
+///
+/// Permission: `manage`, within the token's prefixes (the destination too).
+#[utoipa::path(
+    post,
+    path = "/topics/{topic}/targets",
+    tag = "Topics",
+    operation_id = "addTopicTarget",
+    params(("topic" = String, Path, description = "The distributor name.")),
+    request_body(content = TopicTarget, content_type = "application/json"),
+    responses(
+        (status = 200, description = "The distributor with the target.", body = Topic),
+        (status = 400, description = "`validation.failed` (a field of the target, a cycle of distributors) or `validation.not-applicable` (the topic is a queue).", body = ErrorResponse),
+        (status = 404, description = "`topic.not-found`: the distributor or the destination.", body = ErrorResponse),
+        (status = 409, description = "`cluster.conflict`: a node still runs an earlier version.", body = ErrorResponse),
+        AuthErrors, RateLimited, ClusterUnavailable
+    )
+)]
+async fn add_target(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Path(topic): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let target = target_of(&principal, &headers, &body)?;
+    let view = state
+        .topics
+        .change_targets(&topic, vec![target], Vec::new())
+        .await?;
+    Ok(Json(view.to_json()))
+}
+
+/// Removes an exact target of a distributor; one it does not have is not an error.
+///
+/// Permission: `manage`, within the token's prefixes (the destination too).
+#[utoipa::path(
+    delete,
+    path = "/topics/{topic}/targets",
+    tag = "Topics",
+    operation_id = "removeTopicTarget",
+    params(("topic" = String, Path, description = "The distributor name.")),
+    request_body(content = TopicTarget, content_type = "application/json"),
+    responses(
+        (status = 200, description = "The distributor without the target.", body = Topic),
+        (status = 400, description = "`validation.failed` or `validation.not-applicable` (the topic is a queue).", body = ErrorResponse),
+        (status = 404, description = "`topic.not-found`.", body = ErrorResponse),
+        (status = 409, description = "`cluster.conflict`: a node still runs an earlier version.", body = ErrorResponse),
+        AuthErrors, RateLimited, ClusterUnavailable
+    )
+)]
+async fn remove_target(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Path(topic): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let target = target_of(&principal, &headers, &body)?;
+    let view = state
+        .topics
+        .change_targets(&topic, Vec::new(), vec![target])
+        .await?;
+    Ok(Json(view.to_json()))
 }
 
 /// Removes the topic and **all its messages, even the pending ones**, and its dead-letter queue. Without `ifEmpty`

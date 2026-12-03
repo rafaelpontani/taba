@@ -3,7 +3,7 @@ title: Configuration
 summary: How to configure the node (YAML file and TABA_* variables), the precedence, and the complete table of parameters with the effective default and what each one does.
 type: reference
 status: stable
-verified-on: 2026-12-01 @ d2876a1
+verified-on: 2026-12-02 @ f13faa3
 sources: [crates/taba-node/src/config/params/mod.rs, crates/taba-node/src/config/mod.rs, crates/taba-node/src/config/source/mod.rs]
 ---
 
@@ -312,6 +312,25 @@ The SQS and the SNS protocols are served on **one port**, and each is **off by d
 | `gateway.sqs.public-url` | `TABA_GATEWAY_SQS_PUBLIC_URL` | no value (the `Host` of the request) | The address written in the `QueueUrl` the gateway returns, such as `https://queues.example.com`. The node does not know the load balancer, and some SDKs use the `QueueUrl` as the endpoint of the next call, so behind a balancer set it. Must start with `http://` or `https://`. |
 | `gateway.sns.enabled` | `TABA_GATEWAY_SNS_ENABLED` | **false** | Turns on the SNS protocol and, with it, the port of the gateway. It is independent of SQS, but the queues a topic publishes to are SQS queues of the gateway (or Taba queues). |
 | `gateway.aws.credentials-file` | `TABA_GATEWAY_AWS_CREDENTIALS_FILE` | no value | JSON file with the access keys of the applications: `{"<accessKeyId>": {"secret": "...", "token": "tb_..."}}`. The same file serves the SQS and the SNS gateways. The gateway checks the SigV4 signature with the `secret` and acts with the permissions and prefixes of the Taba `token`. It is read again every `auth.reload-interval`; a file that cannot be read when the node starts stops the start. With the Taba authentication off, no file is needed and no signature is checked. |
+
+## AMQP 0-9-1 gateway
+
+The AMQP 0-9-1 protocol of RabbitMQ clients, on its **own port**, **off by default**. The password of a connection is a Taba token. How it works and what is supported: [39-gateway.md](39-gateway.md#amqp-0-9-1).
+
+| Key | Variable | Default | What it does |
+|---|---|---|---|
+| `gateway.amqp.enabled` | `TABA_GATEWAY_AMQP_ENABLED` | **false** | Turns on the AMQP gateway and opens its port. |
+| `gateway.amqp.port` | `TABA_GATEWAY_AMQP_PORT` | **5672** | The AMQP port. It must differ from the other ports of the node (checked when the gateway is on). |
+| `gateway.amqp.tls-port` | `TABA_GATEWAY_AMQP_TLS_PORT` | **5671** | The AMQPS port, opened only with the certificate and the key below. |
+| `gateway.amqp.tls.cert-file` | `TABA_GATEWAY_AMQP_TLS_CERT_FILE` | no value | PEM certificate (with its chain) of AMQPS on the node. Set together with the key; read when the node starts. The recommended place for TLS is still the load balancer. |
+| `gateway.amqp.tls.key-file` | `TABA_GATEWAY_AMQP_TLS_KEY_FILE` | no value | PEM private key of that certificate. |
+| `gateway.amqp.max-connections` | `TABA_GATEWAY_AMQP_MAX_CONNECTIONS` | **10000** | The most AMQP connections a node holds; one more is refused. Above 0. |
+| `gateway.amqp.accept-rate` | `TABA_GATEWAY_AMQP_ACCEPT_RATE` | **200** | New connections per second a node accepts; a burst above it is refused. |
+| `gateway.amqp.frame-max` | `TABA_GATEWAY_AMQP_FRAME_MAX` | **131072** | The largest frame proposed in `connection.tune`, from 4096 to 1048576 (RabbitMQ's default). |
+| `gateway.amqp.heartbeat` | `TABA_GATEWAY_AMQP_HEARTBEAT` | **60s** | The heartbeat proposed in `connection.tune`; a connection silent for two of them is closed. A proxy in front needs idle timeouts above it. |
+| `gateway.amqp.prefetch-max` | `TABA_GATEWAY_AMQP_PREFETCH_MAX` | **1000** | The credit of a consumer whose `basic.qos` is `0` (unlimited) or above it. Above 0. |
+| `gateway.amqp.max-inflight` | `TABA_GATEWAY_AMQP_MAX_INFLIGHT` | **10000** | The most unacknowledged messages one connection holds, over all its channels. |
+| `gateway.amqp.consumer-timeout` | `TABA_GATEWAY_AMQP_CONSUMER_TIMEOUT` | **30m** | How long a delivery may stay unacknowledged; then the channel closes with `406` and the message goes back (RabbitMQ's `consumer_timeout`). |
 
 ## Fixed limits (not configuration)
 

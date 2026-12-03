@@ -198,7 +198,7 @@ export BENCH_RUNNER_IMAGE="taba-bench-runner:local"
 bench_log "Imagem do executor ($BENCH_RUNNER_IMAGE, OMB $omb_commit)"
 docker build -q -f "$BENCH_DIR_NATIVE/Dockerfile.runner" --build-arg "OMB_COMMIT=$omb_commit" -t "$BENCH_RUNNER_IMAGE" "$(bench_hostpath "$BENCH_REPO_ROOT")" >/dev/null
 case " $SYSTEMS " in
-  *" taba "*)
+  *" taba "*|*" taba-amqp "*)
     if [ -z "$TABA_IMAGE" ]; then
       TABA_IMAGE="taba:bench-$commit"
       bench_log "Imagem do Taba ($TABA_IMAGE, construída do commit atual)"

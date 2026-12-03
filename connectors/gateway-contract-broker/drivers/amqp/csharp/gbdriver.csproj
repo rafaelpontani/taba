@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The C# driver of the broker gateway contract tests. ClientVersion picks RabbitMQ.Client: 7.x builds the asynchronous
+       API (CLIENT7), 6.x the synchronous one. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <LangVersion>12</LangVersion>
+    <NoWarn>CS0618;CS1998;CS8632</NoWarn>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(ClientVersion.StartsWith('7.'))">
+    <DefineConstants>$(DefineConstants);CLIENT7</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="RabbitMQ.Client" Version="$(ClientVersion)" />
+  </ItemGroup>
+</Project>

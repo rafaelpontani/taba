@@ -1,8 +1,11 @@
 //! The subscription actions of SNS (doc 39).
 //!
-//! A subscription is a **prefix** in the list of the distributor: the node copies each publication to the queues whose
-//! name starts with one of its prefixes. So the subscription of the queue `billing` is the prefix `billing`, it is born when
-//! `Subscribe` adds it and gone when `Unsubscribe` removes it, and it counts only for the publications after that. The
+//! A subscription is an **exact target** of the distributor (`match: all`, doc 09): the node copies each publication to
+//! that queue and to no other. `Subscribe` adds the target and `Unsubscribe` removes it, each one change applied by the
+//! owner of the definition, so two at the same time never lose one another; it counts only for the publications after
+//! that. Subscriptions made before this version are **prefixes** of the distributor (a queue whose name starts with
+//! the prefix also got the copies): they are still listed and removed, and a cluster still being upgraded (where a
+//! target is refused with `409`) subscribes by prefix as before. The
 //! gateway keeps no state: the ARN of a subscription is the ARN of the topic and the name of the queue, and everything else
 //! is read from the distributor.
 //!
@@ -16,11 +19,11 @@ use serde_json::{Map, Value, json};
 
 use super::Ctx;
 use super::topics::{distributor_page, prefixes_of, read_distributor, topic_of};
-use crate::gateway::aws::errors::AwsError;
+use crate::gateway::aws::errors::{AwsError, SnsResult};
+use crate::gateway::aws::naming::{self, Queue};
 use crate::gateway::aws::params::{required_text, text, text_map, url_encode};
-use crate::gateway::naming::{self, Queue};
 
-/// The most prefixes a distributor holds.
+/// The most subscriptions a topic holds (exact targets and prefixes together).
 pub const MAX_SUBSCRIPTIONS: usize = 20;
 
 fn refused(what: impl Into<String>) -> AwsError {
@@ -126,14 +129,72 @@ async fn subscriptions_of(
 
 async fn set_prefixes(ctx: &Ctx<'_>, topic: &str, prefixes: &[String]) -> Result<(), AwsError> {
     ctx.backend()
-        .ok_json_sns(
+        .ok_json(
             ctx.caller,
             Method::PATCH,
             &format!("/topics/{}", url_encode(topic)),
             Some(&json!({"prefixes": prefixes})),
         )
-        .await?;
+        .await
+        .sns()?;
     Ok(())
+}
+
+/// The queues subscribed to a topic: its exact targets of `match: all` and, from before them, its prefixes.
+pub(super) fn subscribed_of(topic: &Value) -> Vec<String> {
+    let mut out = prefixes_of(topic);
+    for target in topic
+        .get("targets")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if target.get("match").and_then(Value::as_str) == Some("all")
+            && let Some(queue) = target.get("queue").and_then(Value::as_str)
+            && !out.iter().any(|q| q == queue)
+        {
+            out.push(queue.to_owned());
+        }
+    }
+    out
+}
+
+/// Whether the queue is an exact target (`match: all`) of the topic.
+fn is_target(topic: &Value, queue: &str) -> bool {
+    topic
+        .get("targets")
+        .and_then(Value::as_array)
+        .is_some_and(|targets| {
+            targets.iter().any(|t| {
+                t.get("match").and_then(Value::as_str) == Some("all")
+                    && t.get("queue").and_then(Value::as_str) == Some(queue)
+            })
+        })
+}
+
+/// Adds or removes the exact target of a queue. `Ok(false)`: the cluster is still being upgraded (`409`), and the
+/// caller falls back to the prefix.
+async fn change_target(
+    ctx: &Ctx<'_>,
+    topic: &str,
+    queue: &str,
+    add: bool,
+) -> Result<bool, AwsError> {
+    let method = if add { Method::POST } else { Method::DELETE };
+    match ctx
+        .backend()
+        .ok_json(
+            ctx.caller,
+            method,
+            &format!("/topics/{}/targets", url_encode(topic)),
+            Some(&json!({"queue": queue, "match": "all"})),
+        )
+        .await
+    {
+        Ok(_) => Ok(true),
+        Err(failure) if failure.status == 409 && failure.code == "cluster.conflict" => Ok(false),
+        Err(failure) => Err(failure).sns(),
+    }
 }
 
 /// `Subscribe`. It is idempotent, as in SNS: subscribing a queue that already is one answers with the same ARN.
@@ -152,13 +213,14 @@ pub async fn subscribe(ctx: &Ctx<'_>, params: &Value) -> Result<Value, AwsError>
     // whose name only starts the same way.
     let found = ctx
         .backend()
-        .ok_json_sns(
+        .ok_json(
             ctx.caller,
             Method::GET,
             &format!("/topics/{}", url_encode(&queue.topic)),
             None,
         )
         .await
+        .sns()
         .ok()
         .filter(|queue_topic| {
             queue_topic.get("type").and_then(Value::as_str) == Some("queue")
@@ -175,15 +237,17 @@ pub async fn subscribe(ctx: &Ctx<'_>, params: &Value) -> Result<Value, AwsError>
             queue.name()
         )));
     }
-    let mut prefixes = prefixes_of(&topic);
-    if !prefixes.contains(&queue.topic) {
-        if prefixes.len() >= MAX_SUBSCRIPTIONS {
+    if !subscribed_of(&topic).contains(&queue.topic) {
+        if subscribed_of(&topic).len() >= MAX_SUBSCRIPTIONS {
             return Err(AwsError::sns_subscription_limit(format!(
-                "A topic of this gateway has up to {MAX_SUBSCRIPTIONS} subscriptions: a prefix common to the names of several queues covers all of them."
+                "A topic of this gateway has up to {MAX_SUBSCRIPTIONS} subscriptions."
             )));
         }
-        prefixes.push(queue.topic.clone());
-        set_prefixes(ctx, &topic_name, &prefixes).await?;
+        if !change_target(ctx, &topic_name, &queue.topic, true).await? {
+            let mut prefixes = prefixes_of(&topic);
+            prefixes.push(queue.topic.clone());
+            set_prefixes(ctx, &topic_name, &prefixes).await?;
+        }
     }
     Ok(
         json!({"SubscriptionArn": naming::subscription_arn(&ctx.region, &topic_name, &queue.name())}),
@@ -203,6 +267,9 @@ fn subscription_of(params: &Value) -> Result<(String, Queue), AwsError> {
 pub async fn unsubscribe(ctx: &Ctx<'_>, params: &Value) -> Result<Value, AwsError> {
     let (topic_name, queue) = subscription_of(params)?;
     let topic = read_distributor(ctx, &topic_name).await?;
+    if is_target(&topic, &queue.topic) {
+        change_target(ctx, &topic_name, &queue.topic, false).await?;
+    }
     let mut prefixes = prefixes_of(&topic);
     if let Some(at) = prefixes.iter().position(|p| *p == queue.topic) {
         prefixes.remove(at);
@@ -216,7 +283,7 @@ pub async fn list_subscriptions_by_topic(ctx: &Ctx<'_>, params: &Value) -> Resul
     let topic_name = topic_of(params, "TopicArn")?;
     let topic = read_distributor(ctx, &topic_name).await?;
     let mut seen = HashMap::new();
-    let subscriptions = subscriptions_of(ctx, &topic_name, &prefixes_of(&topic), &mut seen).await;
+    let subscriptions = subscriptions_of(ctx, &topic_name, &subscribed_of(&topic), &mut seen).await;
     Ok(json!({"Subscriptions": subscriptions}))
 }
 
@@ -229,7 +296,7 @@ pub async fn list_subscriptions(ctx: &Ctx<'_>, params: &Value) -> Result<Value, 
         let Some(name) = topic.get("name").and_then(Value::as_str) else {
             continue;
         };
-        subscriptions.extend(subscriptions_of(ctx, name, &prefixes_of(topic), &mut seen).await);
+        subscriptions.extend(subscriptions_of(ctx, name, &subscribed_of(topic), &mut seen).await);
     }
     let mut result = Map::new();
     result.insert("Subscriptions".into(), Value::Array(subscriptions));
@@ -243,7 +310,7 @@ pub async fn list_subscriptions(ctx: &Ctx<'_>, params: &Value) -> Result<Value, 
 async fn existing(ctx: &Ctx<'_>, params: &Value) -> Result<(String, Queue), AwsError> {
     let (topic_name, queue) = subscription_of(params)?;
     let topic = read_distributor(ctx, &topic_name).await?;
-    if !prefixes_of(&topic).contains(&queue.topic) {
+    if !subscribed_of(&topic).contains(&queue.topic) {
         return Err(AwsError::sns_not_found("Subscription does not exist"));
     }
     Ok((topic_name, queue))

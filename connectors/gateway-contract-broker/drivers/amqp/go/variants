@@ -1,0 +1,3 @@
+# One variant per line: current = rabbitmq/amqp091-go, old = streadway/amqp (abandoned, still in production).
+current
+old

@@ -151,7 +151,7 @@ O que limita um cluster Taba é o hardware que você dá a ele, não um número 
 
 O que o Taba não faz:
 
-- **Não substitui um protocolo, exceto o da AWS:** o Taba fala HTTP, e um gateway opcional fala os protocolos do **SQS e do SNS** ([acima](#use-o-aws-sdk-sem-mudar-o-seu-código), com os seus limites). Ainda não há compatibilidade com AMQP ou MQTT, então vir do RabbitMQ significa trocar o cliente.
+- **Não substitui um protocolo, exceto o da AWS:** o Taba fala HTTP, e um gateway opcional fala os protocolos do **SQS e do SNS** ([acima](#use-o-aws-sdk-sem-mudar-o-seu-código), com os seus limites). Um segundo gateway fala **AMQP 0-9-1** para os clients de RabbitMQ ([abaixo](#use-um-client-de-rabbitmq-amqp-0-9-1)), para filas de trabalho, `fanout`, roteamento por chave, dead-letter e TTL; ainda não há MQTT.
 - **Não é uma plataforma de streaming:** processamento de streams e reprodução do histórico de mensagens estão fora do escopo ([Mensageria, não streaming](#mensageria-não-streaming)). Para filas e pub/sub, sim; para reler o passado, não.
 - **Fora do escopo por enquanto:** interface web, autenticação avançada (OAuth/OIDC) e multirregião.
 - **Ainda por vir:** os pacotes dos conectores Java, Node.js, Python, Go, PHP e Ruby (hoje os arquivos do Node.js, Python, Ruby, Java e PHP vão anexados a cada [Release](https://github.com/rafaelpontani/taba/releases) e o Go é lido do repositório: [como instalar](doc/pt-BR/21-conectores.md#usar-os-conectores-antes-de-publicados)). Veja o [roadmap](doc/pt-BR/32-roadmap.md) e os [problemas conhecidos](doc/pt-BR/36-problemas-conhecidos.md).
@@ -373,7 +373,7 @@ Uma aplicação que já envia para o **Amazon SQS** ou publica em tópicos do **
 **Limitações** (cada uma é um erro explícito, nunca ignorada em silêncio; todas no [doc 39](doc/pt-BR/39-gateway.md))
 - Só SQS e SNS. O SNS entrega **só para filas SQS**: sem assinantes HTTP, e-mail, SMS ou Lambda.
 - `RawMessageDelivery=true` e `FilterPolicy` numa assinatura são **recusados**, **tópicos** FIFO são recusados, e um tópico tem no máximo 20 assinaturas. A notificação não é assinada, então uma aplicação que verifica a assinatura do SNS falha.
-- A assinatura é um **prefixo** do nome: assinar `orders` também copia para `orders-eu`, e um tópico e uma fila não podem ter o mesmo nome.
+- Um tópico e uma fila não podem ter o mesmo nome.
 - As chaves de acesso são estáticas e ficam num arquivo (`gateway.aws.credentials-file`); credenciais temporárias de um papel IAM não são aceitas.
 - Sair da AWS é ficar sem IAM, KMS e CloudWatch: a política da fila e os atributos de criptografia são aceitos e ignorados.
 
@@ -480,6 +480,10 @@ E a mesma mensagem sem SDK nenhum, pela API nativa (o corpo de uma mensagem envi
 ```bash
 taba-cli consume orders --wait 5 --ack
 ```
+
+## Use um client de RabbitMQ (AMQP 0-9-1)
+
+Uma aplicação escrita para um client de RabbitMQ (`RabbitMQ.Client`, `amqp-client`, `pika`, `amqplib`, `amqp091-go`, `lapin`) pode se conectar ao Taba na porta `5672`, com um token do Taba como senha: `amqp://qualquer-usuario:<token>@localhost:5672/`. O gateway fica no nó, **desligado por padrão** (`gateway.amqp.enabled`; ligado no exemplo do Compose), e toda fila e exchange é um tópico comum do Taba. Ele cobre um perfil: filas de trabalho, exchanges `direct`/`fanout`/`topic`/`headers`, publisher confirms, `basic.consume` e `basic.get`, dead-letter e TTL. O que não tem tradução fiel (ordem estrita da fila, prioridades, streams, limites de tamanho, transações, direct reply-to) é **recusado na declaração**, nunca degradado em silêncio. Antes de migrar, `taba gateway check-amqp <definicoes.json>` lê as definições que o seu RabbitMQ exportou e lista o que seria recusado. Tudo, com as diferenças, está no [doc 39](doc/pt-BR/39-gateway.md#amqp-0-9-1).
 
 ## Como funciona por dentro
 

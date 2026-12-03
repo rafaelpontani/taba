@@ -50,7 +50,7 @@ test('cada pasta de bench/systems é um sistema completo, com imagem fixada e os
     assert.match(compose, /cpus: \$\{BENCH_CPUS\}/, `${s}: limite de CPU do benchmark`);
     assert.match(compose, /mem_limit: \$\{BENCH_MEMORY\}/, `${s}: limite de memória do benchmark`);
     const image = /image: (\S+)/.exec(compose)[1];
-    if (s !== 'taba') assert.doesNotMatch(image, /:latest$|^[^:]+$/, `${s}: imagem sem versão fixa (${image})`);
+    if (!s.startsWith('taba')) assert.doesNotMatch(image, /:latest$|^[^:]+$/, `${s}: imagem sem versão fixa (${image})`);
     for (const d of ['default', 'fsync']) {
       assert.ok(existsSync(join(dir, `driver-${d}.yaml`)), `${s}: driver-${d}.yaml`);
       assert.ok(existsSync(join(dir, `env-${d}`)), `${s}: env-${d}`);

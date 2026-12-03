@@ -512,7 +512,9 @@ async fn the_owner_queues_the_dead_letter_move_once_and_can_try_again_after_a_fa
 
     // The commit moves the copy to the dead-letter, with the instant the owner fixed.
     let at = c.h.clock.now_millis();
-    c.h.messages.apply_dead_letter("orders", &id, at).unwrap();
+    c.h.messages
+        .apply_dead_letter("orders", &id, at, None)
+        .unwrap();
     assert!(c.h.messages.message_info("orders", &id).unwrap().is_none());
     let moved =
         c.h.messages

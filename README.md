@@ -151,7 +151,7 @@ What limits a Taba cluster is the hardware you give it, not a fixed number:
 
 What Taba does not do:
 
-- **Not a protocol replacement, except the AWS one:** Taba speaks HTTP, and an optional gateway speaks the **SQS and SNS** protocols ([above](#use-the-aws-sdk-without-changing-your-code), with its limits). There is no AMQP or MQTT compatibility yet, so coming from RabbitMQ means switching the client.
+- **Not a protocol replacement, except the AWS one:** Taba speaks HTTP, and an optional gateway speaks the **SQS and SNS** protocols ([above](#use-the-aws-sdk-without-changing-your-code), with its limits). A second gateway speaks **AMQP 0-9-1** for RabbitMQ clients ([below](#use-a-rabbitmq-client-amqp-0-9-1)), for work queues, `fanout`, routing by key, dead-letter and TTL; there is no MQTT yet.
 - **Not a streaming platform:** stream processing and replaying message history are out of scope ([Messaging, not streaming](#messaging-not-streaming)). For queues and pub/sub, yes; for re-reading the past, no.
 - **Out of scope for now:** a web interface, advanced authentication (OAuth/OIDC) and multi-region.
 - **Still to come:** the packages of the Java, Node.js, Python, Go, PHP and Ruby connectors (today the files of Node.js, Python, Ruby, Java and PHP are attached to each [Release](https://github.com/rafaelpontani/taba/releases) and Go is read from the repository: [how to install](doc/en-US/21-connectors.md#using-the-connectors-before-they-are-published)). See the [roadmap](doc/en-US/32-roadmap.md) and the [known issues](doc/en-US/36-known-issues.md).
@@ -373,7 +373,7 @@ An application that already sends to **Amazon SQS** or publishes to **Amazon SNS
 **Limitations** (each one is an explicit error, never silently ignored; all of them in [doc 39](doc/en-US/39-gateway.md#differences-from-sqs))
 - SQS and SNS only. Amazon SNS delivers to **SQS queues only**: no HTTP, e-mail, SMS or Lambda subscribers.
 - `RawMessageDelivery=true` and `FilterPolicy` on a subscription are **refused**, FIFO **topics** are refused, and a topic holds up to 20 subscriptions. The notification is not signed, so an application that verifies the SNS signature fails.
-- A subscription is a name **prefix**: subscribing `orders` also copies to `orders-eu`, and a topic and a queue cannot share a name.
+- A topic and a queue cannot share a name.
 - The access keys are static and listed in a file (`gateway.aws.credentials-file`); temporary IAM role credentials are not accepted.
 - There is no IAM, KMS or CloudWatch here: the queue policy and the encryption attributes are accepted and ignored.
 
@@ -480,6 +480,10 @@ And the same message with no SDK at all, through the native API (the body of a m
 ```bash
 taba-cli consume orders --wait 5 --ack
 ```
+
+## Use a RabbitMQ client (AMQP 0-9-1)
+
+An application written for a RabbitMQ client (`RabbitMQ.Client`, `amqp-client`, `pika`, `amqplib`, `amqp091-go`, `lapin`) can connect to Taba on port `5672`, with a Taba token as the password: `amqp://any-user:<token>@localhost:5672/`. The gateway is in the node, **off by default** (`gateway.amqp.enabled`; on in the Compose example), and every queue and exchange is an ordinary Taba topic. It covers a profile: work queues, `direct`/`fanout`/`topic`/`headers` exchanges, publisher confirms, `basic.consume` and `basic.get`, dead-letter and TTL. What has no faithful translation (strict queue order, priorities, streams, length limits, transactions, direct reply-to) is **refused when declared**, never silently degraded. Before migrating, `taba gateway check-amqp <definitions.json>` reads the definitions your RabbitMQ exported and lists what would be refused. Everything, with the differences, is in [doc 39](doc/en-US/39-gateway.md#amqp-0-9-1).
 
 ## How it works inside
 

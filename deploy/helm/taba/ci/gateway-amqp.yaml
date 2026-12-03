@@ -1,0 +1,14 @@
+# Gateway AMQP 0-9-1 (doc 39): a porta 5672 (e a 5671 com o Secret de TLS) nos pods, o Service -amqp com tipo e
+# origens próprios e a NetworkPolicy com as portas liberadas.
+gateway:
+  amqp:
+    enabled: true
+    service:
+      type: LoadBalancer
+      loadBalancerSourceRanges: [10.0.0.0/8]
+    tls:
+      secretName: taba-amqp-tls
+networkPolicy:
+  enabled: true
+persistence:
+  size: 1Gi

@@ -40,7 +40,7 @@ Each node is **the same program** (the `taba` binary, written in Rust), packaged
 
 | It is not | Consequence |
 |---|---|
-| A protocol replacement | It does not speak AMQP, MQTT or the Kafka protocol; changing broker means changing the client |
+| A replacement for every protocol | Optional gateways speak SQS, SNS and AMQP 0-9-1 (a profile of it: work queues, `fanout`, routing by key, dead-letter, TTL; [39-gateway.md](39-gateway.md)); it does not speak MQTT or the Kafka protocol |
 | A streaming platform | It does not re-read history: after the ack the message is gone (in FIFO, only the body; see [09-topics.md](09-topics.md)). In exchange, the work per message (ack, redelivery, dead-letter, order per group, `ttl`) is done by the broker, not by the application |
 | Multi-region | A cluster lives in a single network |
 | A web interface | There is an API, a command line with a full-screen terminal interface ([20b-cli-ui.md](20b-cli-ui.md)) and telemetry; there is no web dashboard |
@@ -120,7 +120,7 @@ These eight principles explain many choices in the code. Each one points to wher
 | Scaling | Add or remove a node; it rebalances by itself | Managed | Partitions reassigned by hand or by tools | Nodes; queue leaders rebalanced by command |
 | Backup | Continuous to S3, restored at start | Managed | External tools | Definitions export; external tools |
 | Billing | Only the infrastructure | Per request | Infrastructure or plan | Infrastructure or plan |
-| Protocol | HTTP/JSON | HTTP/JSON | Its own binary | AMQP and others |
+| Protocol | HTTP/JSON; SQS, SNS and AMQP 0-9-1 gateways | HTTP/JSON | Its own binary | AMQP and others |
 
 ## State of the project
 

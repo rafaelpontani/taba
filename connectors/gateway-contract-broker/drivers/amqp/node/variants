@@ -1,0 +1,3 @@
+# One variant per line: the amqplib of client-<variant>/package-lock.json.
+current
+old

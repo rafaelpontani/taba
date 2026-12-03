@@ -3,7 +3,7 @@ título: Publicação de mensagens
 resumo: O caminho de uma mensagem publicada — do nó que recebe a chamada até a resposta ao cliente — com registro, quórum, commit, rollback e as falhas possíveis em cada ponto.
 tipo: explicação
 status: estável
-verificado-em: 2026-10-28 @ 2447d5e
+verificado-em: 2026-12-02 @ f13faa3
 fontes: [crates/taba-node/src/cluster/replication/coordinator.rs, crates/taba-node/src/cluster/replication/replica.rs, crates/taba-node/src/cluster/replication/messages_api.rs, crates/taba-node/src/http/messages/mod.rs, crates/taba-node/src/engine/messages/mod.rs]
 ---
 
@@ -63,6 +63,10 @@ Só o primário decide o que é entregável. Um quórum formado por secundário 
 
 - **Distribuidor:** o coordenador casa os prefixos e executa **este mesmo procedimento uma vez por fila destino**, com cópias de `id` próprio. As cópias são independentes.
 - **FIFO:** o nó que recebeu **repassa ao primário do grupo**, que gera o `id` monotônico, deduplica e coordena; o quórum inclui **primário e secundário**.
+
+## Roteamento por chave
+
+Uma publicação num distribuidor pode levar uma **`routingKey`** (até 255 bytes) e **`routingHeaders`** (um objeto JSON de valores de texto), como parâmetros de consulta do `POST /topics/{topic}/messages` ou campos de cada item do lote. Eles só escolhem quais **alvos exatos** do distribuidor casam ([09-topicos.md](09-topicos.md#alvos-exatos-de-um-distribuidor)); **não são gravados** com a mensagem, e numa fila são ignorados. Sem eles o distribuidor se comporta como antes: os prefixos e os alvos de `match: all`. Uma chave com mais de 255 bytes ou headers que não são um objeto de textos são `400 validation.failed`.
 
 ## Entre nós: lotes
 

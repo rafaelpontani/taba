@@ -1,0 +1,37 @@
+# Dead-letter: a queue whose dead-letter exchange is the default one and whose routing key is another queue (the common
+# setup), reject and nack without requeue, the delivery limit of a quorum queue, the x-death header.
+declareQueue name={p}-dlq durable=true
+declareQueue name={p}-dlsrc durable=true args=x-dead-letter-exchange:str:,x-dead-letter-routing-key:str:{p}-dlq
+confirmSelect
+publish exchange= key={p}-dlsrc body=dead1 => confirmed=true
+get queue={p}-dlsrc as=d1 => body=dead1
+reject tag=$d1.tag requeue=false
+drainAll queue={p}-dlq count=1 timeout=10 => count=1 bodies=dead1 xdeathReason=rejected xdeathQueue={p}-dlsrc xdeathCount=1
+publish exchange= key={p}-dlsrc body=dead2 contentType=text/plain headers=tenant:str:acme => confirmed=true
+get queue={p}-dlsrc as=d2 => body=dead2
+nack tag=$d2.tag requeue=false
+drainAll queue={p}-dlq count=1 timeout=10 => count=1 bodies=dead2 xdeathReason=rejected header_tenant=acme contentType=text/plain
+# nack with requeue does not dead-letter.
+publish exchange= key={p}-dlsrc body=live => confirmed=true
+get queue={p}-dlsrc as=d3 => body=live
+nack tag=$d3.tag requeue=true
+get queue={p}-dlsrc noAck=true => body=live redelivered=true
+get queue={p}-dlq => empty=true
+# A quorum queue with a delivery limit: a message that keeps coming back ends up in the dead-letter queue. With a limit of
+# 2 it is delivered 3 times. reject, not nack: since 4.0 a nack with requeue does not count toward the limit (3.13 counts it).
+declareQueue name={p}-qdlq durable=true
+declareQueue name={p}-poison durable=true args=x-queue-type:str:quorum,x-delivery-limit:int:2,x-dead-letter-exchange:str:,x-dead-letter-routing-key:str:{p}-qdlq
+confirmSelect
+publish exchange= key={p}-poison body=poison => confirmed=true
+get queue={p}-poison as=p1 => body=poison
+reject tag=$p1.tag requeue=true
+get queue={p}-poison as=p2 => body=poison redelivered=true
+reject tag=$p2.tag requeue=true
+get queue={p}-poison as=p3 => body=poison redelivered=true
+reject tag=$p3.tag requeue=true
+drainAll queue={p}-qdlq count=1 timeout=10 => count=1 bodies=poison xdeathReason=delivery_limit xdeathQueue={p}-poison
+get queue={p}-poison => empty=true
+deleteQueue queue={p}-dlsrc
+deleteQueue queue={p}-dlq
+deleteQueue queue={p}-poison
+deleteQueue queue={p}-qdlq

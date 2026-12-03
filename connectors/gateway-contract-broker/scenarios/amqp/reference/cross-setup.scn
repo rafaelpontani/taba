@@ -1,0 +1,25 @@
+# Cross-language, step 1 (one driver): the queues every language publishes to, four per language.
+declareQueue name={p}-x-csharp-text durable=true
+declareQueue name={p}-x-csharp-accent durable=true
+declareQueue name={p}-x-csharp-json durable=true
+declareQueue name={p}-x-csharp-hdr durable=true
+declareQueue name={p}-x-java-text durable=true
+declareQueue name={p}-x-java-accent durable=true
+declareQueue name={p}-x-java-json durable=true
+declareQueue name={p}-x-java-hdr durable=true
+declareQueue name={p}-x-rust-text durable=true
+declareQueue name={p}-x-rust-accent durable=true
+declareQueue name={p}-x-rust-json durable=true
+declareQueue name={p}-x-rust-hdr durable=true
+declareQueue name={p}-x-go-text durable=true
+declareQueue name={p}-x-go-accent durable=true
+declareQueue name={p}-x-go-json durable=true
+declareQueue name={p}-x-go-hdr durable=true
+declareQueue name={p}-x-python-text durable=true
+declareQueue name={p}-x-python-accent durable=true
+declareQueue name={p}-x-python-json durable=true
+declareQueue name={p}-x-python-hdr durable=true
+declareQueue name={p}-x-node-text durable=true
+declareQueue name={p}-x-node-accent durable=true
+declareQueue name={p}-x-node-json durable=true
+declareQueue name={p}-x-node-hdr durable=true

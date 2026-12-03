@@ -25,6 +25,8 @@ pub enum Command {
     TokenGenerate,
     /// `taba openapi client|monitoring`: prints the OpenAPI document of a published API.
     Openapi { api: crate::http::openapi::Api },
+    /// `taba gateway check-amqp <file>`: what the AMQP gateway would refuse in the definitions a RabbitMQ exported.
+    CheckAmqp { file: PathBuf },
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -41,6 +43,7 @@ Usage: taba [--config <file.yml>]
      taba cert generate --days <n> [--starts-in <duration>] --out <folder>
      taba token generate
      taba openapi client|monitoring
+     taba gateway check-amqp <definitions.json>
 
   --config <file>   YAML configuration file (or TABA_CONFIG_FILE)
   --version            shows the version
@@ -54,6 +57,10 @@ Subcomandos:
   token generate  prints a random 256-bit secret (a standalone root token)
   openapi         prints the OpenAPI document of the client API or of the monitoring API (the same
                   ones a running node serves at /openapi/<api>.json)
+  gateway check-amqp
+                  reads the definitions a RabbitMQ exported (rabbitmqctl export_definitions) and lists
+                  what the AMQP gateway would refuse (errors) and what works differently (warnings);
+                  exits with 1 when there is an error
 
 The parameters also come from the TABA_* variables; the variable beats the file.";
 
@@ -114,6 +121,15 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
                 ..Args::default()
             })
         }
+        Some("gateway") => match (args.get(1).map(String::as_str), args.get(2)) {
+            (Some("check-amqp"), Some(file)) if args.len() == 3 => Ok(Args {
+                command: Command::CheckAmqp {
+                    file: PathBuf::from(file),
+                },
+                ..Args::default()
+            }),
+            _ => Err("use `taba gateway check-amqp <definitions.json>`".into()),
+        },
         _ => parse_run(args),
     }
 }

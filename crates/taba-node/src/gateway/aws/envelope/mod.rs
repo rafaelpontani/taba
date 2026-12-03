@@ -21,8 +21,8 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use super::aws::errors::AwsError;
-use super::aws::sigv4::hex;
+use super::errors::AwsError;
+use super::sigv4::hex;
 
 /// The key that marks a body as an envelope.
 const MARK: &str = "tabaSqs";

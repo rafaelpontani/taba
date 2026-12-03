@@ -189,6 +189,18 @@ pub static PARAMS: &[Param] = &[
     p("gateway.sns.enabled", Some("false")),
     p("gateway.aws.port", Some("9324")),
     p("gateway.aws.credentials-file", None),
+    p("gateway.amqp.enabled", Some("false")),
+    p("gateway.amqp.port", Some("5672")),
+    p("gateway.amqp.tls-port", Some("5671")),
+    p("gateway.amqp.tls.cert-file", None),
+    p("gateway.amqp.tls.key-file", None),
+    p("gateway.amqp.max-connections", Some("10000")),
+    p("gateway.amqp.accept-rate", Some("200")),
+    p("gateway.amqp.frame-max", Some("131072")),
+    p("gateway.amqp.heartbeat", Some("60s")),
+    p("gateway.amqp.prefetch-max", Some("1000")),
+    p("gateway.amqp.max-inflight", Some("10000")),
+    p("gateway.amqp.consumer-timeout", Some("30m")),
 ];
 
 #[cfg(test)]

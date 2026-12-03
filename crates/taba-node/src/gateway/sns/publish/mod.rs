@@ -19,10 +19,10 @@ use serde_json::{Map, Value, json};
 use super::Ctx;
 use super::topics::read_distributor;
 use crate::core::time::format_ms;
-use crate::gateway::aws::errors::AwsError;
+use crate::gateway::aws::envelope::{self, Attributes};
+use crate::gateway::aws::errors::{AwsError, AwsReply};
+use crate::gateway::aws::naming;
 use crate::gateway::aws::params::{text, url_encode};
-use crate::gateway::envelope::{self, Attributes};
-use crate::gateway::naming;
 
 /// The largest message SNS takes, and the largest sum of a batch.
 pub const MAX_MESSAGE_BYTES: usize = 262_144;

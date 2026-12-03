@@ -3,8 +3,10 @@
 
 pub mod auth;
 pub mod credentials;
+pub mod envelope;
 pub mod errors;
 pub mod form;
+pub mod naming;
 pub mod params;
 pub mod reply;
 pub mod sigv4;

@@ -100,7 +100,7 @@ The "unblocked" pending items of [31-pending-items.md](31-pending-items.md) are,
 
 ## Out of scope (for now)
 
-Administration graphical interface; advanced authentication (OAuth/OIDC, per-operation policy); AMQP, MQTT and Kafka protocols; stream processing and reprocessing of history; **multi-region**; the **C** and **C++** connectors (phase 2 of milestone 2, D68.4). Items out of scope may be reassessed.
+Administration graphical interface; advanced authentication (OAuth/OIDC, per-operation policy); the MQTT and Kafka protocols (AMQP 0-9-1 has a gateway, [39-gateway.md](39-gateway.md#amqp-0-9-1), and MQTT is the next one on its base, D250); stream processing and reprocessing of history; **multi-region**; the **C** and **C++** connectors (phase 2 of milestone 2, D68.4). Items out of scope may be reassessed.
 
 ## Sources and evidence
 

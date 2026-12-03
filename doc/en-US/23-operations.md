@@ -149,6 +149,8 @@ The node stops serving **client calls** (forwards to another node, or `503 node.
 
 Procedure in [14-security.md](14-security.md). In short: generate the new pair with `--starts-in` greater than the propagation time, **add** it to the folder (the old one stays), and wait. Monitor `taba.cluster.tls.expires_in` (alert at < 30 days) and the expiry `warn`s (`cluster.tls.expiry-warning`). **Before** the certificate expires: an expired one stops being accepted and the node loses the cluster.
 
+The AMQPS certificate of the AMQP gateway (`gateway.amqp.tls.*`) is not this one: it is read at start-up, so a renewed one needs a restart of the nodes, one at a time (PRB-117). TLS at the load balancer avoids it ([39-gateway.md](39-gateway.md#amqp-0-9-1)).
+
 ## Change the root token
 
 Edit the root token file with **two lines** (the new one and the previous); each node re-reads it within `auth.reload-interval` (60 s) and accepts both; then remove the previous one. Tokens already created keep working.

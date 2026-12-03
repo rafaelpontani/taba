@@ -149,6 +149,8 @@ O nó deixa de atender **chamadas de cliente** (repassa a outro nó, ou `503 nod
 
 Procedimento em [14-seguranca.md](14-seguranca.md). Resumo: gerar o par novo com `--starts-in` maior que o tempo de propagação, **acrescentar** à pasta (o antigo fica), e esperar. Monitore `taba.cluster.tls.expires_in` (alerta com < 30 dias) e os `warn` de expiração (`cluster.tls.expiry-warning`). **Antes** de o certificado vencer: um vencido deixa de ser aceito e o nó perde o cluster.
 
+O certificado AMQPS do gateway AMQP (`gateway.amqp.tls.*`) não é este: ele é lido na partida, então um renovado precisa reiniciar os nós, um de cada vez (PRB-117). O TLS no balanceador evita isso ([39-gateway.md](39-gateway.md#amqp-0-9-1)).
+
 ## Trocar o token raiz
 
 Edite o arquivo do token raiz com **duas linhas** (a nova e a anterior); cada nó o relê em até `auth.reload-interval` (60 s) e aceita as duas; depois retire a anterior. Os tokens já criados seguem valendo.

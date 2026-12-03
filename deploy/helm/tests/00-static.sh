@@ -60,6 +60,20 @@ check "gateway sns: -gateway Service"            has 'name: t-taba-gateway' <<<"
 check "gateway sns: NetworkPolicy opens the port" has 'port: 9324, protocol: TCP' <<<"$SNS"
 check "gateway sns on: no SQS"                   hasnt 'TABA_GATEWAY_SQS' <<<"$SNS"
 
+# --- AMQP 0-9-1 gateway (doc 39): its own Service, on the same pods ---------------------------------
+AMQP=$(render_ci gateway-amqp.yaml)
+check "amqp: port in the container"              has 'name: amqp, containerPort: 5672' <<<"$AMQP"
+check "amqp: TLS port with the Secret"           has 'name: amqps, containerPort: 5671' <<<"$AMQP"
+check "amqp: node variables"                     has 'TABA_GATEWAY_AMQP_ENABLED, value: "true"' <<<"$AMQP"
+check "amqp: TLS files on the node"              has 'TABA_GATEWAY_AMQP_TLS_CERT_FILE, value: /etc/taba/amqp-tls/tls.crt' <<<"$AMQP"
+check "amqp: TLS Secret mounted"                 has 'secretName: taba-amqp-tls' <<<"$AMQP"
+check "amqp: -amqp Service"                      has 'name: t-taba-amqp' <<<"$AMQP"
+check "amqp: Service type of its own"            has 'type: LoadBalancer' <<<"$AMQP"
+check "amqp: source ranges of its own"           has '10.0.0.0/8' <<<"$AMQP"
+check "amqp: NetworkPolicy opens the port"       has 'port: 5672, protocol: TCP' <<<"$AMQP"
+check "amqp: no AWS gateway"                     hasnt 'TABA_GATEWAY_AWS|t-taba-gateway' <<<"$AMQP"
+check "amqp off by default"                      hasnt 'TABA_GATEWAY_AMQP|name: amqp' <<<"$DEF"
+
 # --- UC-02: development -------------------------------------------------------------------------
 DEV=$(render_ci uc-02-desenvolvimento.yaml)
 check "UC-02 1 replica"                         has 'replicas: 1' <<<"$DEV"

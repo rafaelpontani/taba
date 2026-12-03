@@ -3,7 +3,7 @@ title: Observability
 summary: How to monitor Taba — OpenTelemetry (OTLP) and Prometheus, node and topic metrics, cluster and topic conditions, health checks, traces, logs and events.
 type: reference
 status: stable
-verified-on: 2026-12-01 @ d2876a1
+verified-on: 2026-12-02 @ f13faa3
 sources: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -499,6 +499,9 @@ An event enters the table below together with the test that waits for it; none i
 | `taba.bootstrap.retry` | An attempt to join the cluster failed and the node tries again after `cluster.bootstrap.retry.interval` (the cause is in the `bootstrap failure` error line of the same attempt) | `node`, `attempt`, `reason` (`list`, `join`, `sync`, `phase2`, `excluded`, `config`), `elapsed_ms` (since the first attempt) |
 | `taba.dead_letter.move_ended` | The owner's move of a message to the dead-letter ended: `moved`, or `failed` (another operation holds it, a node did not confirm: it is tried again later) | `node`, `messaging.destination.name`, `message.id`, `outcome` |
 | `taba.drain.leaving` | The drain has all the memory on disk (and sent to S3, with a backup) and the node asks to leave the cluster; the leave may still wait for another member change | `node` |
+| `taba.gateway.connection.closed` | A connection of a long-lived gateway (AMQP) ended: closed by the client, by an error, by the drain or by the server | `node`, `protocol`, `peer` |
+| `taba.gateway.connection.opened` | A long-lived gateway accepted a connection (before its handshake) | `node`, `protocol`, `peer` |
+| `taba.gateway.connection.refused` | A long-lived gateway refused a connection: `max-connections` or `accept-rate` (also an `info` line) | `node`, `protocol`, `peer`, `reason` |
 | `taba.members.changed` | The node applied a change to its member table (its commit, or the change told by the channel) | `node`, `version`, `change` (`add`, `remove`, `exclude`), `member`, `members` (the IDs after the change, separated by commas) |
 | `taba.members.commit_handled` | The node handled the commit of a member change; `pending=false` when it had already applied it through the channel | `node`, `operation_id`, `pending`, `outcome` (`ok`, `failed`) |
 | `taba.members.join_waiting` | The coordinator of a join holds the request: a node is syncing or an exclusion vote is open (one member change at a time); it says so once per request | `node`, `member` (the node that asked to join) |

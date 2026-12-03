@@ -932,6 +932,17 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ---
 
+### UC-MSG-029
+
+**Case:** A consumer sends delivered messages to the queue's dead-letter now (`POST /topics/{topic}/messages/dead-letter`, the `reject` without requeue of AMQP), each with its `receiptToken`  
+**Then:** each moves atomically, by the same path as `maxDeliveries`, with `deadLetterReason` `rejected` (or `max-deliveries` when asked); a stale receipt fails alone; an unknown `reason` is `400`; in a cluster any node accepts the call and forwards each item to the owner of the message ([12](12-delivery.md#dead-letter-on-request))  
+**Level:** I, C  
+**Tests:**
+  - `tests/routing.rs::a_delivered_message_goes_to_the_dead_letter_on_request_with_its_reason`
+  - `tests/routing.rs::the_dead_letter_route_reaches_the_owner_from_any_node`
+
+---
+
 
 
 
@@ -1994,6 +2005,53 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Tests:**
   - `src/engine/messages/tests/stats_events.rs::a_distributor_raises_no_target_and_partial_and_counts_its_copies`
   - `tests/topic_stats.rs::a_distributor_only_shows_what_it_received_copied_and_failed_to_copy`
+
+---
+
+### UC-DST-019
+
+**Case:** A distributor gets an exact target (`POST /topics/{topic}/targets`): a queue or another distributor and the rule (`all`, `exact`, `topic`, `headers`)  
+**Then:** the target shows in the topic's `targets`; adding the same one again changes nothing; `DELETE` with the same body removes it; a bad field is `400` naming it, a destination that does not exist is `404`, a queue has no targets (`validation.not-applicable`); in a cluster the target reaches every node by the definitions ([09](09-topics.md#exact-targets-of-a-distributor))  
+**Level:** U, I, C  
+**Tests:**
+  - `src/core/routing/tests.rs::a_target_round_trips_through_its_json_and_bad_fields_are_named`
+  - `tests/routing.rs::a_target_is_added_once_listed_with_the_topic_and_removed`
+  - `tests/routing.rs::a_bad_target_is_refused_naming_the_field`
+  - `tests/routing.rs::a_target_added_on_one_node_routes_on_every_node`
+  - `src/cluster/backup/tests.rs::the_exact_targets_of_a_distributor_go_to_the_backup_and_come_back`
+
+---
+
+### UC-DST-020
+
+**Case:** A publication to a distributor carries `routingKey` and `routingHeaders`  
+**Then:** it reaches the prefixes and the targets whose rule matches: `all` always, `exact` the same key, `topic` words separated by `.` with `*` one word and `#` zero or more, `headers` all or any of the target's headers; a key above 255 bytes is `400` ([10](10-publishing.md#routing-by-key))  
+**Level:** U, I, C  
+**Tests:**
+  - `src/core/routing/tests.rs::star_is_one_word_and_hash_is_zero_or_more`
+  - `src/core/routing/tests.rs::each_rule_reads_what_it_needs_from_the_publication`
+  - `tests/routing.rs::a_publication_reaches_the_targets_its_routing_key_and_headers_match`
+  - `tests/routing.rs::a_target_added_on_one_node_routes_on_every_node`
+
+---
+
+### UC-DST-021
+
+**Case:** A target of a distributor is another distributor  
+**Then:** the publication is routed again by the targets of the second, with the same key (up to 8 levels, each queue once); a target that would close a cycle is `400 validation.failed` ([09](09-topics.md#exact-targets-of-a-distributor))  
+**Level:** I  
+**Tests:**
+  - `tests/routing.rs::a_chain_of_distributors_routes_again_and_a_cycle_is_refused`
+
+---
+
+### UC-DST-022
+
+**Case:** A target is added while a member of the cluster runs an earlier version  
+**Then:** `409 cluster.conflict` with `Retry-After: 5` and nothing changes, because the earlier member would drop the targets from its copy of the definition; a member whose version is not known yet is asked at that moment ([09](09-topics.md#exact-targets-of-a-distributor))  
+**Level:** C  
+**Tests:**
+  - `tests/routing.rs::targets_wait_until_every_node_runs_the_version_that_knows_them`
 
 ---
 
@@ -5997,6 +6055,20 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
   - `tests/batch.rs::on_a_plain_queue_the_owner_delivers_alone_and_the_other_nodes_learn_of_the_delivery_after`
   - `tests/replication.rs::on_a_plain_queue_a_get_delivers_even_when_no_other_node_learns_of_the_delivery`
   - `tests/replication.rs::an_ack_that_reaches_the_copies_before_the_publication_waits_for_them_instead_of_failing`
+
+---
+
+### UC-ENT-033
+
+**Case:** A stream session holds several subscriptions (a queue, a visibility and a credit each) and waits for any of them; the long polling of `GET` is the session of one subscription with `maxMessages` as credit and `waitTime` as deadline  
+**Then:** a subscription never receives more than its credit; a message in any queue of the session, a credit given or a subscription changed wakes it; a cancelled subscription takes nothing; a queue that disappears ends only its own subscription; a `GET` with ready messages answers without waiting and without registering interest in the cluster; every long polling, cluster and chaos test passes on top of it unchanged ([12](12-delivery.md#pushed-delivery-the-stream-core))  
+**Level:** U, C  
+**Tests:**
+  - `src/engine/stream/tests.rs::a_subscription_never_gets_more_than_its_credit`
+  - `src/engine/stream/tests.rs::one_session_wakes_for_a_message_in_any_of_its_queues`
+  - `src/engine/stream/tests.rs::a_cancelled_subscription_takes_nothing_and_a_deleted_queue_ends_its_own`
+  - `src/engine/stream/tests.rs::the_long_poll_is_one_subscription_with_a_deadline`
+  - `tests/stream.rs::a_session_on_one_node_receives_from_many_queues_published_on_any_node`
 
 ---
 
@@ -11114,17 +11186,18 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ### UC-GTW-027
 
-**Case:** A subscription of a queue is a prefix of the distributor: `Subscribe` (idempotent, the queue must exist and be of the kind its ARN says, FIFO by the `.fifo` name, at most 20), `Unsubscribe` (idempotent), the lists, the attributes of a subscription (never raw, never pending); what the distributor cannot do (raw delivery, filter policy, other protocols, other attributes) is refused with a message that names it and changes nothing  
+**Case:** A subscription of a queue is an exact target (`match: all`) of the distributor (a prefix while the cluster is being upgraded, and the prefixes of earlier versions still count, are listed and removed): `Subscribe` (idempotent, the queue must exist and be of the kind its ARN says, FIFO by the `.fifo` name, at most 20), `Unsubscribe` (idempotent), the lists, the attributes of a subscription (never raw, never pending); what the distributor cannot do (raw delivery, filter policy, other protocols, other attributes) is refused with a message that names it and changes nothing  
 **Level:** U  
 **Tests:**
-  - `src/gateway/sns/subscriptions/tests.rs::subscribing_a_queue_adds_its_name_as_a_prefix_and_the_arn_says_topic_and_queue`
+  - `src/gateway/sns/subscriptions/tests.rs::subscribing_a_queue_adds_it_as_an_exact_target_and_the_arn_says_topic_and_queue`
   - `src/gateway/sns/subscriptions/tests.rs::a_fifo_queue_is_subscribed_by_its_topic_name_and_listed_with_its_fifo_name`
   - `src/gateway/sns/subscriptions/tests.rs::what_the_distributor_cannot_do_is_refused_with_a_clear_message`
   - `src/gateway/sns/subscriptions/tests.rs::a_topic_that_does_not_exist_or_a_dead_letter_queue_cannot_be_subscribed`
   - `src/gateway/sns/subscriptions/tests.rs::the_twenty_first_subscription_is_refused_and_the_first_twenty_stay`
-  - `src/gateway/sns/subscriptions/tests.rs::unsubscribing_removes_the_prefix_and_doing_it_twice_is_not_an_error`
+  - `src/gateway/sns/subscriptions/tests.rs::unsubscribing_removes_the_target_and_doing_it_twice_is_not_an_error`
   - `src/gateway/sns/subscriptions/tests.rs::the_subscriptions_of_a_topic_and_of_all_the_topics_are_listed`
   - `src/gateway/sns/subscriptions/tests.rs::the_attributes_of_a_subscription_say_it_is_confirmed_and_never_raw`
+  - `src/gateway/sns/subscriptions/tests.rs::while_the_cluster_is_upgraded_a_subscription_is_a_prefix_and_both_kinds_are_listed_and_removed`
 
 ---
 
@@ -11151,12 +11224,13 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ### UC-GTW-029
 
-**Case:** The SNS gateway is off by default and turns on by itself (independent of SQS); on a real node a publication reaches the queues subscribed and only those, in the notification with the id the publisher got, the native API sees the distributor and the prefixes (and a prefix set natively is a subscription), topics and queues stay apart, the permissions and prefixes of the token and the service of the signature apply, and a draining node tells the SDK to try again  
+**Case:** The SNS gateway is off by default and turns on by itself (independent of SQS); on a real node a publication reaches the queues subscribed and only those, in the notification with the id the publisher got, the native API sees the distributor and its targets, a queue whose name only starts like the subscribed one gets nothing, subscriptions made at the same instant are all kept (and a prefix set natively is a subscription), topics and queues stay apart, the permissions and prefixes of the token and the service of the signature apply, and a draining node tells the SDK to try again  
 **Level:** I  
 **Tests:**
   - `src/gateway/tests.rs::the_sns_gateway_is_off_by_default_and_its_keys_are_read_from_the_environment`
   - `tests/gateway_sns.rs::a_publication_reaches_the_queues_subscribed_and_only_those_and_the_native_api_sees_the_same`
   - `tests/gateway_sns.rs::a_publication_from_the_native_api_and_one_from_sns_are_the_same_to_the_queue`
+  - `tests/gateway_sns.rs::a_subscription_reaches_only_its_queue_and_subscriptions_at_the_same_time_are_all_kept`
   - `tests/gateway_sns.rs::with_authentication_the_key_and_the_service_of_the_signature_decide_what_sns_may_do`
   - `tests/gateway_sns.rs::a_draining_node_tells_the_sdk_to_try_again`
 
@@ -11512,3 +11586,94 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 - The `UC-BNC` cases (local benchmark) were written by hand in this file; their tests are Node.js files in `bench/`, which `uc_coverage` also reads.
 - The `UC-IAC` cases (Terraform, OpenTofu and Pulumi providers) were written by hand in this file; their tests are Go files in `connectors/terraform/internal/provider/` and `connectors/pulumi/provider/` (the units with a fake server and the acceptance tests, which run against a real node only with `TF_ACC=1`), which `uc_coverage` also reads.
 - Maintained by hand: a new test that cites a case goes into its card ([26-use-cases.md](26-use-cases.md)).
+### UC-GTW-031
+
+**Case:** The AMQP 0-9-1 codec reads and writes frames, methods, field tables of every type (bits packed in one octet, nested tables up to depth 16) and content headers; a frame waits for its bytes, and truncated or malformed input is an error and never a panic; on the port, bytes that are not AMQP close the connection with `501 frame-error` ([39-gateway.md](39-gateway.md#amqp-0-9-1))  
+**Level:** U, I  
+**Tests:**
+  - `src/gateway/amqp/codec/tests.rs::a_field_table_of_every_type_round_trips_with_its_types`
+  - `src/gateway/amqp/codec/tests.rs::bits_share_an_octet_and_a_field_after_them_starts_a_new_one`
+  - `src/gateway/amqp/codec/tests.rs::a_frame_waits_for_its_bytes_and_a_bad_one_is_an_error`
+  - `src/gateway/amqp/codec/tests.rs::a_content_header_keeps_every_property`
+  - `src/gateway/amqp/codec/tests.rs::truncated_or_malformed_input_is_an_error_and_never_a_panic`
+  - `tests/gateway_amqp.rs::a_frame_that_is_not_amqp_closes_the_connection_with_an_error`
+
+### UC-GTW-032
+
+**Case:** The AMQP password (PLAIN or AMQPLAIN) is a Taba token and the user name is ignored; a bad token answers `403 access-refused`; the only virtual host is `/` and another answers `530 not-allowed`; the identity reads the permissions and topic prefixes of `/auth/me`, and an identity revoked while connected closes the connection with `320` at the next revalidation ([39-gateway.md](39-gateway.md#amqp-0-9-1))  
+**Level:** U, I  
+**Tests:**
+  - `src/gateway/amqp/connection/tests.rs::the_password_is_read_from_plain_and_amqplain`
+  - `src/gateway/connection/auth/tests.rs::the_identity_reads_permissions_and_prefixes_like_the_client_api`
+  - `tests/gateway_amqp.rs::the_password_is_a_taba_token_and_only_the_vhost_slash_exists`
+
+### UC-GTW-033
+
+**Case:** Deliveries of a channel are numbered by delivery tag and settled in batches of the client API (ack, release, visibility renewal, dead-letter); `multiple` takes every tag up to the one given; a channel or connection that closes gives back, at once, every message it did not acknowledge, marked as redelivered ([39-gateway.md](39-gateway.md#amqp-0-9-1))  
+**Level:** U, I  
+**Tests:**
+  - `src/gateway/connection/session/tests.rs::deliveries_are_numbered_and_taken_one_up_to_or_all`
+  - `src/gateway/connection/session/tests.rs::each_settlement_is_one_batch_call_of_the_client_api`
+  - `tests/gateway_amqp.rs::a_closed_channel_gives_back_what_it_did_not_acknowledge`
+  - `tests/gateway_amqp.rs::a_server_named_queue_is_gone_when_close_ok_arrives`
+
+### UC-GTW-034
+
+**Case:** The connection layer shared by the AMQP gateway (and the future MQTT one) refuses connections above `max-connections` and bursts above `accept-rate`, logs `taba.gateway.connection.*`, and when the node drains closes every connection with `connection.close 320` ([39-gateway.md](39-gateway.md#amqp-0-9-1))  
+**Level:** U, I  
+**Tests:**
+  - `src/gateway/connection/tests.rs::above_the_limit_a_connection_is_refused_and_the_drain_says_goodbye_to_the_others`
+  - `src/gateway/connection/tests.rs::the_accept_rate_refuses_a_burst`
+  - `tests/gateway_amqp.rs::a_draining_node_closes_its_connections_with_320`
+
+### UC-GTW-035
+
+**Case:** A queue name that is a valid topic stays as it is, dots become underscores, and any other is derived (`naming` with a hash); an exchange `E` becomes the distributor `E-exchange`; the original name is kept in the `amqp.name` tag, or as `h:`+hash when it does not fit a tag; server-named queues are `amq.gen-…` ([39-gateway.md](39-gateway.md#amqp-0-9-1))  
+**Level:** U  
+**Tests:**
+  - `src/gateway/amqp/naming/tests.rs::a_valid_name_stays_dots_become_underscores_and_the_rest_is_derived`
+  - `src/gateway/amqp/naming/tests.rs::the_original_name_fits_a_tag_or_becomes_its_hash`
+
+### UC-GTW-036
+
+**Case:** A message without `content_type` published to the default exchange is stored as it is (body exact, `amqp=none` in the content type) and read the same by the native API; any other goes in the `tabaAmqp` envelope that brings back properties, typed headers, exchange and routing key exactly; `x-death` is rebuilt from the dead-letter reason ([39-gateway.md](39-gateway.md#amqp-0-9-1))  
+**Level:** U, I  
+**Tests:**
+  - `src/gateway/amqp/message/tests.rs::a_plain_message_of_the_default_exchange_is_stored_as_it_is`
+  - `src/gateway/amqp/message/tests.rs::properties_headers_exchange_and_key_come_back_exactly`
+  - `tests/gateway_amqp.rs::a_message_published_by_amqp_is_read_by_amqp_and_by_the_native_api`
+
+### UC-GTW-037
+
+**Case:** Queue arguments translate to topic settings (`x-message-ttl`, `x-expires`, `x-delivery-limit` N as `maxDeliveries` N+1, `x-dead-letter-exchange` to an existing queue) or are refused with `406` naming the argument; exchange types `direct`, `fanout`, `topic` and `headers` and their bindings become targets of the distributor; each failure of the client API becomes the reply code RabbitMQ would send ([39-gateway.md](39-gateway.md#amqp-0-9-1))  
+**Level:** U  
+**Tests:**
+  - `src/gateway/amqp/resources/tests.rs::the_queue_arguments_translate_or_are_refused_naming_the_argument`
+  - `src/gateway/amqp/resources/tests.rs::exchange_types_and_bindings_become_targets`
+  - `src/gateway/amqp/tests.rs::a_failure_of_the_client_api_becomes_the_reply_code_rabbitmq_would_send`
+
+### UC-GTW-038
+
+**Case:** The AMQP port only opens with `gateway.amqp.enabled` on; a message published by AMQP is read by AMQP and by the native API ([39-gateway.md](39-gateway.md#amqp-0-9-1))  
+**Level:** I  
+**Tests:**
+  - `tests/gateway_amqp.rs::the_amqp_port_only_opens_with_the_key_on`
+  - `tests/gateway_amqp.rs::a_message_published_by_amqp_is_read_by_amqp_and_by_the_native_api`
+
+### UC-GTW-039
+
+**Case:** `taba gateway check-amqp <file>` reads the definitions a RabbitMQ exported and, with the same rules as the gateway, lists as errors what it would refuse (queue arguments, exchange types, bindings to unknown exchanges, a dead-letter queue that is not declared, two queues stored as the same topic, a virtual host other than `/`) and as warnings what works differently (no `x-delivery-limit`, `x-message-ttl` without dead-letter, policies, order); it exits with 1 when there is an error and 2 when the file is not a definitions file ([39-gateway.md](39-gateway.md#before-migrating-check-amqp))  
+**Level:** U  
+**Tests:**
+  - `src/cli/tests.rs::gateway_check_amqp_takes_one_file`
+  - `src/gateway/amqp/check/tests.rs::definitions_the_gateway_accepts_have_no_error`
+  - `src/gateway/amqp/check/tests.rs::what_the_gateway_refuses_is_an_error_naming_the_resource`
+  - `src/gateway/amqp/check/tests.rs::a_file_that_is_not_definitions_is_an_error_of_its_own`
+
+### UC-GTW-040
+
+**Case:** The publications of an AMQP connection that arrive together for one target go in one batch call of the client API, with several batches in flight (up to 1000 messages per connection): each gets its confirm in the order it was published; a method after them (a `basic.get`) sees every publication before it; a publication to a missing exchange closes the channel with `404` after the ones before it are confirmed ([39-gateway.md](39-gateway.md#amqp-0-9-1))  
+**Level:** I  
+**Tests:**
+  - `tests/gateway_amqp.rs::the_publications_of_a_channel_are_in_flight_together_and_answered_in_order`
+

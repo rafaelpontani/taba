@@ -1,0 +1,28 @@
+# What the gateway refuses or does differently from RabbitMQ in queues and consuming (doc 39, section 5.5 of the plan).
+# Every refusal closes the channel at the declaration, naming the argument: failing at startup beats degrading in production.
+declareQueue name={p}-stream durable=true args=x-queue-type:str:stream => error=406 closed=channel
+declareQueue name={p}-prio durable=true args=x-max-priority:int:10 => error=406 closed=channel
+declareQueue name={p}-maxlen durable=true args=x-max-length:int:100 => error=406 closed=channel
+declareQueue name={p}-maxbytes durable=true args=x-max-length-bytes:int:1000 => error=406 closed=channel
+declareQueue name={p}-overflow durable=true args=x-overflow:str:reject-publish => error=406 closed=channel
+declareQueue name={p}-sac durable=true args=x-single-active-consumer:bool:true => error=406 closed=channel
+# A time to live below the minimum of a Taba topic (60 s).
+declareQueue name={p}-shortttl durable=true args=x-message-ttl:int:1000 => error=406 closed=channel
+# An exclusive queue with a name chosen by the application (another node would not know it; RMQ-14).
+declareQueue name={p}-excl exclusive=true => error=406 closed=channel
+# Two RabbitMQ names that become the same topic name are refused, never joined (RMQ-13).
+declareQueue name={p}.a_b durable=true => queue={p}.a_b
+declareQueue name={p}_a_b durable=true => error=406 closed=channel
+deleteQueue queue={p}.a_b
+# A short x-expires is rounded up to the minimum idle time of a volatile topic (60 s), not refused.
+declareQueue name={p}-shortexp args=x-expires:int:10000 => queue={p}-shortexp
+deleteQueue queue={p}-shortexp
+# No order between messages of a common queue (section 7 of the plan): 20 messages all arrive, in some order.
+declareQueue name={p}-order durable=true
+confirmSelect
+publishMany exchange= key={p}-order bodies=o01,o02,o03,o04,o05,o06,o07,o08,o09,o10,o11,o12,o13,o14,o15,o16,o17,o18,o19,o20 => ok=20
+drainAll queue={p}-order count=20 timeout=20 => count=20 sorted=o01,o02,o03,o04,o05,o06,o07,o08,o09,o10,o11,o12,o13,o14,o15,o16,o17,o18,o19,o20
+deleteQueue queue={p}-order
+# Transactions and direct reply-to are not implemented (540 closes the connection).
+txSelect => error=540 closed=connection
+consume queue=amq.rabbitmq.reply-to count=1 timeout=1 noAck=true => error=540 closed=connection
