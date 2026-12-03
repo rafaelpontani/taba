@@ -1,0 +1,19 @@
+{
+  "name": "taba-docs-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview",
+    "check": "node scripts/check-dist.mjs",
+    "check-examples": "node scripts/check-examples.mjs"
+  },
+  "devDependencies": {
+    "github-slugger": "2.0.0",
+    "vitepress": "1.6.4"
+  },
+  "overrides": {
+    "vite": "6.4.6"
+  }
+}

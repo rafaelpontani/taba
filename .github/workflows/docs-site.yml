@@ -1,0 +1,64 @@
+# The documentation site (site/, VitePress) published to GitHub Pages: https://rafaelpontani.github.io/taba/.
+# It shows the documentation of main, that is, of the last final version (D269), so it runs only on a push to main
+# that changes what the site is built from, and by hand. The pull requests build it in ci.yml (job docs-site).
+#
+# Before the first run the maintainer enables Pages with "Source: GitHub Actions" and restricts the github-pages
+# environment to main (doc/en-US/27-ci-cd.md#documentation-site).
+name: Documentation site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - doc/**
+      - openapi/**
+      - site/**
+      - connectors/*/examples/**
+      - connectors/rust/client/examples/**
+      - connectors/examples/**
+      - .github/workflows/docs-site.yml
+  workflow_dispatch:
+
+# One deployment at a time; a newer push waits for the running one instead of cancelling it halfway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci
+        working-directory: site
+      - run: npm run build
+        working-directory: site
+      - run: npm run check
+        working-directory: site
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/.vitepress/dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -3,7 +3,7 @@ title: Pending items
 summary: Everything that remains open in the project — design questions (D…), problems of logic, risk or limit (PRB-…) and the known limits, each with its evidence.
 type: reference
 status: partial
-verified-on: 2026-12-01 @ 29b8281
+verified-on: 2026-12-03 @ a5d95b8
 sources: [crates/taba-node/src, connectors, doc/en-US/30-decisions.md]
 ---
 
@@ -160,6 +160,15 @@ Found while adding `emptyDir` to the chart ([34-helm-chart.md](34-helm-chart.md#
 | Code | Effect | Proposal |
 |---|---|---|
 | **PRB-112** | **With `emptyDir`, the node measures the machine's disk, not the volume's limit.** Disk usage (`backup.disk.*`, `stats.disk.free-min`, `taba_storage_disk_free_bytes`) comes from the file system of `storage.dir`, which in an `emptyDir` is the machine's disk, shared with other pods. With `persistence.emptyDir.sizeLimit`, the kubelet evicts the pod that goes over the limit before the backup's eviction acts; without it, the node can fill the machine's disk | A node key with the volume's capacity (for example `storage.capacity`), which the chart would fill with the `sizeLimit` and which would replace the file system in the usage calculation. Until then: `memory.limit` to keep the backlog in memory, a `sizeLimit` with headroom and a disk alert on the machine |
+
+## Documentation site (new problems and limits)
+
+Found while building the site ([24-conventions.md](24-conventions.md#documentation-site), D266 to D274).
+
+| Code | Effect | Proposal |
+|---|---|---|
+| **PRB-124** | **The tutorials have no use-case cards.** The programs of tutorials 47 to 51 run against a node (`connectors/examples/run.sh`) and the pages are checked against them, but no `UC-…` card describes them and no test cites one, so the scoreboard of `uc_coverage` does not count them. A `# UC:` line in each program would also show up in the tutorial the reader copies | A card per tutorial, in a new use-case area, cited by a line of `run.sh`, with `uc_coverage` also reading the `.sh` files of `connectors/examples/` |
+| **PRB-125** | **The site runs VitePress 1.6.4 on a Vite it was not released with.** VitePress 1.x asks for Vite 5, whose last version has open advisories (`esbuild` and `vite`, all about the development server); `site/package.json` forces Vite 6.4.6 by `overrides`, which has none. The build, `npm run dev`, the language switcher and the code tabs were checked with it, but a VitePress update may not accept it | Remove the `overrides` when a final VitePress 2 comes out (`next` is `2.0.0-alpha`, on Vite 8), and check the build, the language switcher and the code tabs in a browser then |
 
 ## 1. Unblocked
 

@@ -9,6 +9,20 @@
 - [02 Quick start](02-quick-start.md): start one node or the three-node cluster, publish, consume, bring a node down
 - [03 Concepts](03-concepts.md): node, cluster, topic, message, block, ring, quorum, invisibility, ack on one page
 
+## Guides
+
+- [42 Install locally](42-install-local.md): one node with Docker, the three-node Compose cluster, built from the source, taba-cli, check and clean up
+- [43 Install on Kubernetes](43-install-kubernetes.md): the Helm chart, reaching the API, the root and admin tokens, check, upgrade and uninstall
+- [44 Scale](44-scale.md): how many nodes, adding and removing nodes (drain), KEDA autoscaling, upgrades without downtime
+- [45 Configure](45-configure.md): file, environment variables and the chart's config; the common keys; recipes for tokens, S3 backup and the gateways
+- [46 Architecture in brief](46-architecture-in-brief.md): equal nodes, hash ring, any node takes a call, quorum, self-healing, on one page
+- [47 Tutorial: first application](47-tutorial-first-app.md): create a queue, publish, consume and ack, in curl and the eight connectors
+- [48 Tutorial: work queue](48-tutorial-work-queue.md): invisibility, redelivery of a failed job, dead-letter queue
+- [49 Tutorial: pub/sub](49-tutorial-pub-sub.md): a distributor topic copies each publication to the queues of its prefix
+- [50 Tutorial: FIFO](50-tutorial-fifo.md): order per group and deduplication id
+- [51 Tutorial: batches](51-tutorial-batches.md): publish and ack many messages in one request each
+- [52 Tutorial: from SQS, SNS and RabbitMQ](52-tutorial-from-sqs-and-rabbitmq.md): the AWS SDK and RabbitMQ clients against the gateways
+
 ## How it works inside
 
 - [04 Architecture](04-architecture.md): layers (core ← storage ← engine ← cluster ← http ← node), the three ports, test traits, module map

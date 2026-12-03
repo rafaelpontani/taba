@@ -2,6 +2,8 @@
 
 Taba: open-source messaging (queues + pub/sub over one HTTP API, one Docker image, no coordinator).
 
+The documentation is also published as a site, built from these folders: **[rafaelpontani.github.io/taba](https://rafaelpontani.github.io/taba/)** (English) and **[rafaelpontani.github.io/taba/pt-BR](https://rafaelpontani.github.io/taba/pt-BR/)** (Português).
+
 Choose a language:
 
 | Language | Start here | LLM index |

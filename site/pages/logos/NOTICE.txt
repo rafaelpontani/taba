@@ -1,0 +1,6 @@
+# Logos of the home page
+
+The brand icons come from [Simple Icons](https://simpleicons.org/) 16.39.0 (CC0-1.0), each with the brand colour of
+the set written as `fill`. `queue.svg` (Amazon SQS and SNS, which have no icon there) and `taba-cli.svg` are drawn for this site. The names
+and logos are trademarks of their owners: the home page uses them only to say what Taba works with, and says that
+Taba is not affiliated with them.

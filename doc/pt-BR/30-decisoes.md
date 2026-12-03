@@ -3,7 +3,7 @@ título: Decisões
 resumo: O registro das decisões já tomadas, por tema, com o código estável de cada dúvida (D…) e onde está descrita, e os problemas já resolvidos (PRB-…) — o "porquê" por trás do que os outros documentos descrevem.
 tipo: referência
 status: estável
-verificado-em: 2026-12-02 @ f13faa3
+verificado-em: 2026-12-03 @ a5d95b8
 fontes: [crates/taba-node/src, connectors, .github/workflows, doc/pt-BR/31-pendencias.md]
 ---
 
@@ -403,6 +403,22 @@ Decidido no plano do gateway como `RMQ-01` a `RMQ-29` (códigos só do plano, ci
 | D263 | **Os protocolos de broker têm uma suíte de contrato própria, `connectors/gateway-contract-broker/`, com o protocolo como parâmetro e o broker real como referência** (RMQ-04, RMQ-26): os clients nativos de seis linguagens rodam os mesmos cenários no Taba e no RabbitMQ 3.13 e 4.4, sem linha pulada; uma diferença do Taba vai para `scenarios/amqp/taba/`. Job de CI `gateway-contract-broker` | [39](39-gateway.md#testes) |
 | D264 | **As contagens do `queue.declare-ok` são aproximadas**: as mensagens das estatísticas da fila, os consumidores do nó da conexão (RMQ-29); o PRB-093 fica fora | [39](39-gateway.md#declarações) |
 | D265 | **O trabalho de uma conexão AMQP que não precisa da ordem dela roda em lotes e em tasks próprias** (RMQ-21). A API do cliente roda no processo do nó, então uma chamada esperada pela conexão roda no único núcleo da task da conexão: as publicações que chegam juntas para um destino vão num `POST …/messages/batch` (até 100 mensagens e 4 MB, no máximo 8 lotes em voo e 1000 mensagens por conexão, cada lote na sua task), e os confirms e returns saem na ordem em que foram publicadas; os `basic.ack` que chegam juntos e os acks das entregas `no_ack` são uma chamada de lote numa task própria, e o crédito de um consumidor volta quando os acks dele são liquidados. Qualquer outro método espera todos eles antes, então vê o efeito deles. Um lote sai assim que nada mais chegou, sem espera fixa. Medido com o OMB num nó (4 núcleos, `max-rate-1kb`): de cerca de 2.700 para 21.000 msg/s, contra 13.900 do RabbitMQ 3.13 com os mesmos limites ([38](38-benchmarks.md#resultados)) | [39](39-gateway.md#como-uma-conexão-é-atendida) |
+
+## O site da documentação (D266 a D274)
+
+Decidido com o mantenedor no plano do site (2026-12-03) e na sua implementação.
+
+| Código | Decisão | Onde |
+|---|---|---|
+| D266 | **O site é montado pelo VitePress lendo `doc/` onde está**: `doc/` continua sendo a fonte e continua legível no GitHub, e o site não muda nada nele (links, âncoras e títulos são adaptados por plugins de `site/.vitepress/`). Ficaram de fora o Jekyll (busca e idiomas à mão), o MkDocs Material (em modo de manutenção), o Docusaurus (o MDX quebra em `<` e `{` soltos) e o Starlight (o conteúdo teria de mudar de lugar) | [24](24-convencoes.md#site-da-documentação) |
+| D267 | **O endereço é o do GitHub: `https://rafaelpontani.github.io/taba/`** (`base: '/taba/'`), inglês na raiz e português em `/taba/pt-BR/`; domínio próprio fica para depois (muda o `base`) | [24](24-convencoes.md#site-da-documentação) |
+| D268 | **Cinco abas, cada uma com o seu menu: Instalação, Arquitetura, Tutoriais, Documentação, API.** Uma página tem uma URL, na aba dona dela (`/taba/<aba>/<nome do arquivo>`), e pode aparecer em outros menus; uma tabela (`site/.vitepress/sections.mts`) guarda donos e grupos, e o build falha se uma página não estiver em nenhum menu | [24](24-convencoes.md#site-da-documentação) |
+| D269 | **Só `main` é publicada** (a documentação da última versão final), pelo `docs-site.yml`; um pull request monta e confere o site (job `docs-site`) mas não publica nada, e não há prévia de `release` | [27](27-ci-cd.md#site-da-documentação) |
+| D270 | **A aba Instalação são quatro guias curtos, nesta ordem: local para desenvolvedores, Kubernetes, escalar, configurar** (42 a 45), que remetem à referência (22, 23, 34, 35) em vez de repeti-la | [42](42-instalacao-local.md) |
+| D271 | **A aba Arquitetura é uma página extremamente simples** (46: um diagrama e cinco ideias); o detalhe continua em 03, 04, 06, 07, 08 e 37, em "Para ir além" | [46](46-arquitetura-resumida.md) |
+| D272 | **Os tutoriais mostram programas que rodam.** Cada linguagem é um `#### Rótulo` e um bloco de código entre marcadores `<!-- tabs -->` (sequência no GitHub, abas no site); o código são os arquivos de `connectors/<linguagem>/examples/`, o `site/scripts/check-examples.mjs` mantém as páginas iguais aos arquivos e o `connectors/examples/run.sh` os roda contra um nó em curl e nos oito conectores (job `connector-contract`) | [24](24-convencoes.md#site-da-documentação) |
+| D273 | **A troca de idioma pareia as páginas pelo prefixo `NN`** (os nomes diferem por idioma); o `resumo` é a descrição da página e `status`, `verificado-em` e `fontes` são um selo no topo | [24](24-convencoes.md#site-da-documentação) |
+| D274 | **A referência da API é desenhada pelo próprio site a partir de `openapi/*.json`** (`site/.vitepress/openapi.mts`: uma seção por tag, um título por operação, parâmetros, respostas e schemas em tabelas), dentro do tema e da busca, sem dependência a mais; ficaram de fora o `vitepress-openapi`, o Scalar e o Redoc. Os JSON também são servidos para download | [15](15-api-visao-geral.md) |
 
 ## Problemas resolvidos (PRB)
 
