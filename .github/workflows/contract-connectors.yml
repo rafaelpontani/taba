@@ -23,6 +23,9 @@ jobs:
           persist-credentials: false
       - name: Contract tests (all connectors)
         run: connectors/contract/run.sh
+      # The programs of the tutorials (doc 47 to 51) in curl and the eight connectors, on the same node image.
+      - name: Tutorial programs (all languages)
+        run: connectors/examples/run.sh
       # The node image the contract tests built (taba:local) runs the provider's acceptance tests, with Terraform and
       # with OpenTofu.
       - name: Terraform provider against a node

@@ -70,3 +70,13 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     commit-message: { prefix: chore }
+
+  # The documentation site (site/: VitePress). Nothing that is published as a version is built from it, so `chore`.
+  - package-ecosystem: npm
+    directory: /site
+    target-branch: release
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: chore }
+    groups:
+      docs-site: { patterns: ["*"] }
