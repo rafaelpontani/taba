@@ -8,6 +8,8 @@
 
 **Taba** is a **messaging suite built for efficiency**: queues (like SQS), FIFO queues and pub/sub (like SNS) behind one HTTP API, from **a single Docker image** and with **no external dependencies** (no coordinator, no database, no separate broker). It **manages itself**: add a node and the cluster rebalances; remove one and it hands its work over before leaving, with no downtime; a node that fails is voted out and rejoins by itself. Every message is replicated across nodes and kept in memory, with a **continuous backup to S3**. A **Helm chart**, a **terminal UI** and published packages come with it.
 
+**Bring the code you already have.** An application written for the **AWS SDK (SQS and SNS)** or for a **RabbitMQ client (AMQP 0-9-1)** runs on Taba **without changing a line**: you change the endpoint, not the code ([how](#keep-your-code-sqs-sns-and-rabbitmq-clients)).
+
 Its goal is to do the work of a message broker with **few resources**: little CPU and memory per message, few machines, and little time spent operating it. If you want to get away from per-message billing, from a cluster of brokers to operate, or from depending on a cloud, Taba is for you.
 
 ## Messaging, not streaming
@@ -35,8 +37,27 @@ That is why Taba is measured [against brokers of the same class](doc/en-US/38-be
 | **Durability** | Each message is confirmed by a **quorum** of nodes (3 copies by default) and backed up **continuously to S3** (AWS, SeaweedFS, MinIO, Ceph...) |
 | **Deployment** | One Docker image (58 MB), Docker Compose, or the **Helm chart** at `oci://ghcr.io/rafaelpontani/charts/taba` |
 | **Operation** | `taba-cli`, a command line with a **full-screen terminal UI** (cluster health, topics, queue charts), plus Prometheus and OpenTelemetry metrics |
-| **Clients** | Plain HTTP from any language; ready connectors for **Java, C#/.NET, Python, PHP, Ruby, Node.js, Go and Rust** (published on crates.io, nuget.org, npm, PyPI, RubyGems, Maven Central and the Go module proxy: [official packages](#official-packages)), all with no dependencies, plus a driver for the [OpenMessaging Benchmark](connectors/omb/README.md). Applications that use the **AWS SDK (SQS and SNS)** connect with no code change ([gateway](#use-the-aws-sdk-without-changing-your-code)) |
+| **Compatibility** | Applications written for the **AWS SDK (SQS and SNS)** or for a **RabbitMQ client (AMQP 0-9-1)** connect with no code change: only the endpoint changes ([SQS and SNS](#use-the-aws-sdk-without-changing-your-code), [AMQP 0-9-1](#use-a-rabbitmq-client-amqp-0-9-1)) |
+| **Clients** | Plain HTTP from any language; ready connectors for **Java, C#/.NET, Python, PHP, Ruby, Node.js, Go and Rust** (published on crates.io, nuget.org, npm, PyPI, RubyGems, Maven Central and the Go module proxy: [official packages](#official-packages)), all with no dependencies, plus a driver for the [OpenMessaging Benchmark](connectors/omb/README.md) |
 | **License** | Server AGPLv3, connectors Apache-2.0 |
+
+## Keep your code: SQS, SNS and RabbitMQ clients
+
+Moving to another broker usually means rewriting every producer and every consumer. Moving to Taba does not: the node speaks the wire protocols your applications already use, and every queue they create is an ordinary Taba queue, replicated by quorum and backed up to S3.
+
+| Your application uses | Point it at Taba | What changes |
+|---|---|---|
+| **Amazon SQS and SNS**, through the AWS SDK (C#, Java, Python, Node.js, Go, Rust) | `AWS_ENDPOINT_URL_SQS=http://taba:9324` | The endpoint and the access key ([how](#use-the-aws-sdk-without-changing-your-code)) |
+| **RabbitMQ**, through an AMQP 0-9-1 client (`RabbitMQ.Client`, `amqp-client`, `pika`, `amqplib`, `amqp091-go`, `lapin`) | `amqp://any-user:<token>@taba:5672/` | The URI; the password is a Taba token ([how](#use-a-rabbitmq-client-amqp-0-9-1)) |
+| Nothing yet | `http://taba:8080`, or a connector in eight languages | You start with the native API ([how](#try-it-in-a-minute)) |
+
+- **Faster than the broker it replaces.** On the same 4 cores, a RabbitMQ application publishing through the AMQP gateway of Taba reached **21,000 messages per second, 1.5 times RabbitMQ itself** (13,900), with a lower p99 latency at 10,000 per second ([the run](doc/en-US/38-benchmarks.md#through-the-amqp-gateway)).
+- **Proven against the original.** The same scenarios run with the native client of each language against Taba and against the reference: RabbitMQ 3.13 and 4.4 for AMQP, the ElasticMQ and moto emulators for SQS and SNS. Every line has to pass on both ([AMQP](connectors/gateway-contract-broker/README.md), [SQS and SNS](connectors/gateway-contract/README.md)).
+- **No surprise in production.** What has no faithful translation (a FIFO SNS topic, a RabbitMQ priority queue or stream) is **refused with an explicit error** when it is declared, never accepted and quietly degraded. Before migrating from RabbitMQ, `taba gateway check-amqp` reads the definitions you exported and lists what would be refused.
+- **Nothing more to run.** The gateways are inside every node, in the same image: no sidecar, no proxy, no state of their own. Any node serves any connection.
+- **One system, several doors.** The queues an SDK or a RabbitMQ client creates are seen by `taba-cli`, the terminal UI, the metrics and the native connectors, so you can migrate one service at a time.
+
+Amazon SQS, Amazon SNS and RabbitMQ are trademarks of their owners; Taba is not affiliated with them.
 
 ## Why Taba
 
@@ -115,6 +136,7 @@ Systems of the same class, the message brokers ([why streaming platforms are not
 | **Where it runs** | Anywhere: machine, VM, Docker, Kubernetes | AWS only | Wherever you host it, or as a managed service | Wherever you host it, or as a managed service |
 | **What to run** | The same image on 3 nodes (1 for dev) | Nothing (managed) | A broker (more nodes for high availability) | A server (3 or more for replicated streams) |
 | **Queue and pub/sub** | In the same HTTP API | Two separate services | Queues and exchanges | Subjects, streams and consumers |
+| **Protocols your code already speaks** | HTTP, **SQS and SNS** (AWS SDK) and **AMQP 0-9-1** (RabbitMQ clients) | SQS and SNS | AMQP 0-9-1, and others by plugin (MQTT, STOMP, AMQP 1.0) | NATS, and MQTT |
 | **Work per message** | Ack, redelivery, dead-letter and expiry per message, in the broker | Per message, in the service | Ack, redelivery and dead-letter per message, in the broker | Ack and redelivery per message; no dead-letter queue (an advisory when the attempts run out) |
 | **High availability** | Built in: replication by quorum, vote and automatic rejoin | Managed by AWS | Quorum queues on a cluster | Streams replicated by Raft |
 | **Scaling** | Add or remove a node: it rebalances by itself | Automatic (managed) | Nodes in the cluster; queue leaders rebalanced by command | Servers in the cluster; streams placed when created and moved by command |
@@ -138,6 +160,8 @@ Systems of the same class, the message brokers ([why streaming platforms are not
 
 **Can my application that uses Amazon SQS or SNS use Taba?** Yes, with the gateway of the node: you change the endpoint of the SDK and keep the code ([how, with examples in six languages](#use-the-aws-sdk-without-changing-your-code)). It covers SQS (standard and FIFO) and SNS topics that publish to those queues; what is not covered is listed there.
 
+**Can my RabbitMQ application use Taba?** Yes, with the AMQP 0-9-1 gateway of the node: you point the connection URI at Taba, with a Taba token as the password, and keep the code ([how, with examples in six languages](#use-a-rabbitmq-client-amqp-0-9-1)). It covers work queues, `direct`, `fanout`, `topic` and `headers` exchanges, publisher confirms, dead-letter and TTL. A Taba queue does not keep the order of a RabbitMQ queue, and priorities, streams and transactions are refused: `taba gateway check-amqp` tells you before you migrate.
+
 **Is it in production?** Yes. Every version is published to Docker Hub, GHCR, crates.io, nuget.org, npm, PyPI, RubyGems, Maven Central, the Go module proxy, the Terraform and OpenTofu registries and GitHub Releases ([official packages](#official-packages)), signed and with provenance ([Verifying a release](#verifying-a-release)).
 
 ## Limits
@@ -151,7 +175,7 @@ What limits a Taba cluster is the hardware you give it, not a fixed number:
 
 What Taba does not do:
 
-- **Not a protocol replacement, except the AWS one:** Taba speaks HTTP, and an optional gateway speaks the **SQS and SNS** protocols ([above](#use-the-aws-sdk-without-changing-your-code), with its limits). A second gateway speaks **AMQP 0-9-1** for RabbitMQ clients ([below](#use-a-rabbitmq-client-amqp-0-9-1)), for work queues, `fanout`, routing by key, dead-letter and TTL; there is no MQTT yet.
+- **Not every protocol:** Taba speaks HTTP, **SQS and SNS** ([below](#use-the-aws-sdk-without-changing-your-code)) and **AMQP 0-9-1** ([below](#use-a-rabbitmq-client-amqp-0-9-1)), each gateway with its limits. MQTT, STOMP, AMQP 1.0 and the Kafka protocol are not served.
 - **Not a streaming platform:** stream processing and replaying message history are out of scope ([Messaging, not streaming](#messaging-not-streaming)). For queues and pub/sub, yes; for re-reading the past, no.
 - **Out of scope for now:** a web interface, advanced authentication (OAuth/OIDC) and multi-region.
 - **Still to come:** the packages of the Java, Node.js, Python, Go, PHP and Ruby connectors (today the files of Node.js, Python, Ruby, Java and PHP are attached to each [Release](https://github.com/rafaelpontani/taba/releases) and Go is read from the repository: [how to install](doc/en-US/21-connectors.md#using-the-connectors-before-they-are-published)). See the [roadmap](doc/en-US/32-roadmap.md) and the [known issues](doc/en-US/36-known-issues.md).
@@ -483,7 +507,128 @@ taba-cli consume orders --wait 5 --ack
 
 ## Use a RabbitMQ client (AMQP 0-9-1)
 
-An application written for a RabbitMQ client (`RabbitMQ.Client`, `amqp-client`, `pika`, `amqplib`, `amqp091-go`, `lapin`) can connect to Taba on port `5672`, with a Taba token as the password: `amqp://any-user:<token>@localhost:5672/`. The gateway is in the node, **off by default** (`gateway.amqp.enabled`; on in the Compose example), and every queue and exchange is an ordinary Taba topic. It covers a profile: work queues, `direct`/`fanout`/`topic`/`headers` exchanges, publisher confirms, `basic.consume` and `basic.get`, dead-letter and TTL. What has no faithful translation (strict queue order, priorities, streams, length limits, transactions, direct reply-to) is **refused when declared**, never silently degraded. Before migrating, `taba gateway check-amqp <definitions.json>` reads the definitions your RabbitMQ exported and lists what would be refused. Everything, with the differences, is in [doc 39](doc/en-US/39-gateway.md#amqp-0-9-1).
+An application written for **RabbitMQ** can run on Taba by **changing only the connection URI**. The node has a gateway that speaks AMQP 0-9-1, the protocol of every RabbitMQ client, and turns each method into a call to the client API: a queue is a Taba queue, an exchange is a distributor, a binding is a target of that distributor. They are replicated by quorum, backed up to S3 and reachable by the native API and the connectors as well. The gateway is part of the node and of the image, **off by default** (`gateway.amqp.enabled`), on port `5672`, and the password is a **Taba token**:
+
+```
+amqp://any-user:<Taba token>@taba.example.com:5672/
+```
+
+**Advantages**
+- **No code change, no new client:** the client you already use keeps working: `RabbitMQ.Client` (C#), `amqp-client` (Java), `pika` (Python), `amqplib` (Node.js), `amqp091-go` and the older `streadway/amqp` (Go) and `lapin` (Rust), in current and older versions. The same scenarios run with each of them against Taba and against RabbitMQ 3.13 and 4.4 in [the broker contract tests](connectors/gateway-contract-broker/README.md), with no line skipped.
+- **More throughput on the same machine:** on 4 cores and 3 GB, one connection publishing with confirms reached **21,017 messages per second through Taba, against 13,936 on RabbitMQ** with quorum queues; at 10,000 per second both keep up, with a p99 of 1.2 s against 2.2 s ([the run](doc/en-US/38-benchmarks.md#through-the-amqp-gateway)).
+- **A cluster that runs itself:** no Erlang cluster to operate, no queue leaders to rebalance by command, no mirrored or quorum queue to tune. Add a node and it takes its share; remove one and it drains first; the messages go to S3 continuously.
+- **Work queues, pub/sub and routing:** the default exchange, `direct`, `fanout`, `topic` and `headers` exchanges, `exchange.bind`, publisher confirms, `basic.qos`, `basic.consume` and `basic.get`, `mandatory` with `basic.return`, requeue, dead-letter (`x-dead-letter-routing-key`, with the `x-death` header), `x-message-ttl`, `x-delivery-limit`, per-message `expiration` and server-named queues for RPC.
+- **Know before you migrate:** `taba gateway check-amqp <definitions.json>` reads what your RabbitMQ exported (`rabbitmqctl export_definitions`) and prints as errors what Taba would refuse and as warnings what works differently. It needs no node.
+
+**Limitations** (each refusal is an explicit error that names the argument, never silently ignored; all of them in [doc 39](doc/en-US/39-gateway.md#differences-from-rabbitmq))
+- **A Taba queue does not keep the order of a RabbitMQ queue**: the messages are spread over the cluster. An application that depends on order (one consumer with `prefetch 1` is the usual sign) processes in another order without any error. A FIFO queue keeps the order per group, but cannot be declared through AMQP.
+- Priorities (`x-max-priority`), streams, length limits (`x-max-length`), `x-single-active-consumer`, transactions (`tx.select`), direct reply-to, plugin exchange types and `alternate-exchange` are **refused**.
+- The dead-letter goes to one queue through the default exchange (`x-dead-letter-exchange: ""`), declared before its source; an expired message is deleted, not dead-lettered. `x-message-ttl` starts at 60 s, and a queue without `x-delivery-limit` takes 1000 deliveries (RabbitMQ 4 takes 20).
+- There are no users and no virtual hosts: the password is a token, with its permissions and topic prefixes, and the only vhost is `/`. Policies are not read: declare the arguments.
+
+### Run it with AMQP
+
+With the [Docker Compose cluster](#try-it-in-a-minute) the gateway is **already on**, on `localhost:5672` (HAProxy in front of the three nodes), with the root token as the password. It is only for trying Taba:
+
+```bash
+docker compose up -d
+TOKEN=$(docker compose run --rm --entrypoint cat taba-cli /secrets/root-token)   # Git Bash: prefix MSYS_NO_PATHCONV=1
+export AMQP_URL="amqp://taba:$TOKEN@localhost:5672/"
+```
+
+Or one node for development (no authentication, so any user and password are accepted, `guest:guest` included; it must never face a network):
+
+```bash
+docker run -d --name taba-dev -p 8080:8080 -p 5672:5672 \
+  -e TABA_REPLICATION_FACTOR=1 -e TABA_GATEWAY_AMQP_ENABLED=true \
+  rafaelpontani/taba
+export AMQP_URL="amqp://guest:guest@localhost:5672/"
+```
+
+With the [Helm chart](#run-it-on-kubernetes-helm), `--set gateway.amqp.enabled=true` opens the port on the pods and creates the Service `<release>-amqp` (AMQP is long-lived TCP, so it does not go through the Ingress; `--set gateway.amqp.service.type=LoadBalancer` exposes it alone, without the API). TLS is best ended at the load balancer; `gateway.amqp.tls.secretName` serves AMQPS on the node itself, on `5671`. Every key is in [the configuration](doc/en-US/22-configuration.md#amqp-0-9-1-gateway) and [the chart](doc/en-US/34-helm-chart.md).
+
+### Connect a RabbitMQ client
+
+In every example the queue is called `orders`: that is the AMQP queue name and also the name of the Taba queue, so `taba-cli consume orders` reads the same messages. A message published to the default exchange with no properties and no headers is stored exactly as it was sent; any other keeps its properties and headers in an envelope that the AMQP clients get back intact ([how](doc/en-US/39-gateway.md#messages)).
+
+```python
+# Python (pika)
+import os, pika
+conn = pika.BlockingConnection(pika.URLParameters(os.environ["AMQP_URL"]))
+ch = conn.channel()
+ch.confirm_delivery()                                        # publisher confirms: the publish returns once the cluster stored it
+ch.queue_declare(queue="orders", durable=True)
+ch.basic_publish(exchange="", routing_key="orders", body=b'{"order": 9001}')
+method, props, body = ch.basic_get(queue="orders")
+ch.basic_ack(method.delivery_tag)
+
+# pub/sub: a fanout exchange copies each publication to every bound queue
+ch.exchange_declare(exchange="events", exchange_type="fanout")
+ch.queue_declare(queue="audit", durable=True)
+ch.queue_bind(queue="audit", exchange="events")
+ch.basic_publish(exchange="events", routing_key="", body=b"order created")
+```
+
+```javascript
+// Node.js (amqplib)
+import amqp from "amqplib";
+const conn = await amqp.connect(process.env.AMQP_URL);
+const ch = await conn.createConfirmChannel();
+await ch.assertQueue("orders", { durable: true });
+ch.sendToQueue("orders", Buffer.from("hello"));
+await ch.waitForConfirms();
+await ch.consume("orders", (m) => { console.log(m.content.toString()); ch.ack(m); });
+```
+
+```java
+// Java (com.rabbitmq:amqp-client)
+ConnectionFactory factory = new ConnectionFactory();
+factory.setUri(System.getenv("AMQP_URL"));
+try (Connection conn = factory.newConnection(); Channel ch = conn.createChannel()) {
+    ch.queueDeclare("orders", true, false, false, null);
+    ch.basicPublish("", "orders", null, "hello".getBytes(StandardCharsets.UTF_8));
+    GetResponse m = ch.basicGet("orders", false);
+    ch.basicAck(m.getEnvelope().getDeliveryTag(), false);
+}
+```
+
+```csharp
+// C# (RabbitMQ.Client 7)
+var factory = new ConnectionFactory { Uri = new Uri(Environment.GetEnvironmentVariable("AMQP_URL")) };
+await using var conn = await factory.CreateConnectionAsync();
+await using var ch = await conn.CreateChannelAsync();
+await ch.QueueDeclareAsync("orders", durable: true, exclusive: false, autoDelete: false);
+await ch.BasicPublishAsync("", "orders", Encoding.UTF8.GetBytes("hello"));
+```
+
+```go
+// Go (github.com/rabbitmq/amqp091-go)
+conn, _ := amqp.Dial(os.Getenv("AMQP_URL"))
+ch, _ := conn.Channel()
+ch.QueueDeclare("orders", true, false, false, false, nil)
+ch.PublishWithContext(ctx, "", "orders", false, false, amqp.Publishing{Body: []byte("hello")})
+```
+
+```rust
+// Rust (lapin)
+let conn = Connection::connect(&std::env::var("AMQP_URL")?, ConnectionProperties::default()).await?;
+let ch = conn.create_channel().await?;
+ch.queue_declare("orders".into(), QueueDeclareOptions { durable: true, ..Default::default() }, FieldTable::default()).await?;
+ch.basic_publish("".into(), "orders".into(), BasicPublishOptions::default(), b"hello", BasicProperties::default()).await?.await?;
+```
+
+And the same queue with no AMQP client at all, through the native API:
+
+```bash
+taba-cli consume orders --wait 5 --ack
+```
+
+Before moving a RabbitMQ that already runs, check its definitions:
+
+```bash
+rabbitmqctl export_definitions /tmp/definitions.json
+docker run --rm -v /tmp/definitions.json:/definitions.json rafaelpontani/taba gateway check-amqp /definitions.json
+```
 
 ## How it works inside
 
