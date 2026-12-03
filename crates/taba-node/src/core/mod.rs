@@ -8,6 +8,7 @@ pub mod error;
 pub mod id;
 pub mod pagination;
 pub mod ring;
+pub mod routing;
 pub mod time;
 pub mod token;
 pub mod topic;

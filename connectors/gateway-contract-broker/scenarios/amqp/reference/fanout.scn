@@ -1,0 +1,52 @@
+# fanout exchanges: bind, unbind, the exclusive queue named by the server (pub/sub), redeclare and the reserved names.
+declareExchange name={p}-fan type=fanout durable=true
+declareExchange name={p}-fan type=fanout durable=true
+declareExchange name={p}-fan type=fanout passive=true
+declareQueue name={p}-fa durable=true
+declareQueue name={p}-fb durable=true
+bindQueue queue={p}-fa exchange={p}-fan key=
+bindQueue queue={p}-fb exchange={p}-fan key=ignored
+confirmSelect
+publish exchange={p}-fan key=any body=f1 => confirmed=true
+get queue={p}-fa noAck=true => body=f1 exchange={p}-fan routingKey=any redelivered=false
+get queue={p}-fb noAck=true => body=f1 exchange={p}-fan routingKey=any
+# The same binding twice is one binding.
+bindQueue queue={p}-fa exchange={p}-fan key=
+publish exchange={p}-fan key=any body=f2 => confirmed=true
+get queue={p}-fa noAck=true => body=f2
+get queue={p}-fa => empty=true
+get queue={p}-fb noAck=true => body=f2
+unbindQueue queue={p}-fb exchange={p}-fan key=ignored
+publish exchange={p}-fan key=any body=f3 => confirmed=true
+get queue={p}-fa noAck=true => body=f3
+get queue={p}-fb => empty=true
+# An exchange with no queue: dropped, or returned with mandatory.
+declareExchange name={p}-empty type=fanout
+confirmSelect
+publish exchange={p}-empty key=k body=none mandatory=true => confirmed=true returned=true replyCode=312
+publish exchange={p}-empty key=k body=none => confirmed=true returned=false
+# Pub/sub with a queue named by the server, exclusive to the connection.
+declareQueue name= exclusive=true autoDelete=true as=anon => queue~amq.gen-
+bindQueue queue=$anon.queue exchange={p}-fan key=
+publish exchange={p}-fan key=any body=f4 => confirmed=true
+get queue=$anon.queue noAck=true => body=f4 exchange={p}-fan
+get queue={p}-fa noAck=true => body=f4
+# The queue goes with the connection that declared it (useCredentials closes the connection and opens a new one).
+useCredentials name=ok
+declareQueue name=$anon.queue passive=true => error=404 closed=channel
+# The amq.fanout exchange is there already.
+bindQueue queue={p}-fa exchange=amq.fanout key=
+declareExchange name=amq.fanout type=fanout passive=true
+unbindQueue queue={p}-fa exchange=amq.fanout key=
+# Redeclare with another type, a missing exchange, the reserved names, the default exchange.
+declareExchange name={p}-fan type=direct durable=true => error=406 closed=channel
+declareExchange name={p}-missing type=fanout passive=true => error=404 closed=channel
+declareExchange name=amq.{p} type=fanout => error=403 closed=channel
+bindQueue queue={p}-fa exchange= key={p}-fa => error=403 closed=channel
+bindQueue queue={p}-fa exchange={p}-missing key= => error=404 closed=channel
+bindQueue queue={p}-nosuchqueue exchange={p}-fan key= => error=404 closed=channel
+deleteExchange name={p}-fan
+declareExchange name={p}-fan type=fanout passive=true => error=404 closed=channel
+deleteExchange name={p}-empty
+deleteQueue queue={p}-fa
+deleteQueue queue={p}-fb

@@ -37,6 +37,7 @@ Prerequisites: Kubernetes 1.27+, a default `StorageClass` (one volume per node) 
 | `PodDisruptionBudget` | At most 1 node unavailable |
 | `Ingress` | Optional (`ingress.enabled`) |
 | `Service` `<release>-gateway` | Optional (`gateway.sqs.enabled` or `gateway.sns.enabled`): the gateway port (9324, SQS and SNS), the endpoint of the applications that use the AWS SDK ([39-gateway.md](39-gateway.md)) |
+| `Service` `<release>-amqp` | Optional (`gateway.amqp.enabled`): the AMQP port (5672, and 5671 with `gateway.amqp.tls.secretName`), with its own type, annotations and source ranges ([39-gateway.md](39-gateway.md#amqp-0-9-1)) |
 
 | SeaweedFS (`StatefulSet`, `Service`, `Secret`, bucket Job) | Optional (`seaweedfs.enabled`) |
 | Prometheus or Telegraf (`Deployment`, `ConfigMap`, RBAC) or `ServiceMonitor` | Optional (`collector.type`) |
@@ -162,6 +163,27 @@ gateway:
 - The chart sets `gateway.sqs.*`, `gateway.sns.*`, `gateway.aws.port` and `gateway.aws.credentials-file` by environment variable and mounts the Secret at `/etc/taba/gateway`. The file is `{"<accessKeyId>": {"secret": "...", "token": "tb_..."}}` ([39-gateway.md](39-gateway.md)); the chart does not create it, because the keys belong to the applications.
 - The Service `<release>-gateway` takes `service.type` and `service.annotations` from the API Service. The `NetworkPolicy` lets the port in from `networkPolicy.apiFrom`. Each protocol turns on by itself; the port, the Service and the credentials Secret exist when either is on.
 - Set `publicUrl` to the address the applications reach (Service, Ingress or load balancer): the `QueueUrl` the gateway returns points there. An Ingress for it is not created.
+
+### AMQP 0-9-1 gateway (doc 39)
+
+```yaml
+gateway:
+  amqp:
+    enabled: true                     # off by default; opens the port on the pods and creates the Service <release>-amqp
+    port: 5672                        # gateway.amqp.port
+    service:
+      type: LoadBalancer              # its own, not the API's: TCP does not go through the Ingress
+      annotations: {}
+      loadBalancerClass: ""
+      loadBalancerSourceRanges: []
+    tls:
+      secretName: taba-amqps          # optional: a kubernetes.io/tls Secret turns on AMQPS on the node
+      port: 5671                      # gateway.amqp.tls-port
+```
+
+- The chart sets `gateway.amqp.enabled`, `gateway.amqp.port` and, with `tls.secretName`, `gateway.amqp.tls-port`, `gateway.amqp.tls.cert-file` and `gateway.amqp.tls.key-file` by environment variable, and mounts the Secret at `/etc/taba/amqp-tls`. The password of a connection is a Taba token; there is no credentials Secret.
+- The Service `<release>-amqp` points to the same pods as the API (D250); it is not a separate instance. The `NetworkPolicy` lets the AMQP ports in from `networkPolicy.apiFrom`. TLS at the load balancer is the recommendation; a renewed certificate on the node needs a rolling restart (PRB-117).
+- `deploy/helm/taba/ci/gateway-amqp.yaml` is the rendering checked by `00-static.sh`.
 
 ### S3 backup (doc 33)
 

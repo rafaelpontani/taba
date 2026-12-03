@@ -1,0 +1,8 @@
+{
+  "name": "taba-gateway-contract-amqp-node-current",
+  "private": true,
+  "description": "amqplib used by the broker gateway contract driver (variant current).",
+  "dependencies": {
+    "amqplib": "2.4.3"
+  }
+}

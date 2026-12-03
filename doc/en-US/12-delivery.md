@@ -3,7 +3,7 @@ title: Message delivery
 summary: How Taba delivers, confirms and redelivers messages — invisibility, ready list, delivery owner, long polling, node channel, ack, delivery limit, dead-letter and fair delivery across groups.
 type: explanation
 status: stable
-verified-on: 2026-12-01 @ 29b8281
+verified-on: 2026-12-02 @ f13faa3
 sources: [crates/taba-node/src/engine/messages, crates/taba-node/src/engine/messages/index, crates/taba-node/src/cluster/replication/messages_api.rs, crates/taba-node/src/cluster/replication/signals.rs, crates/taba-node/src/cluster/channel, crates/taba-node/src/http/messages]
 ---
 
@@ -213,6 +213,19 @@ PUT .../visibility {"visibilityTimeout":0}   →  200
 GET dl/messages  →  {"messages":[]}
 GET dl-dead-letter/messages → {"messages":[{… "deadLetteredAt":"…","deadLetterReason":"max-deliveries"}]}
 ```
+
+## Dead-letter on request
+
+A consumer may send delivered messages to the dead-letter **now**, without waiting for `maxDeliveries`: `POST /topics/{topic}/messages/dead-letter` with the `id` and `receiptToken` of each delivery ([16-client-api.md](16-client-api.md#dead-letter-on-request-post-messagesdead-letter)). It is the `reject` without requeue of AMQP. The move is **the same the owner makes** at the limit (one register + commit, by quorum, the same `id`), so it is atomic, and the message gains `deadLetterReason` `rejected` (or `max-deliveries`, when the request says so). A receipt that is no longer valid is `409 message.stale-receipt` for that item; not on a FIFO queue nor on a dead-letter (`400 validation.not-applicable`). Permission `consume`.
+
+## Pushed delivery: the stream core
+
+Long polling answers one request; a long-lived connection (the AMQP gateway, and later MQTT) needs deliveries **pushed** as they become ready, from many queues at once, never more than the consumer can hold. That is the **stream core** (`engine/stream`), which the client API also uses:
+
+- A **session** holds **subscriptions**, each a queue, a visibility and a **credit** (how many deliveries it may still receive). It waits for any of them with one wake-up: a new message in any of its queues (the same notices of the owners that long polling uses), credit given back, a subscription changed.
+- Each round takes what is ready from each subscription with credit, with the same take as `GET` (on one node or in the cluster), and hands out the deliveries; a queue that disappears ends only its own subscription. Unacknowledged messages come back when their visibility ends, as always: the session holds nothing that a node failure could lose.
+- The interest in a queue is registered only when the session is about to wait, so a session that always finds messages costs no listener.
+- **The `GET` of the client API is a session of one subscription**, with `maxMessages` as credit and `waitTime` as deadline: the long polling above is built on it and behaves as before. During a drain the session still takes what is ready but does not wait.
 
 ## Groups and fair delivery
 

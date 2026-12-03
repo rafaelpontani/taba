@@ -189,6 +189,9 @@ pub struct PublishRequest {
     /// `invisibleUntil = now + delay`, as if a delivery had set it, and without a delivery. `None` or `0`: ready at once.
     /// Not for a FIFO queue (`400 validation.not-applicable`), as in SQS.
     pub delay_secs: Option<u64>,
+    /// On a distributor: the routing key and headers its exact targets read (`routingKey`, `routingHeaders`; doc 16).
+    /// Not stored with the message. On a queue it is ignored.
+    pub routing: crate::core::routing::Routing,
 }
 
 /// The result of a publication.
@@ -448,6 +451,11 @@ pub trait Placement: Send + Sync + 'static {
     }
 }
 
+/// Why a message went to the dead-letter: it used up `maxDeliveries`.
+pub const MAX_DELIVERIES_REASON: &str = "max-deliveries";
+/// Why a message went to the dead-letter: the consumer sent it there (`POST /topics/{topic}/messages/dead-letter`).
+pub const REJECTED_REASON: &str = "rejected";
+
 /// A message the owner sent to the dead-letter and that the responsible nodes still have to move.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeadLetterJob {
@@ -581,6 +589,58 @@ pub struct LongPoll<'a> {
     counters: &'a NodeCounters,
     /// `Some(true)`: ended delivering; `Some(false)`: ended empty; `None`: was dropped.
     pub delivered: Option<bool>,
+}
+
+impl crate::engine::stream::Waiting for LongPoll<'_> {
+    fn finish(mut self: Box<Self>, delivered: bool) {
+        self.delivered = Some(delivered);
+    }
+}
+
+/// A single node is the source of its own stream sessions: every message is local.
+impl crate::engine::stream::Source for Messages {
+    fn notify(&self, topic: &str) -> Arc<Notify> {
+        self.notifier(topic)
+    }
+
+    fn take(
+        self: Arc<Self>,
+        topic: String,
+        max: usize,
+        visibility_secs: u64,
+    ) -> futures_util::future::BoxFuture<'static, Result<crate::engine::stream::Taken, TabaError>>
+    {
+        Box::pin(async move {
+            let view = self.topics.get(&topic)?;
+            let taken = tokio::task::spawn_blocking(move || {
+                Messages::take(&self, &view, max, visibility_secs)
+            })
+            .await
+            .map_err(|_| TabaError::internal())??;
+            Ok(crate::engine::stream::Taken {
+                delivered: taken.delivered,
+                failures: 0,
+                next_visible_ms: taken.next_visible_ms,
+                more_ready: taken.more_ready,
+            })
+        })
+    }
+
+    fn listen(&self, _topic: &str) -> Option<Box<dyn std::any::Any + Send>> {
+        None
+    }
+
+    fn draining(&self) -> bool {
+        self.is_draining()
+    }
+
+    fn now_millis(&self) -> u64 {
+        self.clock.now_millis()
+    }
+
+    fn begin_wait(&self) -> Box<dyn crate::engine::stream::Waiting + '_> {
+        Box::new(LongPoll::start(&self.counters))
+    }
 }
 
 impl<'a> LongPoll<'a> {
@@ -1205,16 +1265,11 @@ impl Messages {
         started: Instant,
     ) -> Result<Published, TabaError> {
         let prepared = Prepared::new(request)?;
-        if let Some(prefixes) = view.definition.prefixes() {
+        if view.definition.prefixes().is_some() {
             if request.body.len() as u64 > self.rules.max_bytes {
                 return Err(too_large(self.rules.max_bytes));
             }
-            return self.publish_to_distributor(
-                &view.definition.name,
-                prefixes,
-                request,
-                &prepared,
-            );
+            return self.publish_to_distributor(&view.definition, request, &prepared);
         }
         let limit = view.max_message_bytes().unwrap_or(self.rules.max_bytes);
         if request.body.len() as u64 > limit {
@@ -1381,12 +1436,14 @@ impl Messages {
     /// queues is not an error: the message is discarded (doc 15, section 14.2).
     fn publish_to_distributor(
         &self,
-        name: &str,
-        prefixes: &[String],
+        definition: &crate::core::topic::TopicDefinition,
         request: &PublishRequest,
         prepared: &Prepared,
     ) -> Result<Published, TabaError> {
-        let targets = self.topics.queues_with_prefix(prefixes);
+        let name = definition.name.as_str();
+        let targets = self
+            .topics
+            .distribution_queues(definition, &request.routing);
         if let Some(max) = self.rules.distributor_max_targets
             && targets.len() as u64 > max
         {
@@ -1636,6 +1693,35 @@ impl Messages {
     /// Sets the invisibility from now on (doc 06a, `PUT .../visibility`): replaces the
     /// deadline, does not add, and does not touch `deliveryCount` or the `receiptToken`. `0` releases the
     /// message right away.
+    /// `POST /topics/{topic}/messages/dead-letter` on a single node: the consumer that holds the delivery sends the
+    /// message to the dead-letter now, with `reason` (the `reject` without requeue of AMQP, doc 16). The `receiptToken`
+    /// is the delivery's, as in the ack. Not on a FIFO queue nor on a dead-letter.
+    pub fn dead_letter_now(
+        &self,
+        topic: &str,
+        id: &str,
+        receipt_token: Option<&str>,
+        reason: &str,
+    ) -> Result<(), TabaError> {
+        let view = self.queue_view(topic)?;
+        if view.dead_letter_of.is_some() || view.definition.queue().is_some_and(|q| q.fifo) {
+            return Err(TabaError::new(
+                ErrorCode::ValidationNotApplicable,
+                "The dead-letter route does not apply to a FIFO queue nor to a dead-letter.",
+            ));
+        }
+        let receipt = self.ack_params(receipt_token)?;
+        let name = &view.definition.name;
+        let now = self.clock.now_millis();
+        self.settle(&view, now);
+        let state = self.state_of(name);
+        let mut state = lock(&state);
+        self.locate(&mut state, name, id, &receipt)?;
+        self.move_to_dead_letter(&mut state, &view, vec![id.to_owned()], now, reason);
+        self.ready_changed(name, &mut state);
+        Ok(())
+    }
+
     pub fn set_visibility(
         &self,
         topic: &str,
@@ -1751,53 +1837,15 @@ impl Messages {
         query: ConsumeQuery,
     ) -> Result<Vec<Delivered>, TabaError> {
         let (view, params) = self.prepare_consume(topic, &query).await?;
-        let ConsumeParams {
-            max_messages,
-            visibility_secs: visibility,
-            wait_secs: wait,
-        } = params;
-        let name = view.definition.name.clone();
-        let notify = self.notifier(&name);
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(wait);
-        // Only the call that ends up sleeping is a long polling for the metrics.
-        let mut polling: Option<LongPoll<'_>> = None;
-        loop {
-            // Registers interest before looking at the queue, so as not to miss a message that
-            // arrives between the look and the wait. The order of registration is the order of service.
-            let notified = notify.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-
-            let view = self.topics.get(&name)?;
-            let this = self.clone();
-            let taken = tokio::task::spawn_blocking(move || {
-                this.take(&view, max_messages as usize, visibility)
-            })
-            .await
-            .map_err(|_| TabaError::internal())??;
-            // A ready message is left: the next waiting listener can also be served.
-            if !taken.delivered.is_empty() && taken.more_ready {
-                notify.notify_one();
-            }
-            // In the drain the waiting `GET` answers empty right away, for the client to reconnect.
-            if !taken.delivered.is_empty()
-                || tokio::time::Instant::now() >= deadline
-                || self.is_draining()
-            {
-                if let Some(poll) = polling.as_mut() {
-                    poll.delivered = Some(!taken.delivered.is_empty());
-                }
-                return Ok(taken.delivered);
-            }
-            polling.get_or_insert_with(|| LongPoll::start(&self.counters));
-            // Sleeps until a message arrives, the deadline ends or the next invisible one expires.
-            let mut until = deadline;
-            if let Some(at) = taken.next_visible_ms {
-                let in_ms = at.saturating_sub(self.clock.now_millis()).max(10);
-                until = until.min(tokio::time::Instant::now() + Duration::from_millis(in_ms));
-            }
-            let _ = tokio::time::timeout_at(until, notified).await;
-        }
+        let outcome = crate::engine::stream::long_poll(
+            self.clone(),
+            &view.definition.name,
+            usize::try_from(params.max_messages).unwrap_or(usize::MAX),
+            params.visibility_secs,
+            Duration::from_secs(params.wait_secs),
+        )
+        .await?;
+        Ok(outcome.deliveries.into_iter().map(|d| d.message).collect())
     }
 
     /// The start of every `GET`: finds (or creates, with `autoCreate`) the queue, counts the consumer and reads the
@@ -2062,7 +2110,7 @@ impl Messages {
     /// finishes, so nobody delivers it again.
     fn dead_letter(&self, state: &mut TopicState, view: &TopicView, ids: Vec<String>, now: u64) {
         let Some(hooks) = self.cluster.get() else {
-            self.move_to_dead_letter(state, view, ids, now);
+            self.move_to_dead_letter(state, view, ids, now, MAX_DELIVERIES_REASON);
             return;
         };
         for id in ids {
@@ -2088,6 +2136,7 @@ impl Messages {
         view: &TopicView,
         ids: Vec<String>,
         now: u64,
+        reason: &str,
     ) {
         let source = &view.definition.name;
         let target = format!("{source}{}", self.topics.rules().dead_letter_suffix);
@@ -2105,7 +2154,7 @@ impl Messages {
                 meta.invisible_until_ms = 0;
                 meta.receipt_token = None;
                 meta.dead_lettered_ms = Some(now);
-                meta.dead_letter_reason = Some("max-deliveries".to_owned());
+                meta.dead_letter_reason = Some(reason.to_owned());
                 // The dead-letter is a plain queue: it does not deduplicate.
                 meta.deduplication_id = None;
                 meta
@@ -2159,7 +2208,8 @@ impl Messages {
                     messaging.destination.name = %source,
                     message.id = %id,
                     delivery_count = original.as_ref().map_or(0, |m| m.delivery_count),
-                    "message sent to the dead-letter for reaching maxDeliveries"
+                    reason,
+                    "message sent to the dead-letter"
                 );
             }
             // On FIFO deduplication keeps applying after the message leaves (doc 17, 16.7).
@@ -3859,11 +3909,23 @@ impl Messages {
 
     /// Does on commit the move to the dead-letter of the copy the node has (doc 13, section 12.10).
     /// `at_ms` is the instant the owner fixed: it is where the `ttl` counts from in the dead-letter.
-    pub fn apply_dead_letter(&self, source: &str, id: &str, at_ms: u64) -> Result<(), TabaError> {
+    pub fn apply_dead_letter(
+        &self,
+        source: &str,
+        id: &str,
+        at_ms: u64,
+        reason: Option<&str>,
+    ) -> Result<(), TabaError> {
         let view = self.topics.get(source)?;
         let state = self.state_of(source);
         let mut state = lock(&state);
-        self.move_to_dead_letter(&mut state, &view, vec![id.to_owned()], at_ms);
+        self.move_to_dead_letter(
+            &mut state,
+            &view,
+            vec![id.to_owned()],
+            at_ms,
+            reason.unwrap_or(MAX_DELIVERIES_REASON),
+        );
         self.ready_changed(source, &mut state);
         Ok(())
     }

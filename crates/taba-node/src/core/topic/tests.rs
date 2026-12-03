@@ -26,6 +26,7 @@ fn distributor() -> TopicDefinition {
         tags: BTreeMap::new(),
         spec: Spec::Distributor {
             prefixes: vec!["pedidos".into(), "x".into()],
+            targets: Vec::new(),
         },
     }
 }

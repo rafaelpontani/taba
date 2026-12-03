@@ -37,6 +37,7 @@ use crate::cluster::state::NodeState;
 use crate::cluster::transport::CallError;
 use crate::core::error::{ErrorCode, TabaError};
 use crate::core::ring;
+use crate::core::routing::Target;
 use crate::core::token::TokenRecord;
 use crate::core::topic::TopicDefinition;
 use crate::engine::tokens::{TokenChange, TokenReplicator, Tokens};
@@ -261,6 +262,9 @@ impl Definitions {
         if proposal.operation == DefinitionOperation::Upsert {
             return self.coordinate_put(&proposal, &owners).await;
         }
+        if proposal.operation == DefinitionOperation::Targets {
+            return self.coordinate_targets(&proposal, &owners).await;
+        }
         let decided = self.decide(&proposal)?;
         self.commit(decided, &owners).await
     }
@@ -314,6 +318,45 @@ impl Definitions {
             outcome: Some(outcome),
             ..done
         })
+    }
+
+    /// A change of the exact targets on the owner, under the definition's lock: applied to the targets this node has,
+    /// so changes at the same time add up instead of overwriting each other (RMQ-17).
+    async fn coordinate_targets(
+        &self,
+        proposal: &DefinitionProposal,
+        owners: &[Member],
+    ) -> Result<DefinitionApply, TabaError> {
+        if proposal.kind != DefinitionKind::Topic {
+            return Err(bad("Only a topic has targets."));
+        }
+        let list = |field: &str| -> Result<Vec<Target>, TabaError> {
+            match proposal.body.get(field) {
+                None | Some(Value::Null) => Ok(Vec::new()),
+                Some(Value::Array(items)) => items
+                    .iter()
+                    .map(|t| Target::from_json(t).map_err(|(_, message)| bad(message)))
+                    .collect(),
+                Some(_) => Err(bad(format!("`{field}` is not a list"))),
+            }
+        };
+        let (add, remove) = (list("add")?, list("remove")?);
+        let current = self
+            .topics
+            .definition(&proposal.key)
+            .ok_or_else(|| TabaError::new(ErrorCode::TopicNotFound, "The topic does not exist."))?;
+        let updated = self.topics.apply_targets(current, &add, &remove)?;
+        let kind = DefinitionKind::Topic;
+        let decided = DefinitionApply {
+            kind,
+            key: proposal.key.clone(),
+            version: self.version_of(kind, &proposal.key) + 1,
+            deleted: false,
+            body: updated.to_json(),
+            relay: false,
+            outcome: None,
+        };
+        self.commit(decided, owners).await
     }
 
     /// Writes the decided change to the heir, applies it to this node and spreads it to the others.
@@ -1131,6 +1174,7 @@ fn topic_change(proposal: &DefinitionProposal) -> Result<TopicChange, TabaError>
             })
         }
         DefinitionOperation::Upsert => Err(bad("An upsert is decided by `plan_put`.")),
+        DefinitionOperation::Targets => Err(bad("A change of targets is decided by the owner.")),
     }
 }
 
@@ -1146,7 +1190,9 @@ fn token_change(proposal: &DefinitionProposal) -> Result<TokenChange, TabaError>
         DefinitionOperation::Create => Ok(TokenChange::Create(record()?)),
         DefinitionOperation::Update => Ok(TokenChange::Update(record()?)),
         DefinitionOperation::Delete => Ok(TokenChange::Revoke(proposal.key.clone())),
-        DefinitionOperation::Upsert => Err(bad("A token does not accept upsert.")),
+        DefinitionOperation::Upsert | DefinitionOperation::Targets => {
+            Err(bad("A token does not accept this operation."))
+        }
     }
 }
 
@@ -1211,6 +1257,36 @@ impl TopicReplicator for Definitions {
                 })
                 .await?;
             done.outcome.ok_or_else(TabaError::internal)
+        })
+    }
+
+    fn targets(
+        &self,
+        name: String,
+        add: Vec<Target>,
+        remove: Vec<Target>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), TabaError>> + Send + '_>> {
+        Box::pin(async move {
+            if !self.service.all_members_support_mine().await {
+                return Err(TabaError::new(
+                    ErrorCode::ClusterConflict,
+                    "The targets of a distributor change only when every node runs this version or a later one; finish the upgrade and repeat.",
+                )
+                .with_retry_after(5));
+            }
+            self.propose(DefinitionProposal {
+                kind: DefinitionKind::Topic,
+                operation: DefinitionOperation::Targets,
+                key: name,
+                body: json!({
+                    "add": add.iter().map(Target::to_json).collect::<Vec<_>>(),
+                    "remove": remove.iter().map(Target::to_json).collect::<Vec<_>>(),
+                }),
+                expected_id: None,
+                recreate: Recreate::Never,
+            })
+            .await
+            .map(|_| ())
         })
     }
 }

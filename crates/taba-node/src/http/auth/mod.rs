@@ -245,7 +245,7 @@ fn need(method: &Method, route: &str) -> Option<Need> {
         }
         "/topics" if method == Method::POST => Some(Need::Permission(Permission::Create)),
         "/topics" | "/topics/{topic}" if method == Method::GET => Some(Need::Any),
-        "/topics/{topic}" => Some(Need::Permission(Permission::Manage)),
+        "/topics/{topic}" | "/topics/{topic}/targets" => Some(Need::Permission(Permission::Manage)),
         "/topics/{topic}/messages" if method == Method::POST => {
             Some(Need::Permission(Permission::Publish))
         }
@@ -254,6 +254,7 @@ fn need(method: &Method, route: &str) -> Option<Need> {
         | "/topics/{topic}/messages/{id}"
         | "/topics/{topic}/messages/{id}/visibility"
         | "/topics/{topic}/messages/ack"
+        | "/topics/{topic}/messages/dead-letter"
         | "/topics/{topic}/messages/visibility" => Some(Need::Permission(Permission::Consume)),
         // The tokens (an `admin` token itself is only created, changed and revoked by the root: see `http::tokens`).
         "/tokens" | "/tokens/{id}" => Some(Need::Permission(Permission::Admin)),

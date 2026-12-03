@@ -63,6 +63,56 @@ fn primary_unavailable() -> TabaError {
     .with_retry_after(5)
 }
 
+/// In a cluster the messages of a queue are spread over the owners: a take tries this node's first and then asks the
+/// others.
+impl crate::engine::stream::Source for ClusterMessages {
+    fn notify(&self, topic: &str) -> Arc<tokio::sync::Notify> {
+        self.messages.listener_notify(topic)
+    }
+
+    fn take(
+        self: Arc<Self>,
+        topic: String,
+        max: usize,
+        visibility_secs: u64,
+    ) -> futures_util::future::BoxFuture<'static, Result<crate::engine::stream::Taken, TabaError>>
+    {
+        Box::pin(async move {
+            let view = self.topics.get(&topic)?;
+            let (mut delivered, failures) = self.take_local(&view, max, visibility_secs).await?;
+            if delivered.len() < max {
+                let more = self
+                    .take_remote(&topic, max - delivered.len(), visibility_secs)
+                    .await;
+                delivered.extend(more);
+            }
+            let (next_visible_ms, more_ready) = self.messages.wait_hints(&topic);
+            Ok(crate::engine::stream::Taken {
+                delivered,
+                failures,
+                next_visible_ms,
+                more_ready,
+            })
+        })
+    }
+
+    fn listen(&self, topic: &str) -> Option<Box<dyn std::any::Any + Send>> {
+        Some(Box::new(self.signals.listener(topic)))
+    }
+
+    fn draining(&self) -> bool {
+        self.messages.is_draining()
+    }
+
+    fn now_millis(&self) -> u64 {
+        self.messages.now_millis()
+    }
+
+    fn begin_wait(&self) -> Box<dyn crate::engine::stream::Waiting + '_> {
+        Box::new(self.messages.begin_long_poll())
+    }
+}
+
 fn delivery_unavailable() -> TabaError {
     TabaError::new(
         ErrorCode::DeliveryUnavailable,
@@ -156,7 +206,7 @@ impl ClusterMessages {
         request: PublishRequest,
     ) -> Result<Published, TabaError> {
         let view = self.topics.get(topic)?;
-        if let Some(prefixes) = view.definition.prefixes() {
+        if view.definition.prefixes().is_some() {
             self.messages.validate_publish(&request)?;
             if request.body.len() as u64 > self.messages.distributor_limit() {
                 return Err(TabaError::new(
@@ -167,9 +217,7 @@ impl ClusterMessages {
                     ),
                 ));
             }
-            return self
-                .publish_distributor(&view.definition.name, prefixes, request)
-                .await;
+            return self.publish_distributor(&view.definition, request).await;
         }
         let started = std::time::Instant::now();
         let (id, duplicate) = self.publish_queue(&view, &request).await?;
@@ -824,6 +872,7 @@ impl ClusterMessages {
             group_id: record.group_id,
             deduplication_id: record.deduplication_id,
             delay_secs: None,
+            routing: Default::default(),
         };
         self.coordinate_fifo(&view, &request)
             .await
@@ -930,11 +979,13 @@ impl ClusterMessages {
     /// An independent copy in each queue that matches a prefix (doc 15, section 14.2).
     async fn publish_distributor(
         self: &Arc<Self>,
-        name: &str,
-        prefixes: &[String],
+        definition: &crate::core::topic::TopicDefinition,
         request: PublishRequest,
     ) -> Result<Published, TabaError> {
-        let targets = self.topics.queues_with_prefix(prefixes);
+        let name = definition.name.as_str();
+        let targets = self
+            .topics
+            .distribution_queues(definition, &request.routing);
         if let Some(max) = self.messages.distributor_max_targets()
             && targets.len() as u64 > max
         {
@@ -1167,6 +1218,66 @@ impl ClusterMessages {
         source: &str,
         id: &str,
     ) -> Result<(), TabaError> {
+        self.move_to_dead_letter_because(source, id, crate::engine::messages::MAX_DELIVERIES_REASON)
+            .await
+    }
+
+    /// `POST /topics/{topic}/messages/dead-letter`: the consumer that holds the delivery sends the message to the
+    /// dead-letter now (the `reject` without requeue of AMQP, doc 16). The move needs a node that has the message: on
+    /// one of its responsible nodes it is done here, otherwise the answer names the owner, to whom the caller forwards
+    /// the call. Not on a FIFO queue nor on a dead-letter.
+    pub async fn dead_letter_now(
+        self: &Arc<Self>,
+        topic: &str,
+        id: &str,
+        receipt_token: Option<&str>,
+        reason: &str,
+    ) -> Result<DeadLetterNow, TabaError> {
+        let view = self.messages.queue_view(topic)?;
+        if view.dead_letter_of.is_some() || view.definition.queue().is_some_and(|q| q.fifo) {
+            return Err(TabaError::new(
+                ErrorCode::ValidationNotApplicable,
+                "The dead-letter route does not apply to a FIFO queue nor to a dead-letter.",
+            ));
+        }
+        let receipt = self.messages.ack_params(receipt_token)?;
+        crate::cluster::protocol::validate_message_path(topic, id)?;
+        let name = view.definition.name.clone();
+        let messages = self.messages.clone();
+        let (topic_owned, id_owned) = (name.clone(), id.to_owned());
+        let held =
+            tokio::task::spawn_blocking(move || messages.read_message(&topic_owned, &id_owned))
+                .await
+                .map_err(|_| TabaError::internal())??;
+        let owners = self.service.owners_of(message_position(id))?;
+        let Some((meta, _)) = held else {
+            return match owners.first() {
+                Some(owner) if !self.service.is_self(owner) => {
+                    Ok(DeadLetterNow::AtOwner(owner.clone()))
+                }
+                _ => Err(TabaError::new(
+                    ErrorCode::MessageNotFound,
+                    "The message does not exist.",
+                )),
+            };
+        };
+        if meta.receipt_token.as_deref() != Some(receipt.as_str()) {
+            return Err(TabaError::new(
+                ErrorCode::MessageStaleReceipt,
+                "The receiptToken is not the one of the current delivery.",
+            ));
+        }
+        self.move_to_dead_letter_because(&name, id, reason).await?;
+        Ok(DeadLetterNow::Moved)
+    }
+
+    /// The move of a message to the dead-letter with the reason it went (`max-deliveries` or `rejected`).
+    pub async fn move_to_dead_letter_because(
+        self: &Arc<Self>,
+        source: &str,
+        id: &str,
+        reason: &str,
+    ) -> Result<(), TabaError> {
         let messages = self.messages.clone();
         let (source_owned, id_owned) = (source.to_owned(), id.to_owned());
         let held =
@@ -1200,7 +1311,7 @@ impl ClusterMessages {
             invisible_until_ms: None,
             receipt_token: None,
             dead_lettered_ms: Some(at_ms),
-            dead_letter_reason: Some("max-deliveries".to_owned()),
+            dead_letter_reason: Some(reason.to_owned()),
             delete_at_ms: None,
         };
         let operation_id = self.service.new_operation_id();
@@ -1277,57 +1388,18 @@ impl ClusterMessages {
         query: ConsumeQuery,
     ) -> Result<Vec<Delivered>, TabaError> {
         let (view, params) = self.messages.prepare_consume(topic, &query).await?;
-        let name = view.definition.name.clone();
-        let want = usize::try_from(params.max_messages).unwrap_or(usize::MAX);
-        let notify = self.messages.listener_notify(&name);
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(params.wait_secs);
-        let mut polling = None;
-        let mut listener = None;
-        loop {
-            // Interest is registered before looking, so as not to miss a message that arrives
-            // between the look and the wait.
-            let notified = notify.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-
-            let view = self.topics.get(&name)?;
-            let (mut delivered, failures) =
-                self.take_local(&view, want, params.visibility_secs).await?;
-            if delivered.len() < want {
-                let more = self
-                    .take_remote(&name, want - delivered.len(), params.visibility_secs)
-                    .await;
-                delivered.extend(more);
-            }
-            let (next_visible, more_ready) = self.messages.wait_hints(&name);
-            if !delivered.is_empty() && more_ready {
-                notify.notify_one();
-            }
-            if !delivered.is_empty()
-                || tokio::time::Instant::now() >= deadline
-                || self.messages.is_draining()
-            {
-                if delivered.is_empty() && failures > 0 {
-                    return Err(delivery_unavailable());
-                }
-                if let Some(poll) = polling.as_mut() {
-                    let poll: &mut crate::engine::messages::LongPoll<'_> = poll;
-                    poll.delivered = Some(!delivered.is_empty());
-                }
-                return Ok(delivered);
-            }
-            if failures > 0 {
-                return Err(delivery_unavailable());
-            }
-            polling.get_or_insert_with(|| self.messages.begin_long_poll());
-            listener.get_or_insert_with(|| self.signals.listener(&name));
-            let mut until = deadline;
-            if let Some(at) = next_visible {
-                let in_ms = at.saturating_sub(self.messages.now_millis()).max(10);
-                until = until.min(tokio::time::Instant::now() + Duration::from_millis(in_ms));
-            }
-            let _ = tokio::time::timeout_at(until, notified).await;
+        let outcome = crate::engine::stream::long_poll(
+            self.clone(),
+            &view.definition.name,
+            usize::try_from(params.max_messages).unwrap_or(usize::MAX),
+            params.visibility_secs,
+            Duration::from_secs(params.wait_secs),
+        )
+        .await?;
+        if outcome.deliveries.is_empty() && outcome.failures > 0 {
+            return Err(delivery_unavailable());
         }
+        Ok(outcome.deliveries.into_iter().map(|d| d.message).collect())
     }
 
     /// The messages this node owns: chooses, registers each one's invisibility on the
@@ -1633,4 +1705,12 @@ fn delivered_from(record: MessageRecord) -> Delivered {
         dead_lettered_ms: record.dead_lettered_ms,
         dead_letter_reason: record.dead_letter_reason,
     }
+}
+
+/// What [`ClusterMessages::dead_letter_now`] did.
+#[derive(Debug)]
+pub enum DeadLetterNow {
+    Moved,
+    /// This node does not have the message: the call goes to its owner.
+    AtOwner(Member),
 }

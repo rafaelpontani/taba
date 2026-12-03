@@ -1,0 +1,65 @@
+# Consuming: get, consume with prefetch, ack (single and multiple), nack and reject with and without requeue, redelivered,
+# a cancelled consumer keeps its unacknowledged messages, a closed channel returns them.
+declareQueue name={p}-work durable=true
+confirmSelect
+publishMany exchange= key={p}-work bodies=a,b,c,d,e => ok=5
+get queue={p}-work as=g1 => empty=false redelivered=false
+ack tag=$g1.tag
+get queue={p}-work noAck=true => empty=false redelivered=false
+# Prefetch: with 2 and no ack, the consumer gets 2 of the 3 that are left.
+qos prefetch=2
+consume queue={p}-work count=3 timeout=3 as=c1 => count=2 redelivered=false
+ackAll from=$c1 => count=2
+qos prefetch=0
+get queue={p}-work as=g2 => empty=false redelivered=false
+# nack with requeue: the same message comes back, marked redelivered.
+nack tag=$g2.tag requeue=true
+get queue={p}-work as=g3 => empty=false redelivered=true body=$g2.body
+# reject without requeue and no dead-letter exchange: the message is gone.
+reject tag=$g3.tag requeue=false
+get queue={p}-work => empty=true
+# ack multiple: one ack for every delivery up to the tag.
+publishMany exchange= key={p}-work bodies=m1,m2,m3 => ok=3
+consume queue={p}-work count=3 timeout=10 as=c2 => count=3 sorted=m1,m2,m3
+ack tag=$c2.lastTag multiple=true
+get queue={p}-work => empty=true
+# nack multiple with requeue: all of them come back.
+publishMany exchange= key={p}-work bodies=n1,n2 => ok=2
+consume queue={p}-work count=2 timeout=10 as=c3 => count=2 sorted=n1,n2
+nack tag=$c3.lastTag multiple=true requeue=true
+consume queue={p}-work count=2 timeout=10 as=c4 => count=2 sorted=n1,n2 redelivered=true
+ackAll from=$c4 => count=2
+# An unknown delivery tag closes the channel with 406.
+ack tag=9999 => error=406 closed=channel
+# A cancelled consumer keeps its unacknowledged deliveries: the message is not in the queue until the channel acks or closes.
+confirmSelect
+publish exchange= key={p}-work body=kept => confirmed=true
+consume queue={p}-work count=1 timeout=10 as=c5 => count=1 body=kept
+get queue={p}-work => empty=true
+ack tag=$c5.lastTag
+get queue={p}-work => empty=true
+# A closed channel returns what it did not ack.
+confirmSelect
+publish exchange= key={p}-work body=back => confirmed=true
+get queue={p}-work as=g4 => body=back redelivered=false
+closeChannel
+get queue={p}-work as=g5 => body=back redelivered=true
+ack tag=$g5.tag
+# The same with the whole connection.
+confirmSelect
+publish exchange= key={p}-work body=again => confirmed=true
+get queue={p}-work => body=again redelivered=false
+closeConnection
+get queue={p}-work noAck=true => body=again redelivered=true
+# A consumer with automatic ack (noAck): nothing to ack, nothing comes back.
+confirmSelect
+publishMany exchange= key={p}-work bodies=x1,x2 => ok=2
+consume queue={p}-work count=2 timeout=10 noAck=true => count=2 sorted=x1,x2
+closeChannel
+get queue={p}-work => empty=true
+confirmSelect
+# drainAll consumes and acks until it has the count.
+publishMany exchange= key={p}-work bodies=y1,y2,y3 => ok=3
+drainAll queue={p}-work count=3 timeout=10 => count=3 sorted=y1,y2,y3
+get queue={p}-work => empty=true
+deleteQueue queue={p}-work

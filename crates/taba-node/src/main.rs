@@ -156,6 +156,7 @@ fn run_secrets_command(command: &Command) -> ExitCode {
             println!("{}", taba_node::http::openapi::document(*api));
             Ok(())
         }
+        Command::CheckAmqp { file } => return check_amqp(file),
         Command::Run => Ok(()),
     };
     match result {
@@ -164,5 +165,44 @@ fn run_secrets_command(command: &Command) -> ExitCode {
             eprintln!("taba: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// `taba gateway check-amqp <file>`: prints every finding, then a summary; exits with 1 when the gateway would refuse
+/// something, 2 when the file cannot be read.
+fn check_amqp(file: &std::path::Path) -> ExitCode {
+    use taba_node::gateway::amqp::check;
+    let text = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(e) => {
+            eprintln!("taba: {}: {e}", file.display());
+            return ExitCode::from(2);
+        }
+    };
+    // The suffix the cluster uses (`topics.dead-letter.suffix`), from the same variable the node reads.
+    let suffix =
+        std::env::var("TABA_TOPICS_DEAD_LETTER_SUFFIX").unwrap_or_else(|_| "-dead-letter".into());
+    let report = match check::check(&text, &suffix) {
+        Ok(report) => report,
+        Err(e) => {
+            eprintln!("taba: {}: {e}", file.display());
+            return ExitCode::from(2);
+        }
+    };
+    for finding in &report.findings {
+        println!("{finding}");
+    }
+    let errors = report.errors();
+    println!(
+        "\n{} queues, {} exchanges, {} bindings: {errors} errors, {} warnings",
+        report.queues,
+        report.exchanges,
+        report.bindings,
+        report.findings.len() - errors
+    );
+    if errors > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
     }
 }

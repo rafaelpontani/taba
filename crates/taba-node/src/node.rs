@@ -232,6 +232,9 @@ pub struct RunningNode {
     cluster_addr: SocketAddr,
     /// The gateway's port (SQS and SNS), if `gateway.sqs.enabled` or `gateway.sns.enabled`.
     gateway_addr: Option<SocketAddr>,
+    /// The AMQP port and the AMQP TLS port, if `gateway.amqp.enabled` (the TLS one only with a certificate).
+    amqp_addr: Option<SocketAddr>,
+    amqps_addr: Option<SocketAddr>,
     cancel: CancellationToken,
     tasks: JoinSet<io::Result<()>>,
     drain: Arc<DrainController>,
@@ -305,6 +308,16 @@ impl RunningNode {
         self.gateway_addr
     }
 
+    /// The AMQP port actually opened; `None` with `gateway.amqp.enabled` off.
+    pub fn amqp_addr(&self) -> Option<SocketAddr> {
+        self.amqp_addr
+    }
+
+    /// The AMQP TLS port actually opened; `None` without `gateway.amqp.tls.cert-file`.
+    pub fn amqps_addr(&self) -> Option<SocketAddr> {
+        self.amqps_addr
+    }
+
     /// This node's S3 backup; `None` without `backup.s3.bucket`.
     pub fn backup(&self) -> Option<&Arc<Backup>> {
         self.backup.as_ref()
@@ -376,6 +389,24 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         Some(bind("of the gateway", deps.bind_ip, config.gateway.port).await?)
     } else {
         None
+    };
+    // The AMQP gateway: its own port, and a TLS one with a certificate (doc 39).
+    let amqp = &config.gateway.amqp;
+    let amqp_listener = if amqp.enabled {
+        Some(bind("of the AMQP gateway", deps.bind_ip, amqp.port).await?)
+    } else {
+        None
+    };
+    let amqps = match (amqp.enabled, &amqp.tls_cert_file, &amqp.tls_key_file) {
+        (true, Some(cert), Some(key)) => {
+            let acceptor =
+                gateway::connection::tls_acceptor(cert, key).map_err(NodeError::Gateway)?;
+            Some((
+                bind("of the AMQP TLS gateway", deps.bind_ip, amqp.tls_port).await?,
+                acceptor,
+            ))
+        }
+        _ => None,
     };
     let gateway_credentials = if gateway_on {
         Some(gateway::open_credentials(&config).map_err(NodeError::Gateway)?)
@@ -683,6 +714,59 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
             gateway_reload = Some(credentials);
         }
     }
+    let (mut amqp_addr, mut amqps_addr) = (None, None);
+    let mut amqp_tasks = Vec::new();
+    if amqp_listener.is_some() || amqps.is_some() {
+        let settings = &config.gateway.amqp;
+        let source: Arc<dyn crate::engine::stream::Source> = match &state.replicated {
+            Some(cluster) => cluster.clone(),
+            None => state.messages.clone(),
+        };
+        let protocol = Arc::new(gateway::amqp::Amqp::new(
+            gateway::backend::Backend::new(client_router.clone()),
+            source,
+            gateway::amqp::Settings {
+                frame_max: settings.frame_max,
+                heartbeat: settings.heartbeat,
+                prefetch_max: settings.prefetch_max,
+                max_inflight: settings.max_inflight,
+                consumer_timeout: settings.consumer_timeout,
+                visibility: std::time::Duration::from_secs(30),
+                dead_letter_suffix: config.topics.dead_letter_suffix.clone(),
+            },
+        ));
+        let limits = gateway::connection::Limits {
+            max_connections: settings.max_connections,
+            accept_rate: settings.accept_rate,
+            drain_timeout: config.drain.timeout,
+            node: shared.node_id(),
+        };
+        let messages = state.messages.clone();
+        let draining: Arc<dyn Fn() -> bool + Send + Sync> =
+            Arc::new(move || messages.is_draining());
+        let listeners = [
+            amqp_listener.map(|l| (l, None)),
+            amqps.map(|(l, a)| (l, Some(a))),
+        ];
+        for (listener, tls) in listeners.into_iter().flatten() {
+            let addr = addr_of(&listener)?;
+            if tls.is_some() {
+                amqps_addr = Some(addr);
+            } else {
+                amqp_addr = Some(addr);
+            }
+            let (protocol, limits, draining, cancel) = (
+                protocol.clone(),
+                limits.clone(),
+                draining.clone(),
+                cancel.clone(),
+            );
+            amqp_tasks.push(async move {
+                gateway::connection::serve(listener, protocol, limits, tls, draining, cancel).await;
+                Ok(())
+            });
+        }
+    }
     serve(client, client_router, client_addr.port(), None);
     serve(
         operations,
@@ -703,6 +787,9 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
             addr.port(),
             server_config,
         );
+    }
+    for task in amqp_tasks {
+        tasks.spawn(task);
     }
     if let Some(store) = tls.clone() {
         // The folder is re-read from time to time and the certificate in use is watched.
@@ -874,6 +961,7 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         operations = %operations_addr,
         cluster = %cluster_addr,
         gateway = ?gateway_addr,
+        amqp = ?amqp_addr,
         "node is up"
     );
     Ok(RunningNode {
@@ -885,6 +973,8 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         operations_addr,
         cluster_addr,
         gateway_addr,
+        amqp_addr,
+        amqps_addr,
         cancel,
         tasks,
         drain,

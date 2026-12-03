@@ -3,7 +3,7 @@ título: Arquitetura
 resumo: Como um nó do Taba é montado por dentro — camadas, direção das dependências, as três portas, as fronteiras de teste e o mapa de módulos.
 tipo: explicação
 status: estável
-verificado-em: 2026-10-15 @ 56121c9
+verificado-em: 2026-12-02 @ f13faa3
 fontes: [crates/taba-node/src/lib.rs, crates/taba-node/src/node.rs, crates/taba-node/src/main.rs, crates/taba-node/src/http/mod.rs, crates/taba-node/src/cluster/transport/mod.rs]
 ---
 
@@ -39,10 +39,10 @@ Cada módulo conhece apenas os da esquerda. Isso é verificável: `core` não im
 |---|---|---|
 | `core` | Tipos de domínio e regras puras: IDs (GUID v7), tempo, erros (`ErrorCode`), validações, o **anel de hash**, tópico, token, paginação | Nenhum I/O |
 | `storage` | O banco do nó (`_node.db`), as mensagens em disco, o banco de eventos de sincronização, tokens e perdas | Regras de entrega |
-| `engine` | Tópicos, mensagens, listas de prontos e de invisíveis, entrega justa, FIFO, dead-letter, tokens, estatísticas | Rede |
+| `engine` | Tópicos, mensagens, listas de prontos e de invisíveis, entrega justa, FIFO, dead-letter, tokens, o núcleo de stream (`engine/stream`: sessões de assinaturas com crédito, a base do long polling e das entregas empurradas, [12-entrega.md](12-entrega.md#entrega-empurrada-o-núcleo-de-stream)), estatísticas | Rede |
 | `cluster` | Membros, protocolo entre nós, canal, votação, freezing, sincronização, replicação, drain, atualização de versão, recuperação, tópicos voláteis, saúde | HTTP de cliente |
 | `http` | As três APIs, seus documentos OpenAPI (`http/openapi`), autenticação, rate limit, IP do cliente, repasse, métricas | Regras de domínio (só lê a requisição e monta a resposta) |
-| `gateway` | O gateway para os SDKs da AWS ([39-gateway.md](39-gateway.md)): uma porta para o SQS e o SNS (o `dispatch` entrega cada chamada ao seu serviço), cada um desligado por padrão; transforma uma chamada do SQS ou do SNS em chamadas à API do cliente em processo (`backend`), com a assinatura, as credenciais, os erros, os parâmetros, a resposta HTTP e o XML da AWS (`aws`), os atributos da mensagem (`envelope`) e os nomes (`naming`); `sqs` e `sns` não se importam entre si | Regras de domínio e estado próprio (só traduz) |
+| `gateway` | Os gateways ([39-gateway.md](39-gateway.md)), cada um desligado por padrão, que transformam um protocolo em chamadas à API do cliente em processo (`backend`, neutro). AWS: uma porta para o SQS e o SNS (o `dispatch` entrega cada chamada ao seu serviço), com a assinatura, as credenciais, os erros, os parâmetros, a resposta HTTP e o XML da AWS, os atributos da mensagem (`aws/envelope`) e os nomes (`aws/naming`); `sqs` e `sns` não se importam entre si. Conexões longas: `connection` (listener, limites, TLS, drain, a identidade de um token, a sessão de entregas, compartilhados por todo protocolo desse tipo), `routing` (a sintaxe de roteamento de cada protocolo na canônica de `core/routing`) e `amqp` (codec, conexão e canais, nomes, o envelope `tabaAmqp`, declarações, `check-amqp`) | Regras de domínio e estado próprio (só traduz) |
 | `telemetry` | Métricas, traces e logs; exportação OTLP e Prometheus | — |
 | `config` | Arquivo `.yml`, variáveis `TABA_*`, a tabela de parâmetros e as validações de partida | — |
 | `secrets` | A pasta de segredos: certificado do cluster e token raiz (`taba init`, `taba cert generate`, `taba token generate`) | — |
@@ -101,19 +101,20 @@ crates/taba-node/src/
   cli/               argumentos do binário `taba`
   config/            arquivo, variáveis, tabela de parâmetros, validações
     params/ source/ otlp.rs error.rs
-  core/              clock content error id pagination ring time token topic validation
+  core/              clock content error id pagination ring routing time token topic validation
   secrets/           pasta de segredos (certificado do cluster, token raiz)
   storage/           db (o `_node.db`) messages (excluded, writer) topics tokens state losses versions synclog
                      backup (store, keys, segment, journal, db: o `_backup.db`)
-  engine/            topics tokens messages (blocks, index, rates, replicas, stats)
+  engine/            topics tokens messages (blocks, index, rates, replicas, stats) stream
   cluster/           backup (upload, evict, definitions, heartbeat, restore, stop, topology)
                      channel drain health members protocol (wire: o protobuf das chamadas) recovery
                      replication restore service (batch) state sync tls transport (http, memory)
                      upgrade vote volatile
   http/              auth backup client_ip cluster_api common forward messages metrics observe
                      nodes openapi operations ratelimit tokens topic_stats topics
-  gateway/           backend dispatch envelope naming aws (sigv4, auth, credentials, errors, params, reply, xml, form) sqs sns
-                     sqs (protocol_json, protocol_query, queues, messages, receipt)
+  gateway/           backend dispatch routing aws (sigv4, auth, credentials, envelope, naming, errors, params, reply, xml, form)
+                     sqs (protocol_json, protocol_query, queues, messages, receipt) sns
+                     connection (auth, session) amqp (codec, connection, naming, message, resources, check)
   telemetry/         histogram metrics otlp process prometheus trace
 ```
 

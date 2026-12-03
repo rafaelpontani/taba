@@ -1,0 +1,6 @@
+# The client publishes and run.sh then reads the queue with the Taba API, as a native consumer would: a body with no
+# headers and no properties other than content_type is stored as it is, with no envelope.
+declareQueue name={p}-native durable=true
+confirmSelect
+publish exchange= key={p}-native body=native-from-{lang} contentType=text/plain => confirmed=true
+publish exchange= key={p}-native body=caf%C3%A9-native-{lang} => confirmed=true

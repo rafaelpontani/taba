@@ -53,6 +53,7 @@ Aplicações **publicam mensagens** em **tópicos**; o Taba as guarda em vários
 | Termo | O que é |
 |---|---|
 | **Long polling** | O `GET` que espera (até 20 s) por mensagens em vez de responder vazio. |
+| **Sessão de stream** | O núcleo do motor que empurra entregas: um conjunto de assinaturas, cada uma com o seu **crédito** (quantas mensagens podem estar em voo), e um só despertar para todas. O long polling é uma sessão de uma assinatura; um consumidor AMQP é uma assinatura da sessão da conexão dele ([12-entrega.md](12-entrega.md#entrega-empurrada-o-núcleo-de-stream)). |
 | **Lista de prontos** | Por tópico, no dono: os IDs das próximas mensagens a entregar. |
 | **Invisibilidade** | Depois de entregue, a mensagem fica **invisível** até `invisibleUntil` (padrão 120 s depois da entrega). Se não houver ack até lá, volta à lista de prontos com `deliveryCount` +1. |
 | **Ack** | `DELETE` da mensagem com o `receiptToken` recebido: confirma o consumo e apaga a mensagem. |
@@ -77,7 +78,7 @@ Aplicações **publicam mensagens** em **tópicos**; o Taba as guarda em vários
 | **Cluster** (`cluster.port`) | 8081 | Outros nós | Rotas `/cluster/*` e o canal permanente; TLS mútuo |
 | **Operação** (`operations.port`) | 9090 | Coletores e orquestrador dentro da infraestrutura (Prometheus, Telegraf, sondas); sem token | `/health/*`, `/metrics*`, drain |
 
-Detalhes em [15-api-visao-geral.md](15-api-visao-geral.md).
+Detalhes em [15-api-visao-geral.md](15-api-visao-geral.md). Os gateways opcionais abrem portas próprias: `9324` para SQS e SNS, `5672` (e `5671` com TLS) para AMQP 0-9-1 ([39-gateway.md](39-gateway.md)).
 
 ## Um mapa de dependência dos conceitos
 

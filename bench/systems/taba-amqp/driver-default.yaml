@@ -1,0 +1,11 @@
+name: Taba (AMQP)
+driverClass: io.openmessaging.benchmark.driver.rabbitmq.RabbitMqBenchmarkDriver
+producerCreationDelay: 100
+producerCreationBatchSize: 5
+consumerCreationDelay: 100
+consumerCreationBatchSize: 5
+# The password is the Taba token; the user name is ignored.
+amqpUris:
+  - amqp://bench:tb_dev.bench-dev-secret-0123456789abcdef0123456@server
+messagePersistence: true
+queueType: QUORUM

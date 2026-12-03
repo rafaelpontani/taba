@@ -36,6 +36,13 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     commit-message: { prefix: chore }
+    # The JDK stays on 11: the Lombok the OMB compiles with does not run on a newer JDK (bench/Dockerfile.runner).
+    # The JDK of the maven image is in the suffix of its tag (3.9-eclipse-temurin-11), which a docker ignore condition
+    # cannot match (versions take version requirements, not patterns), so maven is not updated by Dependabot at all.
+    ignore:
+      - dependency-name: eclipse-temurin
+        update-types: [version-update:semver-major]
+      - dependency-name: maven
     groups:
       bench-image: { patterns: ["*"] }
 

@@ -3,7 +3,7 @@ título: Tipos de tópico
 resumo: Fila, distribuidor, fila volátil e fila FIFO — o que cada um faz, como se cria, como se comporta, o que muda no anel, e como escolher.
 tipo: explicação
 status: estável
-verificado-em: 2026-11-03 @ cc4da15
+verificado-em: 2026-12-02 @ f13faa3
 fontes: [crates/taba-node/src/core/topic, crates/taba-node/src/engine/topics, crates/taba-node/src/engine/messages, crates/taba-node/src/cluster/volatile, crates/taba-node/src/http/topics]
 ---
 
@@ -89,6 +89,23 @@ curl -s -X POST localhost:8080/topics/pedidos-dist/messages -H 'Content-Type: ap
 - **Falha parcial** não é erro do DT: responde `200` e cada item traz o `id` da cópia **ou** o `error` daquela fila (evento `taba.distributor.partial`).
 - O `groupId` e o `deduplicationId` da publicação vão em **todas** as cópias. Cópia **sem `groupId`** para uma fila FIFO falha **só naquela fila** (`400` no item).
 - **Teto:** `topics.distributor.max-targets` (sem limite por padrão). Se definido e a publicação casa com mais filas, ela é **recusada inteira** (`422`, nenhuma cópia).
+
+## Alvos exatos de um distribuidor
+
+Além dos prefixos, um distribuidor tem uma lista de **alvos exatos**, cada um com um destino e a regra que decide se uma publicação chega a ele. São o que o gateway AMQP faz das exchanges e dos bindings ([39-gateway.md](39-gateway.md#amqp-0-9-1)), e funcionam igual pela API nativa.
+
+| Campo | Significado |
+|---|---|
+| `queue` ou `distributor` | O destino: uma fila, ou outro distribuidor que roteia a publicação de novo com os próprios prefixos e alvos |
+| `match` | `all` (toda publicação), `exact` (a routing key é o `pattern`), `topic` (o `pattern` na sintaxe canônica: palavras separadas por `.`, `*` casa uma palavra, `#` zero ou mais) ou `headers` (os headers de roteamento contra `headers`, todos com `headersMatch: all`, pelo menos um com `any`) |
+| `pattern` | Para `exact` e `topic`, até 255 bytes |
+| `headers`, `headersMatch` | Para `headers`: valores de texto; `all` por padrão |
+
+- **Inclui e remove um alvo por vez** (`POST` e `DELETE /topics/{topic}/targets`, [16-api-cliente.md](16-api-cliente.md#alvos-exatos-post-e-delete-topicstopictargets)), nunca reescrevendo a lista: duas mudanças ao mesmo tempo em nós diferentes nunca perdem uma à outra, porque o dono da definição aplica cada uma aos alvos que tem. O mesmo alvo duas vezes é um alvo; remover um que não existe não é erro.
+- O destino precisa existir (`404`); um alvo que leva de volta ao distribuidor é recusado (ciclo, `400`); no máximo 10000 alvos. Uma fila apagada depois é pulada na publicação.
+- **Uma publicação chega** às filas dos prefixos mais as filas dos alvos cuja regra casa com a `routingKey` e os `routingHeaders` dela ([10-publicacao.md](10-publicacao.md#roteamento-por-chave)), seguindo alvos que são distribuidores até 8 níveis e nunca duas vezes pelo mesmo. Uma fila alcançada mais de uma vez recebe **uma** cópia. Sem routing key só casam os alvos `all` (e os `headers` sem headers).
+- Os alvos ficam no campo `targets` do tópico (ausente quando não há nenhum, então um distribuidor de prefixos mantém o JSON de sempre), vão para o backup S3 com a definição e chegam a todos os nós com ela.
+- **Upgrade gradual:** um nó de versão anterior recusaria o campo, então um alvo só é aceito quando todos os membros rodam esta versão; antes disso a resposta é `409 cluster.conflict` com `Retry-After`, e o nó pergunta as versões que ainda não conhece.
 
 ## Fila volátil (QTV)
 

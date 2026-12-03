@@ -103,7 +103,7 @@ curl -s -X POST localhost:8080/tokens -H "Authorization: Bearer $TOK" -H 'Conten
 ### Outras regras
 
 - **Alterar:** só `name` e `expiresAt` (`null` remove o prazo). **Permissões e prefixos são imutáveis** (`400 validation.immutable-field`): para mudar o alcance, crie outro e revogue este.
-- **Revogar:** vale em **todos** os nós no commit; as chamadas seguintes respondem `401`.
+- **Revogar:** vale em **todos** os nós no commit; as chamadas seguintes respondem `401`. Uma conexão do gateway AMQP, cuja senha é um token, o confere quando abre e de novo a cada 30 s, e fecha com `320` quando ele foi revogado: até 30 s depois (PRB-116, [39-gateway.md](39-gateway.md#amqp-0-9-1)).
 - **Validade:** `expiresAt` é absoluto e opcional; cada nó ignora o vencido e o apaga na varredura local (`retention.sweep.interval`), sem propagar. **Depende do relógio** dos nós (NTP).
 - **Nó em sincronização ou em drain:** não tem a tabela completa e **não valida o token**: repassa o `Authorization` e **o destino confere**.
 - Logs: token criado, alterado ou revogado (`info`, com o `id`); `401`/`403` (`warn`, `debug` em volume).
@@ -202,6 +202,8 @@ Assim, um coletor dentro da infraestrutura lê `:9090/metrics` sem credenciais, 
 | D63 | Rotas de operação sem autenticação | Porta própria + rede + `allowed-ips` |
 | — | Quem tem a chave de um nó se passa por qualquer nó | Isolar a porta do cluster; CA se necessário |
 | — | O token trafega em claro se o balanceador não termina o TLS | HTTPS na frente da API de cliente |
+| — | A senha AMQP é um token, em claro na `5672` | TLS no balanceador, ou AMQPS no nó (`gateway.amqp.tls-port`) |
+| PRB-116 | Um token revogado mantém a conexão AMQP por até 30 s | Tokens de vida curta para aplicações AMQP |
 
 ## Fontes e provas
 

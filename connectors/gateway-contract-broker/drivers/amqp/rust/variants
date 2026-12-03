@@ -1,0 +1,2 @@
+# One variant: lapin 4.13 (the async client of the Rust ecosystem; there is no older one in use worth a variant).
+current

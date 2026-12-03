@@ -3,7 +3,7 @@ title: Topic types
 summary: Queue, distributor, volatile queue and FIFO queue — what each one does, how it is created, how it behaves, what changes on the ring, and how to choose.
 type: explanation
 status: stable
-verified-on: 2026-11-03 @ cc4da15
+verified-on: 2026-12-02 @ f13faa3
 sources: [crates/taba-node/src/core/topic, crates/taba-node/src/engine/topics, crates/taba-node/src/engine/messages, crates/taba-node/src/cluster/volatile, crates/taba-node/src/http/topics]
 ---
 
@@ -89,6 +89,23 @@ curl -s -X POST localhost:8080/topics/pedidos-dist/messages -H 'Content-Type: ap
 - **Partial failure** is not a DT error: it answers `200` and each item carries the `id` of the copy **or** the `error` of that queue (event `taba.distributor.partial`).
 - The publication's `groupId` and `deduplicationId` go in **all** the copies. A copy **without `groupId`** to a FIFO queue fails **only for that queue** (`400` in the item).
 - **Ceiling:** `topics.distributor.max-targets` (no limit by default). If set and the publication matches more queues, it is **refused entirely** (`422`, no copy).
+
+## Exact targets of a distributor
+
+Besides its prefixes, a distributor has a list of **exact targets**, each a destination and the rule that decides whether a publication reaches it. They are what the AMQP gateway makes of exchanges and bindings ([39-gateway.md](39-gateway.md#amqp-0-9-1)), and they work the same from the native API.
+
+| Field | Meaning |
+|---|---|
+| `queue` or `distributor` | The destination: a queue, or another distributor that routes the publication again with its own prefixes and targets |
+| `match` | `all` (every publication), `exact` (the routing key is the `pattern`), `topic` (the `pattern` in the canonical syntax: words separated by `.`, `*` matches one word, `#` zero or more) or `headers` (the routing headers against `headers`, all of them with `headersMatch: all`, at least one with `any`) |
+| `pattern` | For `exact` and `topic`, up to 255 bytes |
+| `headers`, `headersMatch` | For `headers`: text values; `all` by default |
+
+- **Add and remove one target at a time** (`POST` and `DELETE /topics/{topic}/targets`, [16-client-api.md](16-client-api.md#exact-targets-post-and-delete-topicstopictargets)), never by rewriting the list: two changes at the same time on different nodes never lose one another, because the owner of the definition applies each to the targets it has. The same target twice is one target; removing one that is not there is not an error.
+- The destination must exist (`404`); a target that leads back to the distributor is refused (a cycle, `400`); at most 10000 targets. A queue deleted later is skipped at publication.
+- **A publication reaches** the queues of the prefixes plus the queues of the targets whose rule matches its `routingKey` and `routingHeaders` ([10-publishing.md](10-publishing.md#routing-by-key)), following targets that are distributors up to 8 levels and never twice through the same one. A queue reached more than once gets **one** copy. Without a routing key only `all` targets (and `headers` targets with no headers) match.
+- The targets are in the topic's `targets` field (absent when there are none, so a distributor of prefixes keeps the JSON it always had), go to the S3 backup with the definition and reach every node with it.
+- **Rolling upgrade:** a node of an earlier version would refuse the field, so a target is only accepted when every member runs this version; before that the answer is `409 cluster.conflict` with `Retry-After`, and the node asks the versions it does not know yet.
 
 ## Volatile queue (QTV)
 

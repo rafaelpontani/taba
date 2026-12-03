@@ -265,6 +265,17 @@ impl Upgrade {
         }
     }
 
+    fn known(&self, node_id: &str) -> bool {
+        matches!(
+            lock(&self.versions).get(node_id),
+            Some(PeerVersion::Known(_))
+        )
+    }
+
+    fn learn(&self, node_id: String, version: PeerVersion) {
+        lock(&self.versions).insert(node_id, version);
+    }
+
     fn remember(&self, versions: HashMap<String, PeerVersion>) {
         *lock(&self.versions) = versions;
     }
@@ -306,6 +317,36 @@ impl ClusterService {
             );
         }
         self.upgrade().supports(node_id, min_version)
+    }
+
+    /// Does every member of the table run this node's version or a later one? What a version brings to the shared
+    /// state (the exact targets of a distributor) is only written when it does: a member of an earlier version would
+    /// drop it from the definitions it keeps (doc 16). A member whose version this node does not know yet (no upgrade
+    /// round since it joined) is asked now; one that does not answer counts as earlier.
+    pub async fn all_members_support_mine(&self) -> bool {
+        let Some(table) = self.membership().table() else {
+            return true;
+        };
+        let me = self.node_id();
+        let unknown: Vec<Member> = table
+            .members
+            .iter()
+            .filter(|m| m.node_id != me && !self.upgrade().known(&m.node_id))
+            .cloned()
+            .collect();
+        let asked =
+            futures_util::future::join_all(unknown.iter().map(|member| async move {
+                (member.node_id.clone(), self.ask_version(member).await)
+            }))
+            .await;
+        for (node_id, version) in asked {
+            self.upgrade().learn(node_id, version);
+        }
+        let mine = self.program_version().to_owned();
+        table
+            .members
+            .iter()
+            .all(|m| self.peer_supports(&m.node_id, &mine))
     }
 
     /// The member the upgrade stopped on (its drain did not finish in time), for the `upgrade-stalled` condition.

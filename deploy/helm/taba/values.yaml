@@ -212,6 +212,20 @@ gateway:
   credentialsSecret:
     name: ""
     key: credentials.json
+  # Gateway AMQP 0-9-1 (doc 39): clients de RabbitMQ conectam com um token do Taba como senha. Conexão longa em TCP,
+  # que não passa pelo Ingress: tem o próprio Service (<release>-amqp), apontando para os mesmos pods.
+  amqp:
+    enabled: false
+    port: 5672           # gateway.amqp.port; a mesma no Service <release>-amqp
+    service:
+      type: ClusterIP    # LoadBalancer para expor fora do cluster sem expor junto a API ou o SQS/SNS
+      annotations: {}
+      loadBalancerClass: ""
+      loadBalancerSourceRanges: []
+    # TLS no próprio nó (opcional; o recomendado é terminar no balanceador). Secret do tipo kubernetes.io/tls.
+    tls:
+      secretName: ""
+      port: 5671         # gateway.amqp.tls-port; só abre com o Secret
 
 ingress:                 # somente a API (8080). Cluster e operações nunca passam por aqui.
   enabled: false

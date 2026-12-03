@@ -1,0 +1,17 @@
+# Publisher confirms, mandatory and basic.return.
+declareQueue name={p}-conf durable=true
+confirmSelect
+publish exchange= key={p}-conf body=c1 => confirmed=true returned=false
+publishMany exchange= key={p}-conf bodies=c2,c3,c4 => ok=3
+publishMany exchange= key={p}-conf bodies=c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18,c19,c20 => ok=16
+# mandatory to a key no queue is bound to: returned with 312 NO_ROUTE, and still confirmed.
+publish exchange= key={p}-nowhere body=lost mandatory=true => confirmed=true returned=true replyCode=312
+# without mandatory it is dropped silently.
+publish exchange= key={p}-nowhere body=dropped => confirmed=true returned=false
+# mandatory to a queue that exists: not returned.
+publish exchange= key={p}-conf body=c21 mandatory=true => confirmed=true returned=false
+# An exchange that does not exist closes the channel with 404.
+publish exchange={p}-noexchange key=x body=x => error=404 closed=channel
+drainAll queue={p}-conf count=21 timeout=20 => count=21
+get queue={p}-conf => empty=true
+deleteQueue queue={p}-conf

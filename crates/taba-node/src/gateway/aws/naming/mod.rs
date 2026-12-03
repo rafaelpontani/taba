@@ -6,8 +6,8 @@
 //! `orders.fifo` and the FIFO topic `orders` are the same queue (and a standard `orders` cannot exist beside it, because a
 //! topic name is unique). The name of a dead-letter queue (`-dead-letter` at the end) belongs to Taba and is refused here.
 
-use super::aws::errors::AwsError;
 use super::envelope::sha256_hex;
+use super::errors::AwsError;
 
 /// The account id in the URLs and ARNs: the gateway has no accounts, so it is a fixed, well-formed one.
 pub const ACCOUNT: &str = "000000000000";

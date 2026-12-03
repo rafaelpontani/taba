@@ -1,0 +1,96 @@
+# Routing by key: direct, topic (* and #), headers (x-match all and any), the amq.* exchanges, bindings between exchanges.
+declareExchange name={p}-direct type=direct durable=true
+declareQueue name={p}-red durable=true
+declareQueue name={p}-green durable=true
+bindQueue queue={p}-red exchange={p}-direct key=red
+bindQueue queue={p}-green exchange={p}-direct key=green
+bindQueue queue={p}-green exchange={p}-direct key=lime
+confirmSelect
+publish exchange={p}-direct key=red body=d1 mandatory=true => confirmed=true returned=false
+publish exchange={p}-direct key=lime body=d2 mandatory=true => confirmed=true returned=false
+publish exchange={p}-direct key=blue body=d3 mandatory=true => confirmed=true returned=true replyCode=312
+get queue={p}-red noAck=true => body=d1 exchange={p}-direct routingKey=red
+get queue={p}-red => empty=true
+get queue={p}-green noAck=true => body=d2 routingKey=lime
+get queue={p}-green => empty=true
+unbindQueue queue={p}-green exchange={p}-direct key=lime
+publish exchange={p}-direct key=lime body=d4 mandatory=true => confirmed=true returned=true replyCode=312
+# Two keys to the same queue: one copy per publication.
+bindQueue queue={p}-red exchange={p}-direct key=crimson
+publish exchange={p}-direct key=crimson body=d5 => confirmed=true
+get queue={p}-red noAck=true => body=d5 routingKey=crimson
+get queue={p}-red => empty=true
+# topic: * is one word, # is zero or more.
+declareExchange name={p}-topic type=topic durable=true
+declareQueue name={p}-tstar durable=true
+declareQueue name={p}-thash durable=true
+declareQueue name={p}-tall durable=true
+declareQueue name={p}-tmid durable=true
+bindQueue queue={p}-tstar exchange={p}-topic key=orders.*.created
+bindQueue queue={p}-thash exchange={p}-topic key=orders.#
+bindQueue queue={p}-tall exchange={p}-topic key=#
+bindQueue queue={p}-tmid exchange={p}-topic key=*.eu.#
+confirmSelect
+publish exchange={p}-topic key=orders.eu.created body=t1 => confirmed=true
+publish exchange={p}-topic key=orders body=t2 => confirmed=true
+publish exchange={p}-topic key=orders.eu.paid.late body=t3 => confirmed=true
+publish exchange={p}-topic key=users.created body=t4 => confirmed=true
+publish exchange={p}-topic key=orders.created body=t5 => confirmed=true
+drainAll queue={p}-tstar count=1 timeout=10 => count=1 bodies=t1
+get queue={p}-tstar => empty=true
+drainAll queue={p}-thash count=4 timeout=10 => count=4 sorted=t1,t2,t3,t5
+get queue={p}-thash => empty=true
+drainAll queue={p}-tall count=5 timeout=10 => count=5 sorted=t1,t2,t3,t4,t5
+get queue={p}-tall => empty=true
+drainAll queue={p}-tmid count=2 timeout=10 => count=2 sorted=t1,t3
+get queue={p}-tmid => empty=true
+# headers: x-match all needs every header, any needs one; the routing key is ignored.
+declareExchange name={p}-hdr type=headers durable=true
+declareQueue name={p}-hall durable=true
+declareQueue name={p}-hany durable=true
+bindQueue queue={p}-hall exchange={p}-hdr key= args=x-match:str:all,format:str:pdf,type:str:report
+bindQueue queue={p}-hany exchange={p}-hdr key= args=x-match:str:any,format:str:pdf,type:str:report
+confirmSelect
+publish exchange={p}-hdr key=ignored body=h1 headers=format:str:pdf,type:str:report => confirmed=true
+publish exchange={p}-hdr key=ignored body=h2 headers=format:str:pdf => confirmed=true
+publish exchange={p}-hdr key=ignored body=h3 headers=format:str:zip mandatory=true => confirmed=true returned=true replyCode=312
+drainAll queue={p}-hall count=1 timeout=10 => count=1 bodies=h1
+get queue={p}-hall => empty=true
+drainAll queue={p}-hany count=2 timeout=10 => count=2 sorted=h1,h2
+get queue={p}-hany => empty=true
+# The predeclared amq.direct and amq.topic.
+bindQueue queue={p}-red exchange=amq.direct key={p}-amqred
+publish exchange=amq.direct key={p}-amqred body=a1 => confirmed=true
+get queue={p}-red noAck=true => body=a1 exchange=amq.direct routingKey={p}-amqred
+unbindQueue queue={p}-red exchange=amq.direct key={p}-amqred
+bindQueue queue={p}-green exchange=amq.topic key={p}.audit.#
+publish exchange=amq.topic key={p}.audit.login body=a2 => confirmed=true
+get queue={p}-green noAck=true => body=a2 exchange=amq.topic
+unbindQueue queue={p}-green exchange=amq.topic key={p}.audit.#
+# A binding between exchanges: the destination gets what the source routes to it.
+declareExchange name={p}-src type=topic durable=true
+declareExchange name={p}-dst type=fanout durable=true
+bindExchange destination={p}-dst source={p}-src key=events.#
+declareQueue name={p}-viaex durable=true
+bindQueue queue={p}-viaex exchange={p}-dst key=
+confirmSelect
+publish exchange={p}-src key=events.a body=e1 mandatory=true => confirmed=true returned=false
+publish exchange={p}-src key=other body=e2 mandatory=true => confirmed=true returned=true replyCode=312
+get queue={p}-viaex noAck=true => body=e1 exchange={p}-src routingKey=events.a
+get queue={p}-viaex => empty=true
+unbindExchange destination={p}-dst source={p}-src key=events.#
+publish exchange={p}-src key=events.b body=e3 mandatory=true => confirmed=true returned=true replyCode=312
+deleteExchange name={p}-src
+deleteExchange name={p}-dst
+deleteExchange name={p}-direct
+deleteExchange name={p}-topic
+deleteExchange name={p}-hdr
+deleteQueue queue={p}-red
+deleteQueue queue={p}-green
+deleteQueue queue={p}-tstar
+deleteQueue queue={p}-thash
+deleteQueue queue={p}-tall
+deleteQueue queue={p}-tmid
+deleteQueue queue={p}-hall
+deleteQueue queue={p}-hany
+deleteQueue queue={p}-viaex

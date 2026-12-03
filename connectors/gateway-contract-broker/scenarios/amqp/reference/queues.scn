@@ -1,0 +1,45 @@
+# Queues: declare, passive declare, redeclare, purge, delete, names that are not topic names, the arguments the gateway
+# takes. How RabbitMQ behaves: runs on Taba and on RabbitMQ 3.13 and 4.4.
+declareQueue name={p}-q1 durable=true => queue={p}-q1 messages=0 consumers=0
+declareQueue name={p}-q1 durable=true => queue={p}-q1
+declareQueue name={p}-q1 passive=true => queue={p}-q1 messages=0
+declareQueue name={p}-missing passive=true => error=404 closed=channel
+# A redeclare with other flags or arguments is refused, and the queue stays as it was.
+declareQueue name={p}-q1 durable=false => error=406 closed=channel
+declareQueue name={p}-q1 durable=true args=x-message-ttl:int:120000 => error=406 closed=channel
+declareQueue name={p}-q1 passive=true => queue={p}-q1
+confirmSelect
+publish exchange= key={p}-q1 body=one => confirmed=true
+publish exchange= key={p}-q1 body=two => confirmed=true
+declareQueue name={p}-q1 passive=true => messages=2
+purgeQueue queue={p}-q1 => messages=2
+get queue={p}-q1 => empty=true
+deleteQueue queue={p}-q1 => messages=0
+declareQueue name={p}-q1 passive=true => error=404 closed=channel
+# A name with dots (the common RabbitMQ style) works the same.
+declareQueue name={p}.orders.created durable=true => queue={p}.orders.created
+confirmSelect
+publish exchange= key={p}.orders.created body=dotted => confirmed=true
+get queue={p}.orders.created as=g1 => body=dotted redelivered=false exchange= routingKey={p}.orders.created
+ack tag=$g1.tag
+declareQueue name={p}.orders.created passive=true => messages=0
+deleteQueue queue={p}.orders.created
+# The arguments the gateway translates: queue type, time to live, expiry, delivery limit.
+declareQueue name={p}-classic durable=true args=x-queue-type:str:classic => queue={p}-classic
+declareQueue name={p}-quorum durable=true args=x-queue-type:str:quorum,x-delivery-limit:int:5 => queue={p}-quorum
+declareQueue name={p}-ttl durable=true args=x-message-ttl:int:600000,x-expires:int:3600000 => queue={p}-ttl
+declareQueue name={p}-quorum durable=true args=x-queue-type:str:quorum,x-delivery-limit:int:5 => queue={p}-quorum
+confirmSelect
+publish exchange= key={p}-quorum body=q => confirmed=true
+get queue={p}-quorum noAck=true => body=q
+deleteQueue queue={p}-classic
+deleteQueue queue={p}-quorum
+deleteQueue queue={p}-ttl
+# A queue named by the server (the pub/sub and RPC reply pattern).
+declareQueue name= exclusive=true autoDelete=true as=anon => queue~amq.gen-
+confirmSelect
+publish exchange= key=$anon.queue body=anon => confirmed=true
+get queue=$anon.queue noAck=true => body=anon
+# Publishing to the default exchange with a key that is no queue is dropped and still confirmed.
+publish exchange= key={p}-nobody body=lost => confirmed=true
+declareQueue name={p}-nobody passive=true => error=404 closed=channel

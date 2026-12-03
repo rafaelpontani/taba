@@ -40,6 +40,9 @@ pub enum DefinitionOperation {
     /// `PUT /topics/{topic}`: the owner decides whether to create, change, recreate or leave the topic as it is,
     /// from its own table (topics only).
     Upsert,
+    /// `/topics/{topic}/targets`: the body is `{"add": [target], "remove": [target]}`, and the owner applies it to the
+    /// targets the distributor has (topics only). Only sent when every member understands it (doc 16).
+    Targets,
 }
 
 /// A change proposal, from whoever received the client's call to the definition's owner.

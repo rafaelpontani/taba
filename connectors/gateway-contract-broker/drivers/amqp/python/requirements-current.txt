@@ -1,0 +1,6 @@
+# The pinned pika of the variant current (input: pika==1.5.1), with the hash of every file: pip install --require-hashes.
+# Regenerate as the README of the suite says.
+pika==1.5.1 \
+    --hash=sha256:251ec51a8064edeac1c41e549355774beb8cc9662b646e7a87b1794fda0a47ce \
+    --hash=sha256:da53d09a683bcf802e03dd6fe1cc807d33174704edd27ad9458908b7ee89c1d5
+    # via -r /w/current.in

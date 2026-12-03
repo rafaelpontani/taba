@@ -34,6 +34,7 @@ pub use rules::{
 use crate::core::clock::Clock;
 use crate::core::error::{ErrorCode, TabaError};
 use crate::core::id;
+use crate::core::routing::{self, Destination, Routing, Target};
 use crate::core::topic::{QueueSpec, Spec, TopicDefinition, dead_letter_id};
 use crate::core::validation;
 use crate::storage::topics::TopicStore;
@@ -114,6 +115,16 @@ pub trait TopicReplicator: Send + Sync + 'static {
         recreate: Recreate,
         expected_id: Option<String>,
     ) -> Pin<Box<dyn Future<Output = Result<PutOutcome, TabaError>> + Send + '_>>;
+
+    /// Adds and removes exact targets of a distributor: the owner of the definition applies the change to the targets
+    /// it has, under the definition's lock, so two changes at the same time never lose one another (RMQ-17). At the end
+    /// the result already applies on this node too.
+    fn targets(
+        &self,
+        name: String,
+        add: Vec<Target>,
+        remove: Vec<Target>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), TabaError>> + Send + '_>>;
 }
 
 /// What changed in this node's topic table (the commit of a creation, change or removal).
@@ -166,6 +177,28 @@ fn not_applicable(field: &str, what: &str) -> TabaError {
 
 fn out_of_range(field: &str, message: &str) -> TabaError {
     field_error(ErrorCode::ValidationOutOfRange, field, message)
+}
+
+/// Does following the distributor targets from `from` reach `to`?
+fn leads_to(map: &BTreeMap<String, Arc<TopicDefinition>>, from: &str, to: &str) -> bool {
+    let mut pending = vec![from.to_owned()];
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(name) = pending.pop() {
+        if name == to {
+            return true;
+        }
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        if let Some(targets) = map.get(&name).and_then(|d| d.targets()) {
+            for target in targets {
+                if let Destination::Distributor(next) = &target.destination {
+                    pending.push(next.clone());
+                }
+            }
+        }
+    }
+    false
 }
 
 /// The fields that cannot change in place and differ: `(field, current, requested)`.
@@ -529,6 +562,140 @@ impl Topics {
             .collect()
     }
 
+    /// The queues a publication on this distributor reaches (doc 16): the ones of its prefixes and the exact targets
+    /// whose rule matches the publication, following the targets that are distributors up to [`routing::MAX_DEPTH`]
+    /// and never twice through the same one. A queue reached twice gets one copy; a target whose queue no longer exists
+    /// is skipped. In name order.
+    pub fn distribution_queues(
+        &self,
+        definition: &TopicDefinition,
+        routing: &Routing,
+    ) -> Vec<TopicView> {
+        let map = self.read();
+        let mut queues: BTreeMap<String, Arc<TopicDefinition>> = BTreeMap::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut pending = vec![(Arc::new(definition.clone()), 0usize)];
+        while let Some((distributor, depth)) = pending.pop() {
+            if !seen.insert(distributor.name.clone()) {
+                continue;
+            }
+            if let Some(prefixes) = distributor.prefixes()
+                && !prefixes.is_empty()
+            {
+                for d in map.values() {
+                    if d.queue().is_some() && prefixes.iter().any(|p| d.name.starts_with(p)) {
+                        queues.insert(d.name.clone(), d.clone());
+                    }
+                }
+            }
+            for target in distributor.targets().unwrap_or_default() {
+                if !target.matches(routing) {
+                    continue;
+                }
+                match &target.destination {
+                    Destination::Queue(name) => {
+                        if let Some(d) = map.get(name).filter(|d| d.queue().is_some()) {
+                            queues.insert(name.clone(), d.clone());
+                        }
+                    }
+                    Destination::Distributor(name) if depth + 1 < routing::MAX_DEPTH => {
+                        if let Some(d) = map.get(name).filter(|d| d.prefixes().is_some()) {
+                            pending.push((d.clone(), depth + 1));
+                        }
+                    }
+                    Destination::Distributor(_) => {}
+                }
+            }
+        }
+        drop(map);
+        queues.values().map(|d| self.view(d)).collect()
+    }
+
+    /// The distributor with the targets added and removed: a target already there is not added twice and one that is
+    /// not there is not an error (the same binding twice is one binding). The destinations must exist, and a
+    /// distributor target may not lead back to this one.
+    pub fn apply_targets(
+        &self,
+        mut current: TopicDefinition,
+        add: &[Target],
+        remove: &[Target],
+    ) -> Result<TopicDefinition, TabaError> {
+        let map = self.read();
+        let name = current.name.clone();
+        let Spec::Distributor { targets, .. } = &mut current.spec else {
+            return Err(not_applicable("targets", "a queue"));
+        };
+        for target in remove {
+            targets.retain(|t| t != target);
+        }
+        for target in add {
+            if targets.contains(target) {
+                continue;
+            }
+            match &target.destination {
+                Destination::Queue(queue) => {
+                    if !map.get(queue).is_some_and(|d| d.queue().is_some()) {
+                        return Err(TabaError::new(
+                            ErrorCode::TopicNotFound,
+                            format!("The target queue `{queue}` does not exist."),
+                        ));
+                    }
+                }
+                Destination::Distributor(next) => {
+                    if !map.get(next).is_some_and(|d| d.prefixes().is_some()) {
+                        return Err(TabaError::new(
+                            ErrorCode::TopicNotFound,
+                            format!("The target distributor `{next}` does not exist."),
+                        ));
+                    }
+                    if leads_to(&map, next, &name) {
+                        return Err(field_error(
+                            ErrorCode::ValidationFailed,
+                            "distributor",
+                            "The target would make a cycle of distributors.",
+                        ));
+                    }
+                }
+            }
+            targets.push(target.clone());
+        }
+        if targets.len() > routing::MAX_TARGETS {
+            return Err(field_error(
+                ErrorCode::ValidationOutOfRange,
+                "targets",
+                &format!(
+                    "A distributor has at most {} targets.",
+                    routing::MAX_TARGETS
+                ),
+            ));
+        }
+        drop(map);
+        Ok(current)
+    }
+
+    /// `POST` and `DELETE /topics/{topic}/targets`: adds and removes exact targets of a distributor. In the cluster the
+    /// owner of the definition applies them to the targets it has ([`TopicReplicator::targets`]).
+    pub async fn change_targets(
+        &self,
+        name: &str,
+        add: Vec<Target>,
+        remove: Vec<Target>,
+    ) -> Result<TopicView, TabaError> {
+        match self.replicator.get() {
+            Some(replicator) => {
+                self.writable(name)?;
+                replicator.targets(name.to_owned(), add, remove).await?;
+            }
+            None => {
+                let _writer = self.writer.lock().await;
+                let current = self.writable(name)?;
+                let updated = self.apply_targets(current, &add, &remove)?;
+                self.apply_save(updated).await?;
+            }
+        }
+        self.get(name)
+    }
+
     pub async fn create(&self, request: CreateTopic) -> Result<TopicView, TabaError> {
         self.create_checked(request, false).await
     }
@@ -656,11 +823,18 @@ impl Topics {
         };
         let differences = immutable_differences(&current, &desired);
         if differences.is_empty() {
-            let merged = TopicDefinition {
+            let mut merged = TopicDefinition {
                 id: current.id.clone(),
                 created_ms: current.created_ms,
                 ..desired
             };
+            // The exact targets are bindings, changed one at a time (`/topics/{topic}/targets`): the declared state of
+            // the distributor does not carry them, so it keeps the ones it has.
+            if let (Spec::Distributor { targets, .. }, Some(current_targets)) =
+                (&mut merged.spec, current.targets())
+            {
+                *targets = current_targets.to_vec();
+            }
             return Ok(if merged == current {
                 PutPlan::Unchanged(current)
             } else {
@@ -773,7 +947,10 @@ impl Topics {
                 }
                 let prefixes = request.prefixes.clone().unwrap_or_default();
                 validation::prefixes(&prefixes)?;
-                Spec::Distributor { prefixes }
+                Spec::Distributor {
+                    prefixes,
+                    targets: Vec::new(),
+                }
             }
             Kind::Queue => {
                 if request.prefixes.is_some() {
@@ -852,7 +1029,7 @@ impl Topics {
             topic.tags = tags;
         }
         match &mut topic.spec {
-            Spec::Distributor { prefixes } => {
+            Spec::Distributor { prefixes, .. } => {
                 for (field, present) in [
                     ("idleTimeout", request.idle_timeout.is_some()),
                     (

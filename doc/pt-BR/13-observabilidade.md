@@ -3,7 +3,7 @@ título: Observabilidade
 resumo: Como monitorar o Taba — OpenTelemetry (OTLP) e Prometheus, métricas de nó e de tópico, condições do cluster e do tópico, health checks, traces, logs e eventos.
 tipo: referência
 status: estável
-verificado-em: 2026-12-01 @ d2876a1
+verificado-em: 2026-12-02 @ f13faa3
 fontes: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -499,6 +499,9 @@ Um evento entra na tabela abaixo junto com o teste que espera por ele; nenhum é
 | `taba.bootstrap.retry` | Uma tentativa de entrar no cluster falhou e o nó tenta de novo depois de `cluster.bootstrap.retry.interval` (a causa está na linha de erro `bootstrap failure` da mesma tentativa) | `node`, `attempt`, `reason` (`list`, `join`, `sync`, `phase2`, `excluded`, `config`), `elapsed_ms` (desde a primeira tentativa) |
 | `taba.dead_letter.move_ended` | Terminou a mudança de uma mensagem para a dead-letter feita pelo dono: `moved`, ou `failed` (outra operação a segura, um nó não confirmou: é tentada de novo depois) | `node`, `messaging.destination.name`, `message.id`, `outcome` |
 | `taba.drain.leaving` | O drain tem toda a memória no disco (e enviada ao S3, com backup) e o nó pede para sair do cluster; a saída ainda pode esperar outra mudança de membros | `node` |
+| `taba.gateway.connection.closed` | Uma conexão de um gateway de conexão longa (AMQP) terminou: fechada pelo client, por erro, pelo drain ou pelo servidor | `node`, `protocol`, `peer` |
+| `taba.gateway.connection.opened` | Um gateway de conexão longa aceitou uma conexão (antes do handshake) | `node`, `protocol`, `peer` |
+| `taba.gateway.connection.refused` | Um gateway de conexão longa recusou uma conexão: `max-connections` ou `accept-rate` (também uma linha `info`) | `node`, `protocol`, `peer`, `reason` |
 | `taba.members.changed` | O nó aplicou uma mudança à sua tabela de membros (seu commit, ou a mudança contada pelo canal) | `node`, `version`, `change` (`add`, `remove`, `exclude`), `member`, `members` (os IDs depois da mudança, separados por vírgula) |
 | `taba.members.commit_handled` | O nó tratou o commit de uma mudança de membros; `pending=false` quando já a tinha aplicado pelo canal | `node`, `operation_id`, `pending`, `outcome` (`ok`, `failed`) |
 | `taba.members.join_waiting` | O coordenador de um ingresso segura o pedido: há um nó sincronizando ou uma votação de exclusão aberta (uma mudança de membros por vez); diz isso uma vez por pedido | `node`, `member` (o nó que pediu para entrar) |

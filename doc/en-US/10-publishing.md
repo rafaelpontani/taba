@@ -3,7 +3,7 @@ title: Publishing messages
 summary: The path of a published message — from the node that receives the call to the response to the client — with register, quorum, commit, rollback and the possible failures at each point.
 type: explanation
 status: stable
-verified-on: 2026-10-28 @ 2447d5e
+verified-on: 2026-12-02 @ f13faa3
 sources: [crates/taba-node/src/cluster/replication/coordinator.rs, crates/taba-node/src/cluster/replication/replica.rs, crates/taba-node/src/cluster/replication/messages_api.rs, crates/taba-node/src/http/messages/mod.rs, crates/taba-node/src/engine/messages/mod.rs]
 ---
 
@@ -63,6 +63,10 @@ It is the same rule as the cluster protocol ([07-cluster.md](07-cluster.md)). Wh
 
 - **Distributor:** the coordinator matches the prefixes and runs **this same procedure once per destination queue**, with copies of their own `id`. The copies are independent.
 - **FIFO:** the node that received **forwards to the group's primary**, which generates the monotonic `id`, deduplicates and coordinates; the quorum includes **primary and secondary**.
+
+## Routing by key
+
+A publication to a distributor may carry a **`routingKey`** (up to 255 bytes) and **`routingHeaders`** (a JSON object of text values), as query parameters of `POST /topics/{topic}/messages` or fields of each item of the batch. They only choose which **exact targets** of the distributor match ([09-topics.md](09-topics.md#exact-targets-of-a-distributor)); they are **not stored** with the message, and on a queue they are ignored. Without them the distributor behaves as before: the prefixes, and the targets of `match: all`. A key over 255 bytes or headers that are not an object of texts are `400 validation.failed`.
 
 ## Between nodes: batches
 

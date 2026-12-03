@@ -1,0 +1,5 @@
+# What the gateway refuses in exchanges and routing.
+declareExchange name={p}-hash type=x-consistent-hash => error=406 closed=channel
+declareExchange name={p}-delayed type=x-delayed-message args=x-delayed-type:str:direct => error=406 closed=channel
+declareExchange name={p}-alt type=fanout args=alternate-exchange:str:{p}-other => error=406 closed=channel
+declareExchange name={p}-unknown type=nonsense => error=503 closed=connection

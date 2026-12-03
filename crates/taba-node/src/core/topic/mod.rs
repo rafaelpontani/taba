@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
+use super::routing::Target;
 use super::time;
 
 /// Queue settings. `None` in `max_message_bytes`, `ttl` and `max_deliveries`
@@ -23,7 +24,11 @@ pub struct QueueSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Spec {
     Queue(QueueSpec),
-    Distributor { prefixes: Vec<String> },
+    /// `targets`: the exact targets with their rule (doc 16, "Routing by key"); empty is a distributor of prefixes only.
+    Distributor {
+        prefixes: Vec<String>,
+        targets: Vec<Target>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,10 +48,18 @@ impl TopicDefinition {
         }
     }
 
+    /// A distributor's exact targets; `None` on a queue.
+    pub fn targets(&self) -> Option<&[Target]> {
+        match &self.spec {
+            Spec::Distributor { targets, .. } => Some(targets),
+            Spec::Queue(_) => None,
+        }
+    }
+
     /// A distributor's prefixes; `None` on a queue.
     pub fn prefixes(&self) -> Option<&[String]> {
         match &self.spec {
-            Spec::Distributor { prefixes } => Some(prefixes),
+            Spec::Distributor { prefixes, .. } => Some(prefixes),
             Spec::Queue(_) => None,
         }
     }
@@ -68,8 +81,16 @@ impl TopicDefinition {
         m.insert("tags".into(), json!(self.tags));
         m.insert("createdAt".into(), json!(time::format_ms(self.created_ms)));
         match &self.spec {
-            Spec::Distributor { prefixes } => {
+            Spec::Distributor { prefixes, targets } => {
                 m.insert("prefixes".into(), json!(prefixes));
+                // Absent when empty: a distributor without targets keeps the JSON it always had (on disk, in the
+                // backup and between nodes).
+                if !targets.is_empty() {
+                    m.insert(
+                        "targets".into(),
+                        Value::Array(targets.iter().map(Target::to_json).collect()),
+                    );
+                }
             }
             Spec::Queue(q) => {
                 m.insert("volatile".into(), json!(q.volatile));
@@ -138,6 +159,17 @@ impl TopicDefinition {
                             .collect()
                     })
                     .unwrap_or_default(),
+                targets: match obj.get("targets") {
+                    None | Some(Value::Null) => Vec::new(),
+                    Some(Value::Array(list)) => list
+                        .iter()
+                        .map(|t| {
+                            Target::from_json(t)
+                                .map_err(|(field, message)| format!("target `{field}`: {message}"))
+                        })
+                        .collect::<Result<_, _>>()?,
+                    Some(_) => return Err("`targets` is not a list".into()),
+                },
             },
             other => return Err(format!("unknown type `{other}`")),
         };

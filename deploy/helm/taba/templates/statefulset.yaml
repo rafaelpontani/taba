@@ -80,6 +80,12 @@ spec:
             {{- if (or .Values.gateway.sqs.enabled .Values.gateway.sns.enabled) }}
             - { name: gateway, containerPort: {{ .Values.gateway.port }} }
             {{- end }}
+            {{- if .Values.gateway.amqp.enabled }}
+            - { name: amqp, containerPort: {{ .Values.gateway.amqp.port }} }
+            {{- if .Values.gateway.amqp.tls.secretName }}
+            - { name: amqps, containerPort: {{ .Values.gateway.amqp.tls.port }} }
+            {{- end }}
+            {{- end }}
           env:
             {{- if not $dev }}
             # O nó descobre o próprio IP pelo entry-address; aqui ele é informado direto (o entry-address só
@@ -116,6 +122,15 @@ spec:
             {{- end }}
             {{- if and (or .Values.gateway.sqs.enabled .Values.gateway.sns.enabled) .Values.gateway.credentialsSecret.name }}
             - { name: TABA_GATEWAY_AWS_CREDENTIALS_FILE, value: /etc/taba/gateway/{{ .Values.gateway.credentialsSecret.key }} }
+            {{- end }}
+            {{- if .Values.gateway.amqp.enabled }}
+            - { name: TABA_GATEWAY_AMQP_ENABLED, value: "true" }
+            - { name: TABA_GATEWAY_AMQP_PORT, value: {{ .Values.gateway.amqp.port | quote }} }
+            {{- if .Values.gateway.amqp.tls.secretName }}
+            - { name: TABA_GATEWAY_AMQP_TLS_PORT, value: {{ .Values.gateway.amqp.tls.port | quote }} }
+            - { name: TABA_GATEWAY_AMQP_TLS_CERT_FILE, value: /etc/taba/amqp-tls/tls.crt }
+            - { name: TABA_GATEWAY_AMQP_TLS_KEY_FILE, value: /etc/taba/amqp-tls/tls.key }
+            {{- end }}
             {{- end }}
             {{- with .Values.otel.endpoint }}
             - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
@@ -187,6 +202,9 @@ spec:
             {{- if and (or .Values.gateway.sqs.enabled .Values.gateway.sns.enabled) .Values.gateway.credentialsSecret.name }}
             - { name: gateway-credentials, mountPath: /etc/taba/gateway, readOnly: true }
             {{- end }}
+            {{- if and .Values.gateway.amqp.enabled .Values.gateway.amqp.tls.secretName }}
+            - { name: amqp-tls, mountPath: /etc/taba/amqp-tls, readOnly: true }
+            {{- end }}
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -224,6 +242,12 @@ spec:
         - name: gateway-credentials
           secret:
             secretName: {{ .Values.gateway.credentialsSecret.name }}
+            defaultMode: 0440
+        {{- end }}
+        {{- if and .Values.gateway.amqp.enabled .Values.gateway.amqp.tls.secretName }}
+        - name: amqp-tls
+          secret:
+            secretName: {{ .Values.gateway.amqp.tls.secretName }}
             defaultMode: 0440
         {{- end }}
         {{- with .Values.extraVolumes }}

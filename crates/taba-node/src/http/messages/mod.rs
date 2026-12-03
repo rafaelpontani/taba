@@ -43,6 +43,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(visibility))
         .routes(routes!(batch::publish_batch))
         .routes(routes!(batch::ack_batch))
+        .routes(routes!(batch::dead_letter_batch))
         .routes(routes!(batch::visibility_batch))
 }
 
@@ -112,7 +113,9 @@ fn annotate(state: &AppState, topic: &str, operation: &'static str) {
         ("topic" = String, Path, description = "The topic name."),
         ("groupId" = Option<String>, Query, description = "Group (1 to 128 characters of `A-Za-z0-9_-.:`). Required on a FIFO queue; elsewhere it guides the fair delivery."),
         ("deduplicationId" = Option<String>, Query, description = "FIFO queues only: the deduplication key inside the group (default: the SHA-256 of the body). Elsewhere it is `400 validation.not-applicable`."),
-        ("delaySeconds" = Option<u64>, Query, description = "Seconds the message stays invisible from the publication, from 0 to `delivery.visibility-timeout.max`. Not for a FIFO queue (`400 validation.not-applicable`). On a distributor it applies to every copy.")
+        ("delaySeconds" = Option<u64>, Query, description = "Seconds the message stays invisible from the publication, from 0 to `delivery.visibility-timeout.max`. Not for a FIFO queue (`400 validation.not-applicable`). On a distributor it applies to every copy."),
+        ("routingKey" = Option<String>, Query, description = "On a distributor: the key its exact targets of `match` `exact` and `topic` read (up to 255 bytes). Not stored with the message; ignored on a queue."),
+        ("routingHeaders" = Option<String>, Query, description = "On a distributor: a JSON object of text values that its targets of `match: headers` read. Not stored with the message; ignored on a queue.")
     ),
     request_body(
         content = MessageBytes, content_type = "*/*",
@@ -152,6 +155,23 @@ async fn publish(
         group_id: params.get("groupId").cloned(),
         deduplication_id: params.get("deduplicationId").cloned(),
         delay_secs,
+        routing: routing(
+            params.get("routingKey").cloned(),
+            match params.get("routingHeaders") {
+                None => Default::default(),
+                Some(text) => serde_json::from_str(text).map_err(|_| {
+                    TabaError::new(
+                        ErrorCode::ValidationFailed,
+                        "`routingHeaders` is a JSON object of text values.",
+                    )
+                    .with_detail(
+                        "routingHeaders",
+                        ErrorCode::ValidationFailed,
+                        "A JSON object of text values.",
+                    )
+                })?,
+            },
+        )?,
     };
     let published = match &state.replicated {
         Some(cluster) => cluster.publish(&topic, request).await?,
@@ -184,6 +204,28 @@ async fn publish(
         }))
         .into_response(),
     })
+}
+
+/// The routing a publication carries to the targets of a distributor (doc 16), checked.
+pub(super) fn routing(
+    key: Option<String>,
+    headers: std::collections::BTreeMap<String, String>,
+) -> Result<crate::core::routing::Routing, TabaError> {
+    if key
+        .as_ref()
+        .is_some_and(|k| k.len() > crate::core::routing::MAX_KEY_BYTES)
+    {
+        return Err(TabaError::new(
+            ErrorCode::ValidationFailed,
+            "`routingKey` has more than 255 bytes.",
+        )
+        .with_detail(
+            "routingKey",
+            ErrorCode::ValidationFailed,
+            "Up to 255 bytes.",
+        ));
+    }
+    Ok(crate::core::routing::Routing { key, headers })
 }
 
 /// The `201` of a publication on a queue: `{"id": ...}`, without going through a `serde_json::Value`.
