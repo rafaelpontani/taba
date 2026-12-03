@@ -1,0 +1,140 @@
+---
+layout: home
+title: Taba
+titleTemplate: Messaging that scales and manages itself
+
+hero:
+  name: Taba
+  text: Messaging that scales and manages itself
+  tagline: Queues, FIFO queues and pub/sub behind one HTTP API, from a single Docker image, with no coordinator and no external dependencies. Bring the code you already have for SQS, SNS or RabbitMQ.
+  actions:
+    - theme: brand
+      text: Install
+      link: /install/42-install-local
+    - theme: alt
+      text: First tutorial
+      link: /tutorials/47-tutorial-first-app
+    - theme: alt
+      text: Documentation
+      link: /docs/
+
+features:
+  - icon: 📨
+    title: Queue and pub/sub in one API
+    details: Queues (one consumer per message, redelivery, dead-letter), FIFO queues (order per group, deduplication) and distributors that copy each publication to several queues.
+    link: /docs/09-topics
+  - icon: 🧩
+    title: No coordinator
+    details: Three or more identical nodes. A hash ring decides where each topic lives; a node that fails is voted out and rejoins by itself.
+    link: /architecture/46-architecture-in-brief
+  - icon: 💾
+    title: Durable by quorum
+    details: A message is confirmed only after a quorum of replicas has it (3 copies by default), with a continuous backup to S3.
+    link: /docs/37-guarantees
+  - icon: 🔌
+    title: Keep your code
+    details: Applications written for the AWS SDK (SQS and SNS) or for a RabbitMQ client (AMQP 0-9-1) connect by changing only the endpoint.
+    link: /tutorials/52-tutorial-from-sqs-and-rabbitmq
+  - icon: 📦
+    title: One image, one chart
+    details: A 58 MB Docker image, Docker Compose for development and a Helm chart with autoscaling (KEDA) for Kubernetes.
+    link: /install/43-install-kubernetes
+  - icon: 🧰
+    title: Clients in eight languages
+    details: C#, Java, Node.js, Python, Rust, Go, PHP and Ruby, with no dependencies, plus taba-cli with a terminal UI, Terraform and Pulumi.
+    link: /docs/21-connectors
+---
+
+![Taba: three nodes; producers publish, each message has a primary node that replicates it to the other two, and consumers read and confirm with an ack.](../../../doc/diagrams/img/en-US/hero.gif)
+
+## Use your language {#languages}
+
+<p class="taba-lead">Official clients with no dependencies, tested against a real node on every change. Or plain HTTP, with <code>curl</code>.</p>
+
+<div class="taba-tiles">
+  <a class="taba-tile" href="/taba/docs/21-connectors"><img src="../logos/dotnet.svg" alt="" /><span>C#<small>.NET</small></span></a>
+  <a class="taba-tile" href="/taba/docs/21-connectors"><img src="../logos/openjdk.svg" alt="" /><span>Java</span></a>
+  <a class="taba-tile" href="/taba/docs/21-connectors"><img src="../logos/nodedotjs.svg" alt="" /><span>Node.js</span></a>
+  <a class="taba-tile" href="/taba/docs/21-connectors"><img src="../logos/python.svg" alt="" /><span>Python</span></a>
+  <a class="taba-tile" href="/taba/docs/21-connectors"><img src="../logos/rust.svg" alt="" /><span>Rust</span></a>
+  <a class="taba-tile" href="/taba/docs/21-connectors"><img src="../logos/go.svg" alt="" /><span>Go</span></a>
+  <a class="taba-tile" href="/taba/docs/21-connectors"><img src="../logos/php.svg" alt="" /><span>PHP</span></a>
+  <a class="taba-tile" href="/taba/docs/21-connectors"><img src="../logos/ruby.svg" alt="" /><span>Ruby</span></a>
+  <a class="taba-tile" href="/taba/tutorials/47-tutorial-first-app"><img src="../logos/curl.svg" alt="" /><span>HTTP<small>curl</small></span></a>
+</div>
+
+## Bring the code you already have {#compatible}
+
+<div class="taba-compat">
+  <a class="taba-card" href="/taba/tutorials/52-tutorial-from-sqs-and-rabbitmq">
+    <img src="../logos/rabbitmq.svg" alt="" />
+    <div><strong>RabbitMQ clients (AMQP 0-9-1)</strong><p>Work queues, <code>fanout</code>, routing by key, dead-letter and TTL. The application only changes the broker address.</p></div>
+  </a>
+  <a class="taba-card" href="/taba/tutorials/52-tutorial-from-sqs-and-rabbitmq">
+    <img src="../logos/queue.svg" alt="" />
+    <div><strong>AWS SDK: Amazon SQS and SNS</strong><p>Standard and FIFO queues, topics and subscriptions through the native SDK of each language. The application only changes the <code>endpoint</code>.</p></div>
+  </a>
+</div>
+
+## Performance {#performance}
+
+<p class="taba-lead">Measured with the OpenMessaging Benchmark against RabbitMQ (quorum queues), with the same CPU and memory limits and fsync on.</p>
+
+<div class="taba-stats">
+  <div class="taba-stat"><strong>2×</strong><span>the throughput of RabbitMQ</span><small>29,173 against 14,796 msg/s, one node</small></div>
+  <div class="taba-stat"><strong>2 ms</strong><span>p50 latency at 10,000 msg/s</span><small>RabbitMQ: 517 ms</small></div>
+  <div class="taba-stat"><strong>21 MB</strong><span>of memory at rest</span><small>RabbitMQ: 227 MB</small></div>
+  <div class="taba-stat"><strong>1.5×</strong><span>RabbitMQ, through the AMQP gateway</span><small>the same RabbitMQ client, no code change</small></div>
+</div>
+
+<img class="taba-chart" src="../../../doc/diagrams/img/en-US/bench-throughput.svg" alt="Maximum throughput of Taba, RabbitMQ and the other systems, on one and three nodes" />
+
+<p class="taba-note">One local run on a laptop (Intel i7-10750H, Docker Desktop; one node with 4 cores and 3 GB): it compares the systems with each other, it is not an absolute number. On three nodes the lead is 1.8×. <a href="/taba/docs/38-benchmarks#results">The full numbers and how to reproduce them</a></p>
+
+## taba-cli: the cluster and the queues in your terminal {#taba-cli}
+
+<div class="taba-cli">
+  <div class="taba-cli-text">
+    <p>A full-screen interface to <strong>watch and operate</strong> the cluster without opening a web console:</p>
+    <ul>
+      <li>the health of each node, with charts, and draining a node</li>
+      <li>the queues with depth, publish and consume rates and flow charts</li>
+      <li>publish, read and acknowledge messages; create and delete topics</li>
+      <li>tokens and cluster profiles, in English or Portuguese</li>
+    </ul>
+    <p>Install it with Cargo, download the Release binary or use the Docker image <code>rafaelpontani/taba-cli</code>; <code>taba-cli</code> with no arguments opens the interface.</p>
+    <div class="language-bash"><pre><code>cargo install taba-cli
+taba-cli</code></pre></div>
+    <p><a class="taba-button" href="/taba/docs/20b-cli-ui">Take the tour</a></p>
+  </div>
+  <img class="taba-shot" src="../../../doc/diagrams/img/en-US/tui-topics.png" alt="The Topics tab of taba-cli: queues with depth, rates and charts" />
+</div>
+
+<div class="taba-shots">
+  <img class="taba-shot" src="../../../doc/diagrams/img/en-US/tui-cluster.png" alt="The Cluster tab of taba-cli: the nodes and the charts of the selected node" />
+  <img class="taba-shot" src="../../../doc/diagrams/img/en-US/tui-queue-chart.png" alt="The flow chart of a queue in full screen" />
+</div>
+
+## Runs where you already run {#runs-where}
+
+<div class="taba-tiles">
+  <a class="taba-tile" href="/taba/install/42-install-local"><img src="../logos/docker.svg" alt="" /><span>Docker<small>one image</small></span></a>
+  <a class="taba-tile" href="/taba/install/43-install-kubernetes"><img src="../logos/kubernetes.svg" alt="" /><span>Kubernetes</span></a>
+  <a class="taba-tile" href="/taba/docs/34-helm-chart"><img src="../logos/helm.svg" alt="" /><span>Helm<small>chart</small></span></a>
+  <a class="taba-tile" href="/taba/docs/40-terraform"><img src="../logos/terraform.svg" alt="" /><span>Terraform<small>OpenTofu</small></span></a>
+  <a class="taba-tile" href="/taba/docs/41-pulumi"><img src="../logos/pulumi.svg" alt="" /><span>Pulumi</span></a>
+  <a class="taba-tile" href="/taba/docs/13-observability"><img src="../logos/prometheus.svg" alt="" /><span>Prometheus<small>metrics</small></span></a>
+  <a class="taba-tile" href="/taba/docs/13-observability"><img src="../logos/opentelemetry.svg" alt="" /><span>OpenTelemetry<small>OTLP</small></span></a>
+</div>
+
+<p class="taba-trademarks">Names and logos are trademarks of their owners and appear here only to say what Taba works with; Taba is not affiliated with them. Icons: <a href="https://simpleicons.org/">Simple Icons</a> (CC0).</p>
+
+## Where to start
+
+| You are… | Start here |
+|---|---|
+| **Someone who will use** Taba in an application | [Install locally](/install/42-install-local) → [First application](/tutorials/47-tutorial-first-app) → [Topics](/docs/09-topics) → [Delivery](/docs/12-delivery) → [Connectors](/docs/21-connectors) |
+| **Someone who will operate** a cluster | [Architecture in brief](/architecture/46-architecture-in-brief) → [Kubernetes](/install/43-install-kubernetes) → [Scale](/install/44-scale) → [Configure](/install/45-configure) → [Operations](/docs/23-operations) |
+| **Someone moving from SQS, SNS or RabbitMQ** | [From SQS and RabbitMQ](/tutorials/52-tutorial-from-sqs-and-rabbitmq) → [Gateway](/docs/39-gateway) |
+| **Someone who will contribute** code | [Concepts](/docs/03-concepts) → [Architecture](/docs/04-architecture) → [Conventions](/docs/24-conventions) → [Testing](/docs/25-testing) |
+| **An AI** (agent) | [`llms.txt`](https://rafaelpontani.github.io/taba/llms.txt) → [Concepts](/docs/03-concepts) → the document of the subject |

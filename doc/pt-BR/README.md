@@ -26,6 +26,24 @@ O Taba é um sistema de mensageria open source, de uma só imagem Docker, que re
 
 ## Índice
 
+### Guias — instalação, arquitetura resumida, tutoriais
+
+Páginas orientadas a tarefas, as mesmas que abrem as abas do [site](https://rafaelpontani.github.io/taba/pt-BR/). Os tutoriais mostram programas em curl e nos oito conectores que o `connectors/examples/run.sh` roda contra um nó de verdade.
+
+| Arquivo | Conteúdo |
+|---|---|
+| [42-instalacao-local.md](42-instalacao-local.md) | Instalar localmente (desenvolvedores): um nó com Docker, o cluster de três nós do Compose, do código, `taba-cli` |
+| [43-instalacao-kubernetes.md](43-instalacao-kubernetes.md) | Instalar no Kubernetes com o chart Helm: instalação, acesso à API, tokens, conferir, atualizar, desinstalar |
+| [44-escalar.md](44-escalar.md) | Escalar: quantos nós, acrescentar e tirar nós (drain), KEDA, atualizar sem parada |
+| [45-configurar.md](45-configurar.md) | Configurar: onde fica a configuração, as chaves comuns, receitas (tokens, backup em S3, gateways) |
+| [46-arquitetura-resumida.md](46-arquitetura-resumida.md) | Arquitetura resumida: o Taba numa página |
+| [47-tutorial-primeira-aplicacao.md](47-tutorial-primeira-aplicacao.md) | Tutorial: criar uma fila, publicar, consumir, ack |
+| [48-tutorial-fila-de-trabalho.md](48-tutorial-fila-de-trabalho.md) | Tutorial: uma fila de trabalho (invisibilidade, reentrega, dead-letter) |
+| [49-tutorial-pub-sub.md](49-tutorial-pub-sub.md) | Tutorial: publicar uma vez, entregar a muitos (tópico distribuidor) |
+| [50-tutorial-fifo.md](50-tutorial-fifo.md) | Tutorial: ordem por grupo e deduplicação (FIFO) |
+| [51-tutorial-lotes.md](51-tutorial-lotes.md) | Tutorial: publicar e confirmar em lotes |
+| [52-tutorial-vindo-do-sqs-e-rabbitmq.md](52-tutorial-vindo-do-sqs-e-rabbitmq.md) | Tutorial: rodar uma aplicação SQS/SNS ou RabbitMQ no Taba trocando só o endereço |
+
 ### Parte A — Entender
 
 | Arquivo | Conteúdo |

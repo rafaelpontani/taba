@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Taba in brief",
+    "output": "doc/diagrams/html/architecture-in-brief.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "apps",
+      "type": "external",
+      "label": "Applications",
+      "sublabel": "HTTP, SQS/SNS or AMQP",
+      "pos": [40, 210],
+      "size": [170, 70]
+    },
+    {
+      "id": "lb",
+      "type": "frontend",
+      "label": "Load balancer",
+      "sublabel": "any node will do",
+      "pos": [330, 210],
+      "size": [170, 70]
+    },
+    {
+      "id": "n1",
+      "type": "backend",
+      "label": "Node",
+      "sublabel": "owns some topics",
+      "pos": [640, 70],
+      "size": [170, 70]
+    },
+    {
+      "id": "n2",
+      "type": "backend",
+      "label": "Node",
+      "sublabel": "owns some topics",
+      "pos": [640, 210],
+      "size": [170, 70]
+    },
+    {
+      "id": "n3",
+      "type": "backend",
+      "label": "Node",
+      "sublabel": "owns some topics",
+      "pos": [640, 350],
+      "size": [170, 70]
+    },
+    {
+      "id": "s3",
+      "type": "database",
+      "label": "S3 bucket",
+      "sublabel": "optional backup",
+      "pos": [920, 210],
+      "size": [130, 70]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Cluster: equal nodes, a hash ring",
+      "wraps": ["n1", "n2", "n3"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "call",
+      "from": "apps",
+      "to": "lb",
+      "label": "publish, consume",
+      "variant": "emphasis"
+    },
+    {
+      "id": "any",
+      "from": "lb",
+      "to": "n2",
+      "label": "forwards",
+      "variant": "emphasis"
+    },
+    {
+      "id": "rep1",
+      "from": "n2",
+      "to": "n1",
+      "label": "copies",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "rep3",
+      "from": "n2",
+      "to": "n3",
+      "label": "copies",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "backup",
+      "from": "n2",
+      "to": "s3",
+      "label": "backup",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "One write",
+      "items": [
+        "Any node takes the call and hands it to the topic's owner",
+        "Confirmed once a quorum of copies has it"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "One failure",
+      "items": [
+        "The others vote the lost node out and serve its topics",
+        "It comes back as a new node and synchronizes"
+      ]
+    }
+  ]
+}
