@@ -57,7 +57,8 @@ export function inlineCodeVerbatim(md: MarkdownIt) {
 // Rewrites of the Markdown source before it is parsed (the page and the search index both go through md.parse).
 export function sourceTransforms(md: MarkdownIt) {
   const parse = md.parse.bind(md)
-  md.parse = (src, env) => parse(openApiBlocks(codeTabs(src, env?.realPath ?? '')), env)
+  // CRLF (a Windows checkout with core.autocrlf) would keep the patterns below, written for \n, from matching.
+  md.parse = (src, env) => parse(openApiBlocks(codeTabs(src.replace(/\r\n/g, '\n'), env?.realPath ?? '')), env)
 }
 
 // A tutorial shows its code once per language. On GitHub it is a sequence of `#### <language>` sections, each with one
