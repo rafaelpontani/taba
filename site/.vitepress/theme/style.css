@@ -67,6 +67,21 @@
   max-width: 100%;
   border-radius: 12px;
 }
+/* Below 960px the theme puts the image above the title, in a fixed square with negative margins that make the title
+   overlap it; the logo grid is taller than that square, so it gets its own height and no overlap. */
+@media (max-width: 959px) {
+  .VPHome .VPHero .image {
+    margin: -24px 0 24px;
+  }
+  .VPHome .VPHero .image-container {
+    width: 100%;
+    height: auto;
+  }
+  .VPHome .VPHero .image-bg {
+    width: 240px;
+    height: 240px;
+  }
+}
 @media (min-width: 960px) {
   .VPHome .VPHero .image-container {
     width: 520px;

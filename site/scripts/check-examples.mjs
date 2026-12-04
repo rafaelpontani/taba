@@ -36,7 +36,8 @@ const languages = fs.readdirSync(path.join(root, 'doc')).filter((d) => /^[a-z]{2
 for (const language of languages) {
   for (const name of fs.readdirSync(path.join(root, 'doc', language)).filter((f) => f.endsWith('.md'))) {
     const file = path.join(root, 'doc', language, name)
-    const text = fs.readFileSync(file, 'utf8')
+    // CRLF (a Windows checkout with core.autocrlf) would keep the block patterns, written for \n, from matching.
+    const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')
     let changed = false
     const out = text.replace(/^<!-- tabs -->\s*\n[\s\S]*?^<!-- \/tabs -->\s*$/gm, (block) =>
       block.replace(/^(`{3,})(\S*)\n([\s\S]*?)\n\1$/gm, (fence, ticks, lang, body) => {
