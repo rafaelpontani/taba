@@ -3,7 +3,7 @@ título: Pendências
 resumo: Tudo o que continua em aberto no projeto — dúvidas de design (D…), problemas de lógica, risco ou limite (PRB-…) e os limites conhecidos, cada um com a evidência.
 tipo: referência
 status: parcial
-verificado-em: 2026-12-01 @ 29b8281
+verificado-em: 2026-12-03 @ a5d95b8
 fontes: [crates/taba-node/src, connectors, doc/pt-BR/30-decisoes.md]
 ---
 
@@ -160,6 +160,15 @@ Achados ao acrescentar o `emptyDir` ao chart ([34-chart-helm.md](34-chart-helm.m
 | Código | Efeito | Proposta |
 |---|---|---|
 | **PRB-112** | **Com `emptyDir`, o nó mede o disco da máquina, não o limite do volume.** O uso do disco (`backup.disk.*`, `stats.disk.free-min`, `taba_storage_disk_free_bytes`) vem do sistema de arquivos de `storage.dir`, que num `emptyDir` é o disco da máquina, compartilhado com outros pods. Com `persistence.emptyDir.sizeLimit`, o kubelet despeja o pod que passa do limite antes de a evicção do backup agir; sem ele, o nó pode encher o disco da máquina | Uma chave do nó com a capacidade do volume (por exemplo `storage.capacity`), que o chart preencheria com o `sizeLimit` e que substituiria o sistema de arquivos no cálculo do uso. Até lá: `memory.limit` para manter o backlog em memória, `sizeLimit` com folga e alerta de disco na máquina |
+
+## Site da documentação (problemas e limites novos)
+
+Achados ao montar o site ([24-convencoes.md](24-convencoes.md#site-da-documentação), D266 a D274).
+
+| Código | Efeito | Proposta |
+|---|---|---|
+| **PRB-124** | **Os tutoriais não têm cartões de caso de uso.** Os programas dos tutoriais 47 a 51 rodam contra um nó (`connectors/examples/run.sh`) e as páginas são conferidas contra eles, mas nenhum cartão `UC-…` os descreve e nenhum teste cita um, então o placar do `uc_coverage` não os conta. Uma linha `# UC:` em cada programa também apareceria no tutorial que o leitor copia | Um cartão por tutorial, numa área nova de casos de uso, citado por uma linha do `run.sh`, com o `uc_coverage` lendo também os `.sh` de `connectors/examples/` |
+| **PRB-125** | **O site roda o VitePress 1.6.4 sobre um Vite com que ele não foi lançado.** O VitePress 1.x pede o Vite 5, cuja última versão tem avisos abertos (`esbuild` e `vite`, todos do servidor de desenvolvimento); o `site/package.json` força o Vite 6.4.6 por `overrides`, que não tem nenhum. O build, o `npm run dev`, a troca de idioma e as abas de código foram conferidos com ele, mas uma atualização do VitePress pode não aceitá-lo | Tirar o `overrides` quando sair um VitePress 2 final (o `next` é `2.0.0-alpha`, sobre o Vite 8), e conferir então no navegador o build, a troca de idioma e as abas de código |
 
 ## 1. Sem bloqueio
 

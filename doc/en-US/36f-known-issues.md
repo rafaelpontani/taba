@@ -3,8 +3,8 @@ title: "Known issues: fixed"
 summary: "The intermittent tests and known issues already fixed, kept as history and for when one comes back: each with its cause, fix, verification and the history of occurrences and attempts. The open ones are in 36a."
 type: reference
 status: partial
-verified-on: 2026-12-02 @ 788dd1d
-sources: [connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
+verified-on: 2026-12-03 @ 2c95f89
+sources: [connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
 # Known issues: fixed
@@ -15,6 +15,7 @@ This file holds the sections of the issues already **fixed**, as history and for
 
 | Code | Issue | Status | Found on | Fixed on |
 |---|---|---|---|---|
+| KI-043 | [An unknown delivery tag that the Rust driver saw as accepted](#ki-043-an-unknown-delivery-tag-that-the-rust-driver-saw-as-accepted) | Fixed | 2026-12-03 | 2026-12-03 |
 | KI-041 | [A chaos run that did nothing because every first publication waited for a mute node](#ki-041-a-chaos-run-that-did-nothing-because-every-first-publication-waited-for-a-mute-node) | Fixed | 2026-11-28 | 2026-11-28 |
 | KI-040 | [The Java drivers of the gateway contract that do not find the Maven dependency plugin](#ki-040-the-java-drivers-of-the-gateway-contract-that-do-not-find-the-maven-dependency-plugin) | Fixed | 2026-11-26 | 2026-11-26 |
 | KI-039 | [A drained node checked for the old message after the synchronization had brought it back](#ki-039-a-drained-node-checked-for-the-old-message-after-the-synchronization-had-brought-it-back) | Fixed | 2026-11-26 | 2026-11-26 |
@@ -53,6 +54,22 @@ This file holds the sections of the issues already **fixed**, as history and for
 | KI-003 | [Rejoining after a symmetric partition](#ki-003-rejoining-after-a-symmetric-partition) | Fixed | 2026-10-19 | 2026-10-20 |
 | KI-002 | [A healthy channel that does not come back](#ki-002-a-healthy-channel-that-does-not-come-back) | Fixed | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Lock-order inversion when choosing replicas](#ki-001-lock-order-inversion-when-choosing-replicas) | Fixed | 2026-10-18 | 2026-10-18 |
+
+## KI-043: An unknown delivery tag that the Rust driver saw as accepted
+
+**Status:** Fixed · **Found on:** 2026-12-03 · **Fixed on:** 2026-12-03
+
+- **Test:** the broker gateway contract tests, job "Scenarios on RabbitMQ" (`contract-gateway-broker.yml`), driver `rust-current` on RabbitMQ 4.4, line `consume.scn:33` (`ack tag=9999 => error=406 closed=channel`).
+- **Symptom:** `FAIL consume.scn:33 ack :: expected error 406 but the call worked` (288 of 289 lines passed), on pull request #168, which changed no code.
+- **Cause:** the driver. `basic.ack` has no answer; the broker closes the channel with `406` later. After an asynchronous call the driver makes a synchronous one (`barrier`, a passive `exchange.declare`) so that the close shows up on the same line, but `barrier` asked for the channel through `channel()`, which opens a new one when the current one is no longer open. When the broker's `channel.close` arrived before that line, the declare ran on a new channel, worked, and the `406` was lost. Nothing wrong in Taba or in RabbitMQ.
+- **Fix:** `barrier` uses the channel of the call and never opens another. If the channel is no longer open (or the declare finds it closing), the reason comes from the connection's events (`Connection::events_listener`, where lapin also reports a channel the broker closed); the events already received are dropped when a channel is opened.
+- **Verification:** `connectors/gateway-contract-broker/run.sh --target reference rust` (289/289 lines on RabbitMQ 3.13 and on 4.4) and `run.sh rust` (350/350 lines on a Taba node), locally on 2026-12-03, and the CI of pull request #168.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-03 | Failed once on pull request #168 (run 47212686078, RabbitMQ 4.4); the same line passed on 3.13 in the same run. Fixed in the driver the same day. |
 
 ## KI-041: A chaos run that did nothing because every first publication waited for a mute node
 
@@ -743,6 +760,7 @@ The lessons learned from all the issues are in [36a-known-issues.md](36a-known-i
 
 ## Sources and evidence
 
+- KI-043: `connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs` (`barrier`, `closed_reason`), `connectors/gateway-contract-broker/scenarios/amqp/reference/consume.scn`; the log of run 47212686078.
 - KI-040: `connectors/gateway-contract/drivers/java/build-and-run.sh` (the Maven call), the Maven cache of the workflows; the log of the job `gateway-contract` on pull request #133.
 - The tests cited and `tests/common/cluster.rs` (`NO_VOTE`, `FAST`, `WAIT`, `TABA_TEST_LOG`).
 - `src/cluster/channel/mod.rs` (`accept`, `receive`, `sync_members`, `drop_all`, `allow_new_vote`), `src/cluster/backup/evict.rs`, `src/cluster/sync/mod.rs` and `tests/channel.rs` (UC-CAN-029).

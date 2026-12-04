@@ -132,6 +132,29 @@ jobs:
           version: v3.19.0
       - run: deploy/helm/tests/run.sh static
 
+  # The documentation site (site/): the VitePress build fails on a broken link or a template error, check-dist.mjs
+  # checks the anchors and images, and check-examples.mjs that the tutorials show the example programs as they are
+  # (the programs themselves run in connector-contract). Publishing is docs-site.yml, only from main.
+  docs-site:
+    name: Documentation site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci
+        working-directory: site
+      - run: npm run build
+        working-directory: site
+      - run: npm run check
+        working-directory: site
+      - run: npm run check-examples
+        working-directory: site
+
   # doc/plans/ holds plans still being developed: they live only on the working branch and are deleted when
   # executed, so a pull request to release or main that still has a file there fails (AGENTS.md).
   plans:
@@ -170,7 +193,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-audit
       - run: cargo audit --file Cargo.lock

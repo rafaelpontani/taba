@@ -3,7 +3,7 @@ title: Decisions
 summary: The record of decisions already made, by theme, with the stable code of each question (D…) and where it is described, and the problems already resolved (PRB-…) — the "why" behind what the other documents describe.
 type: reference
 status: stable
-verified-on: 2026-12-02 @ f13faa3
+verified-on: 2026-12-03 @ a5d95b8
 sources: [crates/taba-node/src, connectors, .github/workflows, doc/en-US/31-pending-items.md]
 ---
 
@@ -402,6 +402,22 @@ Decided in the plan of the gateway as `RMQ-01` to `RMQ-29` (codes of the plan on
 | D263 | **The broker protocols have their own contract suite, `connectors/gateway-contract-broker/`, with the protocol as a parameter and the real broker as reference** (RMQ-04, RMQ-26): the native clients of six languages run the same scenarios on Taba and on RabbitMQ 3.13 and 4.4, with no line skipped; a difference of Taba goes to `scenarios/amqp/taba/`. CI job `gateway-contract-broker` | [39](39-gateway.md#tests) |
 | D264 | **The counts of `queue.declare-ok` are approximate**: the messages from the queue's statistics, the consumers of the connection's node (RMQ-29); PRB-093 stays out | [39](39-gateway.md#declarations) |
 | D265 | **The work of an AMQP connection that does not need its order runs in batches and in tasks of its own** (RMQ-21). The client API runs in the node's process, so a call awaited by the connection runs on the one core of the connection's task: the publications that arrive together for one target go in one `POST …/messages/batch` (up to 100 messages and 4 MB, at most 8 batches in flight and 1000 messages per connection, each batch in its own task), their confirms and returns go out in the order they were published; `basic.ack`s that arrive together and the acknowledgements of `no_ack` deliveries are one batch call in a task of their own, the credit of a consumer coming back when its acks are settled. Any other method waits for all of them first, so it sees their effect. A batch goes as soon as nothing more has arrived, with no fixed wait. Measured with the OMB on one node (4 cores, `max-rate-1kb`): from about 2,700 to 21,000 msg/s, against 13,900 of RabbitMQ 3.13 under the same limits ([38](38-benchmarks.md#results)) | [39](39-gateway.md#how-a-connection-is-served) |
+
+## The documentation site (D266 to D274)
+
+Decided with the maintainer in the plan of the site (2026-12-03) and in its implementation.
+
+| Code | Decision | Where |
+|---|---|---|
+| D266 | **The site is built by VitePress reading `doc/` in place**: `doc/` stays the source and stays readable on GitHub, and the site changes nothing in it (links, anchors and titles are adapted by plugins of `site/.vitepress/`). Jekyll (search and languages by hand), MkDocs Material (in maintenance mode), Docusaurus (MDX breaks on loose `<` and `{`) and Starlight (the content would have to move) were left out | [24](24-conventions.md#documentation-site) |
+| D267 | **The address is GitHub's: `https://rafaelpontani.github.io/taba/`** (`base: '/taba/'`), English at the root and Portuguese under `/taba/pt-BR/`; a domain of its own is for later (it changes the `base`) | [24](24-conventions.md#documentation-site) |
+| D268 | **Five tabs, each with its own menu: Install, Architecture, Tutorials, Docs, API.** A page has one URL, in the tab that owns it (`/taba/<tab>/<file name>`), and may appear in other menus; one table (`site/.vitepress/sections.mts`) holds owners and groups, and the build fails if a page is in no menu | [24](24-conventions.md#documentation-site) |
+| D269 | **Only `main` is published** (the documentation of the last final version), by `docs-site.yml`; a pull request builds and checks the site (job `docs-site`) but publishes nothing, and there is no preview of `release` | [27](27-ci-cd.md#documentation-site) |
+| D270 | **The Install tab is four short guides, in this order: local for developers, Kubernetes, scale, configure** (42 to 45), which point to the reference (22, 23, 34, 35) instead of repeating it | [42](42-install-local.md) |
+| D271 | **The Architecture tab is one extremely simple page** (46: one diagram and five ideas); the detail stays in 03, 04, 06, 07, 08 and 37, under "Going further" | [46](46-architecture-in-brief.md) |
+| D272 | **The tutorials show programs that run.** Each language is a `#### Label` and a code block between `<!-- tabs -->` markers (a sequence on GitHub, tabs on the site); the code is the files of `connectors/<language>/examples/`, `site/scripts/check-examples.mjs` keeps the pages equal to the files and `connectors/examples/run.sh` runs them against a node in curl and the eight connectors (job `connector-contract`) | [24](24-conventions.md#documentation-site) |
+| D273 | **The language switcher pairs pages by their `NN` prefix** (the names differ by language); the `summary` is the page description and `status`, `verified-on` and `sources` are a badge at the top | [24](24-conventions.md#documentation-site) |
+| D274 | **The API reference is rendered by the site itself from `openapi/*.json`** (`site/.vitepress/openapi.mts`: one section per tag, one heading per operation, the parameters, responses and schemas in tables), inside the theme and the search, with no extra dependency; `vitepress-openapi`, Scalar and Redoc were left out. The JSON files are also served for download | [15](15-api-overview.md) |
 
 ## Resolved problems (PRB)
 

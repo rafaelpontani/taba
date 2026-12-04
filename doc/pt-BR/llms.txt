@@ -9,6 +9,20 @@
 - [02 Início rápido](02-inicio-rapido.md): subir um nó ou o cluster de três nós, publicar, consumir, derrubar um nó
 - [03 Conceitos](03-conceitos.md): nó, cluster, tópico, mensagem, bloco, anel, quórum, invisibilidade, ack em uma página
 
+## Guias
+
+- [42 Instalar localmente](42-instalacao-local.md): um nó com Docker, o cluster de três nós do Compose, compilado do código, taba-cli, conferir e limpar
+- [43 Instalar no Kubernetes](43-instalacao-kubernetes.md): o chart Helm, o acesso à API, os tokens raiz e admin, conferir, atualizar e desinstalar
+- [44 Escalar](44-escalar.md): quantos nós, acrescentar e tirar nós (drain), autoscaling com KEDA, atualizar sem parada
+- [45 Configurar](45-configurar.md): arquivo, variáveis de ambiente e o config do chart; as chaves comuns; receitas de tokens, backup em S3 e gateways
+- [46 Arquitetura resumida](46-arquitetura-resumida.md): nós iguais, anel de hash, qualquer nó atende, quórum, recuperação sozinha, numa página
+- [47 Tutorial: primeira aplicação](47-tutorial-primeira-aplicacao.md): criar uma fila, publicar, consumir e confirmar, em curl e nos oito conectores
+- [48 Tutorial: fila de trabalho](48-tutorial-fila-de-trabalho.md): invisibilidade, reentrega de um trabalho que falhou, fila de dead-letter
+- [49 Tutorial: pub/sub](49-tutorial-pub-sub.md): um tópico distribuidor copia cada publicação para as filas do seu prefixo
+- [50 Tutorial: FIFO](50-tutorial-fifo.md): ordem por grupo e id de deduplicação
+- [51 Tutorial: lotes](51-tutorial-lotes.md): publicar e confirmar muitas mensagens numa requisição cada
+- [52 Tutorial: vindo do SQS, SNS e RabbitMQ](52-tutorial-vindo-do-sqs-e-rabbitmq.md): o AWS SDK e os clientes RabbitMQ contra os gateways
+
 ## Como funciona por dentro
 
 - [04 Arquitetura](04-arquitetura.md): camadas (core ← storage ← engine ← cluster ← http ← node), as três portas, traits de teste, mapa de módulos

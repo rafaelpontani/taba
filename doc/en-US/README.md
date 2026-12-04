@@ -28,6 +28,24 @@ Taba is an open-source messaging system, shipped as a single Docker image, that 
 
 ## Index
 
+### Guides — install, architecture in brief, tutorials
+
+Task-oriented pages, the same that open the tabs of the [site](https://rafaelpontani.github.io/taba/). The tutorials show programs in curl and in the eight connectors that `connectors/examples/run.sh` runs against a real node.
+
+| File | Content |
+|---|---|
+| [42-install-local.md](42-install-local.md) | Install locally (developers): one node with Docker, the three-node Compose cluster, from the source, `taba-cli` |
+| [43-install-kubernetes.md](43-install-kubernetes.md) | Install on Kubernetes with the Helm chart: install, reach the API, tokens, check, upgrade, uninstall |
+| [44-scale.md](44-scale.md) | Scale: how many nodes, add and remove nodes (drain), KEDA, upgrades without downtime |
+| [45-configure.md](45-configure.md) | Configure: where the configuration lives, the common keys, recipes (tokens, S3 backup, gateways) |
+| [46-architecture-in-brief.md](46-architecture-in-brief.md) | Architecture in brief: Taba on one page |
+| [47-tutorial-first-app.md](47-tutorial-first-app.md) | Tutorial: create a queue, publish, consume, ack |
+| [48-tutorial-work-queue.md](48-tutorial-work-queue.md) | Tutorial: a work queue (invisibility, redelivery, dead-letter) |
+| [49-tutorial-pub-sub.md](49-tutorial-pub-sub.md) | Tutorial: publish once, deliver to many (distributor topic) |
+| [50-tutorial-fifo.md](50-tutorial-fifo.md) | Tutorial: order per group and deduplication (FIFO) |
+| [51-tutorial-batches.md](51-tutorial-batches.md) | Tutorial: publish and confirm in batches |
+| [52-tutorial-from-sqs-and-rabbitmq.md](52-tutorial-from-sqs-and-rabbitmq.md) | Tutorial: run an SQS/SNS or RabbitMQ application on Taba by changing only the endpoint |
+
 ### Part A — Understand
 
 | File | Content |

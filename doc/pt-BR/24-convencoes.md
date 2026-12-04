@@ -3,8 +3,8 @@ título: Convenções
 resumo: As regras de quem altera o código — idioma, estrutura de pastas, regras de código Rust, convenções da API e da configuração, testes, documentação, diagramas, commits — e o checklist ao terminar uma mudança.
 tipo: guia
 status: estável
-verificado-em: 2026-12-01 @ ef4bfb4
-fontes: [AGENTS.md, Cargo.toml, crates/taba-node/src, crates/taba-node/tests, .releaserc.json, doc/diagrams]
+verificado-em: 2026-12-03 @ a5d95b8
+fontes: [AGENTS.md, Cargo.toml, crates/taba-node/src, crates/taba-node/tests, .releaserc.json, doc/diagrams, site, connectors/examples]
 ---
 
 # Convenções
@@ -47,6 +47,8 @@ taba/
   doc/                          README.md, diagrams/, uma pasta por idioma
   doc/pt-BR/                    esta documentação
   doc/en-US/                    a mesma documentação em inglês
+  site/                         o site da documentação (VitePress), montado a partir de doc/
+  connectors/examples/          run.sh e os programas curl dos tutoriais (os outros: connectors/<linguagem>/examples/)
   doc/plans/                    planos em desenvolvimento (só nas branches de trabalho; nunca em release ou main)
   .github/                      workflows, actions e scripts
 ```
@@ -117,6 +119,7 @@ docker/validate.sh                                    # validação de ponta a p
 - **Disco:** o `target/` cresce rápido. O perfil `dev` guarda só as tabelas de linha (`debug = "line-tables-only"`), mas `cargo clean -p taba-node` apaga os binários de teste velhos (cada mudança deixa um novo). Com pouco espaço, use `CARGO_INCREMENTAL=0` ou apague `target/debug/incremental`. "no space on device" do `rustc` e `LNK1180` do `link.exe` são isso.
 - **SQLite:** o `rusqlite` compila a SQLite embutida (`bundled`): o build precisa de um **compilador C** (MSVC, `gcc` ou `clang`). No alvo `-gnu` do Windows, o `cc` não pode achar o `gcc` do Cygwin.
 - **Windows com Git Bash:** o `link.exe` do coreutils esconde o do MSVC. Se o link falhar, use `cargo +stable-x86_64-pc-windows-gnu …` (`rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal`). Comandos Docker com caminhos precisam de `MSYS_NO_PATHCONV=1`.
+- **Build do site no Windows:** `vitepress build` falha em `resolvePageImports` (`reading 'imports'`) quando a pasta atual tem o drive em minúscula (`c:\`, como o terminal do VS Code abre); de `C:\` funciona (`cmd //c "cd /d C:\caminho\do\taba\site && npx vitepress build"`). No Linux (CI) não acontece.
 - **Executável em uso:** no Windows, `cargo test` falha com "Acesso negado" ao remover `target/debug/taba.exe` se um nó compilado ainda estiver rodando.
 
 ## Ao terminar uma implementação
@@ -221,8 +224,22 @@ Gerado pelo levantamento dos `![…](../diagrams/img/…)` desta pasta. Um diagr
 | `tui-topics` | captura | `doc/diagrams/scripts/capture-tui.sh` | [20b](20b-cli-ui.md) |
 | `tui-queue-chart` | captura | `doc/diagrams/scripts/capture-tui.sh` | [20b](20b-cli-ui.md) |
 | `tui-node` | captura | `doc/diagrams/scripts/capture-tui.sh` | [20b](20b-cli-ui.md) |
+| `architecture-in-brief` | architecture | `source/architecture-in-brief.json` | [46](46-arquitetura-resumida.md) |
 
 > `hero` é usado pelo `README.md` da raiz, e as capturas `tui-*` também. `c4-nivel1-conteineres` e `invisibilidade` ficaram da documentação histórica e **estão desatualizados** (descrevem a API "interna" e a lista de invisíveis em disco, que o código não tem): foram substituídos por `no-visao-geral`, `estados-mensagem` e `consumo`.
+
+## Site da documentação
+
+A documentação também é publicada como site, **[rafaelpontani.github.io/taba](https://rafaelpontani.github.io/taba/pt-BR/)** (inglês na raiz, português em `/taba/pt-BR/`), montado pelo [VitePress](https://vitepress.dev/) a partir de `site/` (D266 a D274). `doc/` continua sendo a fonte e continua legível no GitHub: o site lê os arquivos onde estão e não muda nada neles.
+
+- **Como rodar:** `cd site && npm ci && npm run dev` (ou `npm run build` e `npm run preview`, em `http://localhost:4173/taba/`); `npm run check` confere as âncoras e imagens do build e `npm run check-examples` os tutoriais ([site/README.md](../../site/README.md)).
+- **Abas e menu:** cinco abas (Instalação, Arquitetura, Tutoriais, Documentação, API), cada uma com o seu menu lateral. `site/.vitepress/sections.mts` tem a tabela única: qual aba é dona de cada página (a URL dela: `/taba/<aba>/<nome do arquivo>`) e os grupos de cada menu, pelo prefixo `NN`. **Um documento novo entra num grupo de menu dessa tabela**; o build falha se uma página não estiver em nenhum menu ou se um menu citar uma página que não existe. Instalação é 42 a 45, Arquitetura é 46, Tutoriais são 47 a 52, o resto é Documentação.
+- **O que vira página:** todo `.md` de `doc/<idioma>/` (o `README.md` é o índice da aba Documentação); `doc/plans/`, `doc/diagrams/`, `doc/README.md` e os scripts não. A página inicial e as duas páginas da API só existem no site (`site/pages/<idioma>/`); as da API são geradas de `openapi/*.json` no build.
+- **Links:** um link entre documentos vira a página do site, com a âncora; um link cujo texto é um nome de arquivo mostra o título da página; um link para um arquivo fora de `doc/` vai para o arquivo no GitHub (`blob/main`). As âncoras são as do GitHub (`github-slugger`, acentos mantidos), então um link que funciona no GitHub funciona no site.
+- **A troca de idioma** pareia as páginas pelo prefixo `NN`, como as pastas já fazem; o `resumo`/`summary` é a descrição da página, e `status`, `verificado-em` e `fontes` são um selo no topo.
+- **Abas de código:** um trecho entre `<!-- tabs -->` e `<!-- /tabs -->` tem um `#### Rótulo` e um bloco de código por aba e nada mais (o build falha se não); o GitHub mostra em sequência, o site em abas, e a escolha do leitor fica lembrada de página em página.
+- **Tutoriais testados:** o código dos tutoriais 47 a 51 são os programas de `connectors/<linguagem>/examples/` (Rust: `connectors/rust/client/examples/`, curl: `connectors/examples/curl/`), cada um começando com um comentário que diz o seu próprio caminho. `node site/scripts/check-examples.mjs` falha quando um bloco difere do arquivo (`--fix` copia os arquivos para as páginas, em todos os idiomas), e `connectors/examples/run.sh` roda todos os programas contra um nó de verdade e confere o que imprimem (job `connector-contract`). Para mudar o código de um tutorial, mude o programa, rode os dois e depois o `--fix`.
+- **O que não escrever em `doc/`:** texto fora de código que o Vue leria como template (`{{ … }}`, uma `<tag>` desconhecida que não está em código); em código inline e em blocos de código não há problema.
 
 ## Commits e versões
 
@@ -234,5 +251,5 @@ Gerado pelo levantamento dos `![…](../diagrams/img/…)` desta pasta. Um diagr
 
 ## Fontes e provas
 
-- `AGENTS.md` (as regras de código, idioma, fim de implementação, pendências, casos de uso e diagramas), `Cargo.toml` (perfil `dev`), `.releaserc.json`, `18-estrutura-codigo.md` (17.3 a 17.7), `doc/diagrams/scripts/`.
+- `AGENTS.md` (as regras de código, idioma, fim de implementação, pendências, casos de uso e diagramas), `Cargo.toml` (perfil `dev`), `.releaserc.json`, `18-estrutura-codigo.md` (17.3 a 17.7), `doc/diagrams/scripts/`, `site/` (`.vitepress/sections.mts`, `.vitepress/markdown.mts`, `scripts/check-examples.mjs`), `connectors/examples/run.sh`.
 - Casos de uso: UC-CFG (tabela de parâmetros lida), UC-CNV (erros e status); veja [26a](26a-casos-de-uso-implementados.md).
