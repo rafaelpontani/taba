@@ -433,20 +433,24 @@ async fn a_connection_the_mute_node_opens_does_not_make_it_reachable_to_the_vote
     })
     .await;
 
-    // The mute node opens the connection again and again; each one brings the channel up for a moment.
-    let (mut reopened, mut live) = (0, 0);
-    let until = tokio::time::Instant::now() + Duration::from_secs(4);
-    while tokio::time::Instant::now() < until {
-        let up = channels.peers().iter().any(|p| p.node_id == mute && p.up);
-        if up {
-            reopened += 1;
-            if channels.is_live(&mute) {
+    // The mute node opens the connection again and again; each one brings the channel up for a moment. Watched
+    // until it came back three times.
+    let (mut reopened, mut live, mut was_up) = (0, 0, false);
+    eventually(
+        "the mute node to open its connection again, three times",
+        || {
+            let up = channels.peers().iter().any(|p| p.node_id == mute && p.up);
+            if up && !was_up {
+                reopened += 1;
+            }
+            if up && channels.is_live(&mute) {
                 live += 1;
             }
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert!(reopened > 0, "the mute node opened a connection again");
+            was_up = up;
+            reopened >= 3
+        },
+    )
+    .await;
     assert_eq!(live, 0, "a connection without a word counted as reachable");
     cluster.network.set_silent(&host_of(3), false);
     cluster.shutdown().await;
@@ -951,28 +955,27 @@ async fn a_node_restarting_on_the_same_address_waits_for_a_port_someone_else_hol
     cluster.nodes.pop().unwrap().shutdown().await;
     cluster.network.unregister(&PeerAddr::new(host_of(3), port));
 
-    // Someone takes the port and only releases it after a while.
+    // Someone takes the port and only releases it once the restart found it taken.
     let mut holder = None;
-    for _ in 0..100 {
-        if let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", port)) {
-            holder = Some(listener);
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let holder = holder.expect("the port becomes free after the shutdown");
-    let release = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(400));
-        drop(holder);
-    });
+    eventually("the port to be free after the shutdown", || {
+        holder = std::net::TcpListener::bind(("127.0.0.1", port)).ok();
+        holder.is_some()
+    })
+    .await;
 
+    let mut refused = 0;
     let number = cluster
-        .respawn_node(3, |builder| {
-            builder.env("TABA_CLUSTER_PORT", &port.to_string())
-        })
+        .respawn_node_noting(
+            3,
+            |builder| builder.env("TABA_CLUSTER_PORT", &port.to_string()),
+            || {
+                refused += 1;
+                holder.take();
+            },
+        )
         .await
         .expect("the node restarts when the port is released");
-    release.join().unwrap();
+    assert!(refused > 0, "the restart found the port taken");
     assert_eq!(cluster.node(number).node.cluster_addr().port(), port);
     cluster.shutdown().await;
 }

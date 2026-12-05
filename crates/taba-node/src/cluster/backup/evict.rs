@@ -8,6 +8,9 @@
 //!
 //! During the flush and the drain, on reaching `backup.disk.pause-at` (90%) the memory-to-disk
 //! pass **pauses** until the eviction frees space, at most for `backup.drain.timeout`.
+//!
+//! The streams free whole closed segments of their logs whose records the bucket has; a read of those offsets then
+//! comes from the bucket.
 
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -18,21 +21,36 @@ use super::{Backup, lock};
 const CHECK_EVERY: u32 = 32;
 
 impl Backup {
-    /// Disk usage (%). The real reading holds for 200 ms: the drain asks for it on every message.
+    /// Disk usage (%). A reading holds for 200 ms: the drain asks for it on every message.
     fn usage(&self) -> u32 {
-        let probe = lock(&self.disk_probe).clone();
-        if let Some(probe) = probe {
-            return probe();
-        }
         let mut cached = lock(&self.disk_usage);
         if let Some((at, percent)) = *cached
             && at.elapsed() < Duration::from_millis(200)
         {
             return percent;
         }
-        let percent = self.disk.disk_usage_percent().unwrap_or(0);
+        self.read_usage(&mut cached)
+    }
+
+    /// Disk usage (%) read now. The eviction asks this one to know when to stop: against a held reading it would
+    /// go on deleting after the target was reached.
+    fn fresh_usage(&self) -> u32 {
+        self.read_usage(&mut lock(&self.disk_usage))
+    }
+
+    fn read_usage(&self, cached: &mut Option<(Instant, u32)>) -> u32 {
+        let probe = lock(&self.disk_probe).clone();
+        let percent = match probe {
+            Some(probe) => probe(),
+            None => self.disk.disk_usage_percent().unwrap_or(0),
+        };
         *cached = Some((Instant::now(), percent));
         percent
+    }
+
+    /// Drops the held reading: the next question reads the disk (a test that changes its measure).
+    pub fn forget_disk_usage(&self) {
+        *lock(&self.disk_usage) = None;
     }
 
     /// One eviction pass: only acts above `evict-above`. Returns how many bodies it deleted.
@@ -66,11 +84,32 @@ impl Backup {
                 since_check += 1;
                 if since_check >= CHECK_EVERY {
                     since_check = 0;
-                    if self.usage() <= target {
+                    if self.fresh_usage() <= target {
                         return evicted;
                     }
                 }
             }
+        }
+        let mut streams_freed = 0;
+        while self.fresh_usage() > target {
+            let freed = self
+                .streams
+                .evict_uploaded(&|name| self.topics.definition(name).map(std::sync::Arc::new));
+            if freed == 0 {
+                break;
+            }
+            streams_freed += freed;
+        }
+        if streams_freed > 0 {
+            tracing::info!(
+                bytes = streams_freed,
+                "backup: segments of streams already saved in S3 left the disk"
+            );
+            tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                "event.name" = "taba.backup.stream_segments_evicted",
+                node = %self.node_id(),
+                bytes = streams_freed,
+            }, "an eviction pass took stream segments off the disk");
         }
         if evicted > 0 {
             tracing::info!(

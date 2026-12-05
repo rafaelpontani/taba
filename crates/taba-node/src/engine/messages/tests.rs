@@ -72,6 +72,7 @@ async fn until_waiting(h: &Harness, count: i64) {
 
 fn queue(name: &str) -> CreateTopic {
     CreateTopic {
+        stream: Default::default(),
         name: name.into(),
         kind: Kind::Queue,
         tags: None,
@@ -87,6 +88,7 @@ fn queue(name: &str) -> CreateTopic {
 
 fn distributor(name: &str, prefixes: &[&str]) -> CreateTopic {
     CreateTopic {
+        stream: Default::default(),
         kind: Kind::Distributor,
         prefixes: Some(prefixes.iter().map(|p| (*p).to_owned()).collect()),
         ..queue(name)
@@ -737,10 +739,12 @@ async fn long_polling_returns_as_soon_as_a_message_arrives() {
     assert!(!waiter.is_finished(), "still waiting");
     publish_ok(&h, "orders", "1");
 
-    let got = tokio::time::timeout(Duration::from_secs(5), waiter)
-        .await
-        .expect("did not wait for the end of the waitTime")
-        .unwrap();
+    let got = waiter.await.unwrap();
+    assert_eq!(
+        h.messages.observe_node().longpoll_expired,
+        0,
+        "woken, not timed out"
+    );
     assert_eq!(
         got.len(),
         1,
@@ -753,13 +757,16 @@ async fn long_polling_returns_as_soon_as_a_message_arrives() {
 async fn long_polling_ends_with_an_empty_list() {
     let h = harness();
     h.topics.create(queue("orders")).await.unwrap();
-    let started = std::time::Instant::now();
     assert!(
         consume(&h, "orders", q(None, None, Some("1")))
             .await
             .is_empty()
     );
-    assert!(started.elapsed() >= Duration::from_millis(900));
+    assert_eq!(
+        h.messages.observe_node().longpoll_expired,
+        1,
+        "it ended by its `waitTime`"
+    );
 }
 
 /// UC: UC-CNS-025
@@ -776,10 +783,12 @@ async fn long_polling_notices_a_message_whose_invisibility_ends() {
     };
     until_waiting(&h, 1).await;
     h.clock.advance(Duration::from_secs(1));
-    let got = tokio::time::timeout(Duration::from_secs(5), waiter)
-        .await
-        .expect("the message became deliverable again")
-        .unwrap();
+    let got = waiter.await.unwrap();
+    assert_eq!(
+        h.messages.observe_node().longpoll_expired,
+        0,
+        "woken, not timed out"
+    );
     assert_eq!(got[0].delivery_count, 2);
 }
 
@@ -794,10 +803,12 @@ async fn deleting_the_topic_ends_a_long_poll_with_not_found() {
     };
     until_waiting(&h, 1).await;
     h.topics.delete("orders").await.unwrap();
-    let code = tokio::time::timeout(Duration::from_secs(5), waiter)
-        .await
-        .unwrap()
-        .unwrap();
+    let code = waiter.await.unwrap();
+    assert_eq!(
+        h.messages.observe_node().longpoll_expired,
+        0,
+        "woken, not timed out"
+    );
     assert_eq!(code, ErrorCode::TopicNotFound);
 }
 
@@ -1003,10 +1014,12 @@ async fn visibility_zero_releases_the_message_at_once_and_wakes_a_long_poll() {
         .set_visibility("orders", &m.id, Some(&m.receipt_token), Some(0))
         .unwrap();
     assert_eq!(up.invisible_until_ms, h.clock.now_millis());
-    let got = tokio::time::timeout(Duration::from_secs(5), waiter)
-        .await
-        .unwrap()
-        .unwrap();
+    let got = waiter.await.unwrap();
+    assert_eq!(
+        h.messages.observe_node().longpoll_expired,
+        0,
+        "woken, not timed out"
+    );
     assert_eq!(got[0].id, m.id);
 }
 
@@ -1038,6 +1051,7 @@ async fn visibility_rejects_out_of_range_and_stale_tokens() {
 
 fn limited(name: &str, max_deliveries: i64) -> CreateTopic {
     CreateTopic {
+        stream: Default::default(),
         max_deliveries: Some(max_deliveries),
         ..queue(name)
     }
@@ -1315,12 +1329,12 @@ async fn the_background_sweeper_moves_messages_without_anyone_consuming() {
         tokio::spawn(async move { messages.run_sweeper(cancel, "node".to_owned()).await })
     };
     // Whoever waits on the dead-letter (long polling) is woken by the move.
-    let got = tokio::time::timeout(
-        Duration::from_secs(5),
-        consume(&h, "orders-dead-letter", q(None, None, Some("20"))),
-    )
-    .await
-    .expect("the sweep moved the message");
+    let got = consume(&h, "orders-dead-letter", q(None, None, Some("20"))).await;
+    assert_eq!(
+        h.messages.observe_node().longpoll_expired,
+        0,
+        "woken, not timed out"
+    );
     assert_eq!(got.len(), 1);
     cancel.cancel();
     sweeper.await.unwrap();
@@ -1633,6 +1647,7 @@ fn auto(h: &Harness, name: &str, f: impl FnOnce(&mut ConsumeQuery)) -> ConsumeQu
 
 fn volatile_queue(name: &str, idle_secs: i64) -> CreateTopic {
     CreateTopic {
+        stream: Default::default(),
         volatile: Some(true),
         idle_timeout: Some(idle_secs),
         ..queue(name)
@@ -1974,6 +1989,7 @@ async fn a_fifo_queue_can_be_volatile() {
     let h = harness();
     h.topics
         .create(CreateTopic {
+            stream: Default::default(),
             fifo: Some(true),
             ..volatile_queue("fifo", 60)
         })
@@ -2109,6 +2125,7 @@ async fn lowering_max_deliveries_sends_the_ready_messages_over_the_new_limit_to_
     let h = harness();
     h.topics
         .create(CreateTopic {
+            stream: Default::default(),
             max_deliveries: Some(5),
             ..queue("orders")
         })
@@ -2385,7 +2402,7 @@ async fn one_publish_with_several_messages_wakes_the_next_waiting_get_too() {
         let messages = h.messages.clone();
         tokio::spawn(async move {
             messages
-                .consume("orders", q(Some("1"), Some("600"), Some("5")))
+                .consume("orders", q(Some("1"), Some("600"), Some("20")))
                 .await
         })
     };
@@ -2395,22 +2412,20 @@ async fn one_publish_with_several_messages_wakes_the_next_waiting_get_too() {
     until_waiting(&h, 2).await;
     publish_ok(&h, "orders", "1");
     publish_ok(&h, "orders", "2");
-    let got_first = tokio::time::timeout(Duration::from_secs(2), first)
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    let got_second = tokio::time::timeout(Duration::from_secs(2), second)
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
+    let got_first = first.await.unwrap().unwrap();
+    let got_second = second.await.unwrap().unwrap();
+    assert_eq!(
+        h.messages.observe_node().longpoll_expired,
+        0,
+        "woken, not timed out"
+    );
     assert_eq!(got_first.len() + got_second.len(), 2);
     assert_ne!(got_first[0].id, got_second[0].id);
 }
 
 fn fifo(name: &str) -> CreateTopic {
     CreateTopic {
+        stream: Default::default(),
         fifo: Some(true),
         ..queue(name)
     }
@@ -2732,6 +2747,7 @@ async fn the_head_over_max_deliveries_goes_to_the_dead_letter_and_the_group_goes
     let h = harness();
     h.topics
         .create(CreateTopic {
+            stream: Default::default(),
             max_deliveries: Some(1),
             ..fifo("f")
         })
@@ -2776,6 +2792,7 @@ async fn a_message_that_went_to_the_dead_letter_still_deduplicates_in_the_window
     let h = harness();
     h.topics
         .create(CreateTopic {
+            stream: Default::default(),
             max_deliveries: Some(1),
             ..fifo("f")
         })
@@ -2802,6 +2819,7 @@ async fn a_head_past_its_ttl_is_dropped_and_the_group_is_freed() {
     let h = harness();
     h.topics
         .create(CreateTopic {
+            stream: Default::default(),
             ttl: Some(60),
             ..fifo("f")
         })

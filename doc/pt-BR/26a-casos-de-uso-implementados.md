@@ -3,7 +3,7 @@ título: Casos de uso implementados
 resumo: O catálogo dos casos de uso do Taba que têm ao menos um teste que os cita, por área, com o caso, o nível e os testes que o provam.
 tipo: referência
 status: estável
-verificado-em: 2026-11-10 @ d6e1d66
+verificado-em: 2026-12-05 @ ac45aee
 fontes: [crates/taba-node/tests, crates/taba-node/src, connectors/rust, connectors/csharp, connectors/terraform]
 ---
 
@@ -33,8 +33,8 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 | `LIM` | Rate limit e IP do cliente | 13 | 2 |
 | `PAG` | Paginação | 8 | 1 |
 | `CNV` | Convenções comuns da API (formato, cabeçalhos, erros, status) | 14 | 3 |
-| `CNT` | Conectores | 36 | 0 |
-| `CLI` | O `taba-cli`, a linha de comando do cliente | 36 | 0 |
+| `CNT` | Conectores | 48 | 0 |
+| `CLI` | O `taba-cli`, a linha de comando do cliente | 40 | 0 |
 | `ESC` | Escrita: registro + commit, quórum, rollback, teto de commit | 32 | 9 |
 | `ANE` | Anel de hash, blocos e papéis | 8 | 4 |
 | `DEF` | Definição de tópicos e de tokens replicada no cluster | 26 | 8 |
@@ -59,7 +59,8 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 | `BKP` | Backup opcional em S3 | 46 | 0 |
 | `CHS` | Caos com histórico verificado | 5 | 0 |
 | `BNC` | Benchmark comparativo local (`bench/run.sh`) | 5 | 1 |
-| `IAC` | Providers Terraform, OpenTofu e Pulumi | 27 | 7 |
+| `IAC` | Providers Terraform, OpenTofu e Pulumi | 29 | 7 |
+| `LOG` | Streams: log particionado, offsets e grupos de consumidores | 37 | 0 |
 
 ## TOP: Tópicos: criar, listar, ler, alterar e remover
 
@@ -4672,6 +4673,55 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ---
 
+### UC-CNT-045
+
+**Caso:** Os conectores Rust e C# criam um stream e publicam registros nele (`create_stream`/`CreateStreamAsync`, `publish_record`, `publish_records`) ([53-streams.md](53-streams.md))  
+**Então:** `POST /topics` com `type: "stream"` e só o que foi preenchido (`partitions`, `ttl`, `maxBytes`, `maxMessageBytes`); um registro vai com a chave (`groupId`), os cabeçalhos, a partição e `acks` (`quorum`, `leader`, `none`) na query; um lote JSON leva os cabeçalhos e a partição de cada item; a resposta traz a partição e o offset  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/client/src/client/stream/tests.rs::create_stream_sends_the_type_and_only_what_was_filled_in`
+  - `connectors/rust/client/src/client/stream/tests.rs::a_record_goes_with_its_key_headers_partition_and_acks_in_the_query`
+  - `connectors/rust/client/src/client/stream/tests.rs::json_batch_items_carry_headers_and_partition`
+  - `connectors/csharp/Taba.Client.Tests/StreamTests.cs::create_stream_and_publish_a_record_send_the_type_key_headers_partition_and_acks`
+
+---
+
+### UC-CNT-046
+
+**Caso:** Os conectores Rust e C# codificam eles mesmos o RecordBatch v2 do Kafka e têm um produtor idempotente  
+**Então:** `murmur2` e a partição de uma chave batem com o cliente Java do Kafka; o lote tem o tamanho, o magic, a contagem, o produtor e a sequência onde o Kafka os põe e um CRC-32C válido; um tipo de conteúdo que não é JSON vai como o cabeçalho `taba.content-type`; o produtor idempotente pede seu id a `POST /topics/{topic}/producers` e numera os lotes por partição, enviados como `application/vnd.taba.batch`  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/client/src/client/stream/tests.rs::murmur2_and_the_partition_match_the_kafka_java_client`
+  - `connectors/rust/client/src/client/stream/tests.rs::an_encoded_batch_is_a_record_batch_v2_with_a_valid_crc`
+  - `connectors/rust/client/src/client/stream/tests.rs::an_idempotent_producer_numbers_its_batches_per_partition`
+  - `connectors/csharp/Taba.Client.Tests/StreamTests.cs::murmur2_the_crc_and_the_batch_match_kafka`
+  - `connectors/csharp/Taba.Client.Tests/StreamTests.cs::an_idempotent_producer_numbers_its_batches_per_partition`
+
+---
+
+### UC-CNT-047
+
+**Caso:** Os conectores Rust e C# leem um stream: uma partição a partir de um offset, ou como membro de um grupo de consumidores; confirmam, movem o grupo, saem dele e listam as partições  
+**Então:** `partition`, `offset` ou `from`, `maxMessages` e `waitTime` na query de uma leitura simples, que dá o próximo offset; uma leitura em grupo envia `consumerGroup`, `consumerId`, `autoOffsetReset` e `autoCommit` e dá as partições que o membro tem; a confirmação é o `DELETE` do registro com seu `receiptToken` (um registro lido sem grupo não tem o que confirmar); `PUT /topics/{topic}/offsets`, `DELETE /topics/{topic}/leases/{consumerId}` e `GET /topics/{topic}/partitions` (donos, offsets e o offset confirmado e o atraso de cada grupo)  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/client/src/client/stream/tests.rs::a_plain_read_names_the_partition_and_where_to_start`
+  - `connectors/rust/client/src/client/stream/tests.rs::a_group_read_commits_through_the_ack_route_and_moves_the_group`
+  - `connectors/rust/client/src/client/stream/tests.rs::the_partitions_list_the_owners_offsets_and_lag`
+  - `connectors/csharp/Taba.Client.Tests/StreamTests.cs::reads_commit_reset_leave_and_partitions_use_the_stream_routes`
+
+---
+
+### UC-CNT-048
+
+**Caso:** O conector Go envia e lê `partitions` e `maxBytes` de um tópico stream (usados pelo provider Terraform)  
+**Então:** `TopicRequest` e `TopicUpdate` os enviam só quando preenchidos (`TopicUpdate.MaxBytes` pode ser limpo com `null`), e `Topic` os lê de volta  
+**Nível:** K  
+**Testes:**
+  - `connectors/go/client_test.go::TestAStreamTopicSendsAndReadsItsPartitionsAndMaxBytes`
+
+---
 
 ## CLI: O `taba-cli`, a linha de comando do cliente
 
@@ -5158,6 +5208,27 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ---
 
+### UC-CLI-039
+
+**Caso:** `topic create --type stream --partitions N` e `message publish` em um stream  
+**Então:** cria o stream com suas partições e `--max-bytes`; `--partitions` e `--max-bytes` em outro tipo, e as opções de fila em um stream, são erro de uso (saída `2`); `publish --partition P --header k=v --acks leader` os envia na query do registro  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/tests/commands.rs::topic_create_makes_a_stream_with_partitions_and_refuses_options_of_another_type`
+  - `connectors/rust/cli/tests/commands.rs::publish_sends_the_partition_headers_and_acks_of_a_stream_record`
+
+---
+
+### UC-CLI-040
+
+**Caso:** `message consume` de um stream, `topic partitions` e `topic reset-offsets`  
+**Então:** `--partition` com `--offset` ou `--from` lê uma partição; `--consumer-group` e `--consumer-id` leem como membro (com `--auto-offset-reset` e `--auto-commit`), e `--ack` confirma o último registro de cada partição; `topic partitions` mostra donos, offsets e o atraso de cada grupo; `topic reset-offsets --consumer-group g --to earliest|latest|<instante>` ou `--offset p=o` chama `PUT /topics/{topic}/offsets`  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/tests/commands.rs::consume_reads_a_partition_or_a_group_and_ack_commits_the_last_of_each_partition`
+  - `connectors/rust/cli/tests/commands.rs::topic_partitions_and_reset_offsets_call_the_stream_routes`
+
+---
 
 ## ESC: Escrita: registro + commit, quórum, rollback, teto de commit
 
@@ -10666,7 +10737,7 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 ### UC-CHS-001
 
 **Caso:** Um cluster de três nós leva uma sequência de falhas sorteada de uma semente (um nó isolado, um par cortado nos dois sentidos ou em um só, respostas perdidas, 40% de perda em um enlace, 15 ms de atraso, um nó mudo, o relógio de parede saltando 8 s, uma de cada vez) enquanto clientes publicam numa fila comum e numa fila FIFO com três grupos, consomem e dão ack  
-**Então:** depois de curadas as falhas e esvaziadas as filas, o histórico gravado não tem violação de I1 (sem perda), I2 (sem fantasma), I3 (ack definitivo), I4 (ordem FIFO e um só armazenamento) nem I6 (toda perda declarada) ([37-garantias.md](37-garantias.md)); a rodada também prova que fez algo (mensagens confirmadas e entregues), e as falhas seguem além dos seus 2,5 s até uma publicação ser confirmada. A mesma semente sorteia as mesmas falhas; `TABA_CHAOS_SEEDS=de..até` varre uma faixa de sementes (a rodada noturna)  
+**Então:** depois de curadas as falhas e esvaziadas as filas, o histórico gravado não tem violação de I1 (sem perda), I2 (sem fantasma), I3 (ack definitivo), I4 (ordem FIFO e um só armazenamento) nem I6 (toda perda declarada) ([37-garantias.md](37-garantias.md)); a rodada também prova que fez algo (mensagens confirmadas e entregues), e as falhas seguem além do número delas (12) até uma publicação ser confirmada. A mesma semente sorteia as mesmas falhas; `TABA_CHAOS_SEEDS=de..até` varre uma faixa de sementes (a rodada noturna)  
 **Nível:** C  
 **Testes:**
   - `tests/chaos.rs::seed_1_keeps_the_guarantees`
@@ -11579,6 +11650,387 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `connectors/pulumi/provider/resources_test.go::TestDocsEditsRemoveTheLifecycleBlockWithAnyLineEnd`
 
 ---
+
+### UC-IAC-036
+
+**Caso:** O recurso `taba_stream` do provider Terraform (e do Pulumi, `taba.Stream`) ([40-terraform.md](40-terraform.md))  
+**Então:** cria o stream com `partitions`, `ttl`, `max_bytes`, `max_message_bytes` e tags e o altera com `PUT /topics/{topic}`; o plano recusa menos partições (elas só crescem); ler um tópico de outro tipo é erro; `force_destroy = false` apaga com `ifEmpty=true`, então um stream que ainda tem registros fica (`409 topic.not-empty`)  
+**Nível:** K  
+**Testes:**
+  - `connectors/terraform/internal/provider/stream_test.go::TestAStreamIsCreatedWithItsPartitionsAndUpdatedByPut`
+  - `connectors/terraform/internal/provider/stream_test.go::TestTheStreamPartitionsOnlyGrowInThePlan`
+  - `connectors/terraform/internal/provider/stream_test.go::TestReadingAQueueAsAStreamIsAnErrorAndAStreamWithRecordsIsKept`
+  - `connectors/terraform/internal/provider/acceptance_test.go::TestAccStream`
+
+---
+
+## LOG: Streams: log particionado, offsets e grupos de consumidores
+
+### UC-LOG-001
+
+**Caso:** Um lote de stream é o RecordBatch v2 do Kafka byte a byte (CRC-32C, varints zigzag, chave e valor nulos, cabeçalhos, produtor idempotente); o primário escreve o offset base e a época no cabeçalho sem recalcular o CRC, e lotes seguidos recebem offsets seguidos ([53-streams.md](53-streams.md#armazenamento))  
+**Nível:** U  
+**Testes:**
+  - `src/storage/log/tests.rs::an_encoded_batch_decodes_back_with_its_records_headers_and_producer`
+  - `src/storage/log/tests.rs::the_bytes_match_a_record_batch_v2_written_by_kafka`
+  - `src/storage/log/tests.rs::appended_batches_get_consecutive_offsets_and_the_epoch_without_a_new_crc`
+
+### UC-LOG-002
+
+**Caso:** Um lote truncado, com bytes a mais, magic ou CRC errados, contagem de registros que não confere, compressão (D307) ou a marca de transação ou de controle (D295) é recusado com o motivo; o decodificador nunca entra em pânico com entrada nenhuma (alvo de fuzz `stream_batch`)  
+**Nível:** U  
+**Testes:**
+  - `src/storage/log/tests.rs::malformed_batches_are_refused_with_the_reason`
+  - `src/storage/log/tests.rs::compressed_and_transactional_batches_are_refused`
+  - `src/storage/log/tests.rs::a_record_count_that_does_not_match_the_records_is_refused`
+  - `src/storage/log/tests.rs::the_decoder_never_panics_on_arbitrary_bytes`
+  - `src/engine/log/tests.rs::a_compressed_batch_is_refused_as_not_applicable`
+
+### UC-LOG-003
+
+**Caso:** Uma leitura por offset devolve lotes inteiros como estão no disco, a partir do lote que contém o offset, até o limite de bytes (no mínimo um lote) e nunca um lote no fim confirmado ou depois dele; o próprio fim é uma leitura vazia e um offset fora do log está fora da faixa  
+**Nível:** U  
+**Testes:**
+  - `src/storage/log/tests.rs::appended_batches_get_consecutive_offsets_and_the_epoch_without_a_new_crc`
+  - `src/storage/log/tests.rs::a_read_returns_whole_batches_up_to_max_bytes_and_never_past_the_confirmed_end`
+
+### UC-LOG-004
+
+**Caso:** O segmento ativo é fechado por tamanho (`stream.segment.max-bytes`) e por idade (`stream.segment.max-age`); cada segmento tem o seu `.index` e `.timeindex`, e depois de um reinício um segmento fechado é lido pelo índice, carregado na primeira leitura  
+**Nível:** U  
+**Testes:**
+  - `src/storage/log/tests.rs::segments_roll_by_size_and_a_closed_segment_is_read_through_its_index_after_a_restart`
+  - `src/storage/log/tests.rs::a_segment_rolls_by_age`
+
+### UC-LOG-005
+
+**Caso:** O offset de um instante é o primeiro registro com timestamp nele ou depois dele, achado pelo índice de tempo; depois de todos os registros não há nenhum  
+**Nível:** U  
+**Testes:**
+  - `src/storage/log/tests.rs::the_offset_for_a_time_is_the_first_record_at_or_after_it`
+
+### UC-LOG-006
+
+**Caso:** Quando o log abre, os lotes depois do ponto de recuperação (`partition.meta`) têm o CRC conferido: um lote incompleto ou ruim ali é cortado e o log continua dele; um lote ruim antes do ponto de recuperação é corrupção e a abertura falha  
+**Nível:** U  
+**Testes:**
+  - `src/storage/log/tests.rs::an_incomplete_batch_at_the_end_is_cut_when_the_log_opens`
+  - `src/storage/log/tests.rs::a_bad_batch_after_the_recovery_point_cuts_the_log_and_before_it_fails_the_open`
+
+### UC-LOG-007
+
+**Caso:** A retenção apaga segmentos fechados inteiros, do mais antigo, por idade (`ttl`) e por tamanho (`maxBytes`, guardando pelo menos esse tanto); o segmento ativo sempre fica e um offset antes do novo início fica fora da faixa  
+**Nível:** U  
+**Testes:**
+  - `src/storage/log/tests.rs::retention_removes_closed_segments_by_age_and_by_size_never_the_active_one`
+  - `src/engine/log/tests.rs::removing_the_topic_deletes_its_partition_folders`
+
+### UC-LOG-008
+
+**Caso:** O histórico de épocas no `partition.meta` diz onde uma época termina (o início da seguinte, ou o fim do log); um corte volta a uma fronteira de lote (o lote que contém o offset sai inteiro), esquece as épocas depois dele e sobrevive a um reinício  
+**Nível:** U  
+**Testes:**
+  - `src/storage/log/tests.rs::the_epoch_history_says_where_an_epoch_ends_and_a_truncation_cuts_back_to_a_batch`
+
+### UC-LOG-009
+
+**Caso:** Uma réplica grava os bytes buscados do primário só onde o próprio log termina, com os offsets e as épocas que o primário deu; um buraco ou um CRC ruim não grava nada  
+**Nível:** U  
+**Testes:**
+  - `src/storage/log/tests.rs::a_replica_appends_the_primary_bytes_only_where_its_log_ends`
+
+### UC-LOG-010
+
+**Caso:** O `id` de um registro não é gravado: é um GUID v7 montado do timestamp (o instante), da partição (`rand_a`) e do offset (`rand_b`), sempre o mesmo, e a partição e o offset voltam dele  
+**Nível:** U  
+**Testes:**
+  - `src/storage/log/tests.rs::a_record_id_is_a_guid_v7_that_carries_its_time_partition_and_offset`
+
+### UC-LOG-011
+
+**Caso:** A partição de um registro é a que o pedido diz; senão, o `murmur2` da chave, como o cliente Java do Kafka calcula; senão, a próxima da vez  
+**Nível:** U  
+**Testes:**
+  - `src/engine/log/tests.rs::murmur2_matches_the_kafka_java_client`
+  - `src/engine/log/tests.rs::the_partition_is_the_explicit_one_the_key_s_or_the_next_in_turn`
+
+### UC-LOG-012
+
+**Caso:** Uma publicação num stream recebe offsets seguidos, e uma leitura devolve os registros com chave, cabeçalhos e tipo de mídia (um tipo que não seja JSON viaja no cabeçalho reservado `taba.content-type`)  
+**Nível:** U  
+**Testes:**
+  - `src/engine/log/tests.rs::a_publication_gets_offsets_and_a_read_returns_the_records_with_their_headers`
+  - `src/engine/log/tests.rs::a_content_type_other_than_json_travels_in_a_reserved_header`
+
+### UC-LOG-013
+
+**Caso:** Uma leitura a partir de um offset fora do log é `416 stream.offset-out-of-range` com os limites da partição, e uma leitura no fim espera (long polling) o próximo registro confirmado  
+**Nível:** U  
+**Testes:**
+  - `src/engine/log/tests.rs::an_offset_outside_the_log_is_out_of_range_with_its_limits`
+  - `src/engine/log/tests.rs::a_read_at_the_end_waits_for_the_next_record`
+
+### UC-LOG-014
+
+**Caso:** O lote de um produtor idempotente enviado de novo é escrito uma vez só e respondido com os mesmos offsets; um lote que pula uma sequência é `409 stream.out-of-order-sequence`  
+**Nível:** U  
+**Testes:**
+  - `src/engine/log/tests.rs::an_idempotent_producer_writes_a_repeated_batch_once_and_refuses_a_gap`
+
+### UC-LOG-015
+
+**Caso:** Com `acks=none` a publicação é respondida sem offsets  
+**Nível:** U  
+**Testes:**
+  - `src/engine/log/tests.rs::acks_none_answers_without_offsets`
+
+### UC-LOG-016
+
+**Caso:** Um stream é criado por `POST /topics` com as partições, que só aumentam; `partitions` é recusado numa fila  
+**Nível:** I  
+**Testes:**
+  - `tests/stream_topic.rs::a_stream_is_created_with_its_partitions_which_only_grow`
+
+### UC-LOG-017
+
+**Caso:** Um registro é publicado com `POST /topics/{topic}/messages` (`201` com `id`, `partition` e `offset`) e lido de novo por partição e offset, quantas vezes quiser; parâmetros de fila sem sentido num stream são recusados  
+**Nível:** I  
+**Testes:**
+  - `tests/stream_topic.rs::a_record_is_published_and_read_back_by_partition_and_offset`
+
+### UC-LOG-018
+
+**Caso:** Os registros de um `groupId` caem sempre na mesma partição, e um stream de várias partições é lido com `partition`  
+**Nível:** I  
+**Testes:**
+  - `tests/stream_topic.rs::the_same_group_id_always_lands_on_the_same_partition`
+
+### UC-LOG-019
+
+**Caso:** `acks=none` responde `202`, `acks=leader` `201`, e um `acks` desconhecido é `400`  
+**Nível:** I  
+**Testes:**
+  - `tests/stream_topic.rs::acks_none_answers_202_and_an_unknown_acks_is_refused`
+
+### UC-LOG-020
+
+**Caso:** `POST /topics/{topic}/messages/batch` num stream publica os itens de cada partição num lote, com um resultado por item  
+**Nível:** I  
+**Testes:**
+  - `tests/stream_topic.rs::a_batch_of_items_is_published_with_one_result_per_item`
+
+### UC-LOG-021
+
+**Caso:** Bytes de RecordBatch v2 (`application/vnd.taba.batch`) são publicados e lidos como estão; bytes que não são um lote são recusados inteiros  
+**Nível:** I  
+**Testes:**
+  - `tests/stream_topic.rs::record_batch_bytes_are_published_and_read_as_they_are`
+
+### UC-LOG-022
+
+**Caso:** Um grupo de consumidores lê com empréstimo, continua do cursor, e o ack move o offset confirmado para depois daquele registro e dos anteriores; um membro que saiu perde o empréstimo e o recibo antigo é `409`  
+**Nível:** I  
+**Testes:**
+  - `tests/stream_topic.rs::a_consumer_group_reads_and_its_ack_moves_the_committed_offset`
+
+### UC-LOG-023
+
+**Caso:** `PUT /topics/{topic}/offsets` move um grupo para um offset por partição ou para `earliest`, e os membros leem dali  
+**Nível:** I  
+**Testes:**
+  - `tests/stream_topic.rs::a_group_is_moved_to_earliest_or_to_an_offset`
+
+### UC-LOG-024
+
+**Caso:** Um distribuidor com um stream como alvo exato põe um registro nele, ao lado das cópias nas filas  
+**Nível:** I  
+**Testes:**
+  - `tests/stream_topic.rs::a_distributor_puts_a_copy_in_a_stream_target`
+
+### UC-LOG-025
+
+**Caso:** Um produtor idempotente de `POST /topics/{topic}/producers` envia um lote duas vezes e o segundo é uma duplicata `200` com os mesmos offsets  
+**Nível:** I  
+**Testes:**
+  - `tests/stream_topic.rs::an_idempotent_producer_s_repeated_batch_is_a_duplicate`
+
+### UC-LOG-026
+
+**Caso:** Uma leitura fora do log é `416` com `stream.offset-out-of-range`, e as rotas de stream respondem `409` numa fila  
+**Nível:** I  
+**Testes:**
+  - `tests/stream_topic.rs::an_offset_outside_the_log_is_416_with_its_limits`
+
+### UC-LOG-027
+
+**Caso:** Uma chamada de stream entre nós que não pode ser lida é recusada, e uma leitura com long polling espera mais que uma chamada simples  
+**Nível:** U  
+**Testes:**
+  - `src/cluster/streams/tests.rs::a_stream_call_that_cannot_be_read_is_refused`
+  - `src/cluster/streams/tests.rs::a_long_polling_read_waits_longer_than_a_plain_call`
+
+### UC-LOG-028
+
+**Caso:** Uma publicação em qualquer nó chega ao primário da partição e toda réplica a copia por fetch; qualquer nó lê toda partição  
+**Nível:** C  
+**Testes:**
+  - `tests/stream_cluster.rs::a_publication_on_any_node_reaches_the_primary_and_every_replica`
+
+### UC-LOG-029
+
+**Caso:** Uma publicação com quorum só é respondida quando `write.quorum` donos têm o registro, e o fim confirmado do primário cobre todo registro respondido  
+**Nível:** C  
+**Testes:**
+  - `tests/stream_cluster.rs::a_quorum_publication_answers_only_when_the_quorum_has_the_record`
+
+### UC-LOG-030
+
+**Caso:** Um stream só é criado quando todo nó roda uma versão que conhece o tipo (`409 cluster.conflict` com `Retry-After`); uma fila não é segurada  
+**Nível:** C  
+**Testes:**
+  - `tests/stream_cluster.rs::a_stream_waits_until_every_node_runs_the_version_that_knows_it`
+
+### UC-LOG-031
+
+**Caso:** Os membros de um grupo de consumidores que pedem por nós diferentes dividem as partições entre si  
+**Nível:** C  
+**Testes:**
+  - `tests/stream_cluster.rs::a_consumer_group_on_any_node_shares_the_partitions`
+
+### UC-LOG-032
+
+**Caso:** Um nó que entra copia uma partição do nó mais adiantado antes de liderá-la, e escreve depois do que copiou  
+**Nível:** C  
+**Testes:**
+  - `tests/stream_cluster.rs::a_node_that_joins_copies_a_partition_before_leading_it`
+
+### UC-LOG-033
+
+**Caso:** Um primário em drain espera as réplicas e sai; toda partição é lida inteira nos nós que ficam  
+**Nível:** C  
+**Testes:**
+  - `tests/stream_cluster.rs::a_drained_primary_hands_its_partitions_to_the_replicas`
+
+### UC-LOG-034
+
+**Caso:** Quando um primário é excluído, uma réplica toma posse com todo registro confirmado e a escrita continua  
+**Nível:** C  
+**Testes:**
+  - `tests/stream_cluster.rs::when_a_primary_is_excluded_a_replica_takes_over_with_every_confirmed_record`
+
+### UC-LOG-035
+
+**Caso:** Um nó que parte no mesmo disco acha as partições onde estavam e continua depois delas; um nó que não lidera uma partição serve a leitura de alcance de um novo primário  
+**Nível:** U  
+**Testes:**
+  - `src/engine/log/tests.rs::a_node_started_on_the_same_disk_finds_its_partitions_where_they_were`
+  - `src/engine/log/tests.rs::a_catch_up_read_is_served_by_a_node_that_does_not_lead`
+
+### UC-LOG-036
+
+**Caso:** As métricas mostram, no primário, o fim e o fim confirmado de cada partição e o atraso de cada grupo de consumidores  
+**Nível:** I  
+**Testes:**
+  - `tests/stream_topic.rs::the_metrics_show_the_partition_ends_and_each_group_s_lag`
+
+### UC-LOG-037
+
+**Caso:** `DELETE /topics/{topic}?ifEmpty=true` de um stream  
+**Então:** um stream que ainda retém registros (alguma partição com `endOffset` acima de `startOffset`) é `409 topic.not-empty` e fica; um vazio é apagado  
+**Nível:** I  
+**Testes:**
+  - `tests/stream_topic.rs::delete_if_empty_keeps_a_stream_that_retains_records`
+
+### UC-LOG-038
+
+**Caso:** Uma passagem de compactação numa partição com vários registros das mesmas chaves
+**Então:** só o registro mais novo de cada chave fica, offsets e lotes ficam no lugar, a passagem para no fim confirmado e um log com muitas chaves é compactado em várias passagens
+**Nível:** U
+**Testes:**
+  - `src/storage/log/tests.rs::compaction_keeps_the_newest_record_of_each_key_without_moving_offsets`
+  - `src/storage/log/tests.rs::compaction_waits_for_the_confirmed_end_and_takes_several_passes_with_few_keys`
+
+### UC-LOG-039
+
+**Caso:** Um tombstone numa partição compactada
+**Então:** ele remove os registros mais velhos da chave e sai numa passagem posterior, depois da retenção do tombstone
+**Nível:** U
+**Testes:**
+  - `src/storage/log/tests.rs::a_tombstone_removes_its_key_and_goes_later_itself`
+
+### UC-LOG-040
+
+**Caso:** O nome de um segmento de stream no bucket
+**Então:** diz o primeiro e o último offset, o timestamp mais novo e a época, sob o tópico, o id dele e a partição
+**Nível:** U
+**Testes:**
+  - `src/storage/backup/keys/tests.rs::a_stream_segment_name_says_what_it_covers`
+
+### UC-LOG-041
+
+**Caso:** Uma parada planejada de um cluster com streams e um grupo de consumidores, e uma partida com os discos vazios
+**Então:** os registros e o offset confirmado do grupo voltam do bucket, e as partições recebem registros novos depois deles
+**Nível:** C
+**Testes:**
+  - `tests/backup.rs::a_planned_stop_sends_the_streams_and_the_next_start_restores_them`
+
+### UC-LOG-042
+
+**Caso:** Um stream em camadas cujos segmentos velhos saíram do disco
+**Então:** os registros são lidos do bucket; com o S3 fora essa leitura é `503 stream.remote-unavailable`, e os registros do disco são lidos
+**Nível:** I
+**Testes:**
+  - `tests/backup.rs::a_tiered_stream_reads_from_the_bucket_what_left_the_disk`
+
+### UC-LOG-043
+
+**Caso:** Um stream com `maxBytes` salvo no bucket e depois apagado
+**Então:** os objetos velhos saem do bucket e o mais novo fica; apagar o tópico remove todos
+**Nível:** I
+**Testes:**
+  - `tests/backup.rs::the_bucket_applies_the_stream_s_retention_and_keeps_the_newest_object`
+
+### UC-LOG-044
+
+**Caso:** Um disco cheio num cluster com streams já no bucket
+**Então:** cada nó solta os segmentos velhos e os registros continuam sendo lidos
+**Nível:** C
+**Testes:**
+  - `tests/backup.rs::a_full_disk_drops_the_stream_segments_the_bucket_has`
+
+### UC-LOG-045
+
+**Caso:** Os offsets dos grupos numa réplica e depois de uma restauração
+**Então:** um grupo que o primário informa não é esquecido, um restaurado conta como movido agora, e uma cópia antiga não desfaz um reposicionamento
+**Nível:** U
+**Testes:**
+  - `src/engine/log/tests.rs::a_replica_keeps_the_groups_its_primary_reports_and_a_restore_counts_them_as_moved`
+
+### UC-LOG-046
+
+**Caso:** Um stream compactado escrito com chaves e um tombstone
+**Então:** um registro sem chave é recusado, a compactação deixa o mais novo de cada chave no offset dele, e um grupo de consumidores lê passando pelo que saiu
+**Nível:** I
+**Testes:**
+  - `tests/stream_topic.rs::a_compacted_stream_keeps_the_last_record_of_each_key`
+
+### UC-LOG-047
+
+**Caso:** `cleanupPolicy`, `localTtl` e `localMaxBytes` na criação e na mudança de um stream
+**Então:** combinações inválidas, camadas sem o backup e a troca da política são recusadas
+**Nível:** I
+**Testes:**
+  - `src/engine/topics/tests.rs::the_fields_of_a_compacted_and_of_a_tiered_stream_are_checked_together`
+  - `tests/stream_topic.rs::the_cleanup_policy_and_the_tiered_fields_are_checked`
+
+### UC-LOG-048
+
+**Caso:** Um disco acima de `backup.disk.evict-above` que volta ao alvo depois que alguns segmentos de stream saem
+**Então:** o despejo para ali, os outros segmentos ficam no disco e todo registro é lido
+**Nível:** I
+**Testes:**
+  - `tests/backup.rs::the_eviction_of_stream_segments_stops_at_the_target`
+
 ## Fontes e provas
 
 - Os casos vieram de `doc/20a`, `20b` e `20c` (o catálogo histórico, removido no commit `efeb47a`); os testes, das linhas `/// UC:` do código. O teste `crates/taba-node/tests/uc_coverage.rs` confere os códigos.
@@ -11676,4 +12128,92 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Nível:** I  
 **Testes:**
   - `tests/gateway_amqp.rs::the_publications_of_a_channel_are_in_flight_together_and_answered_in_order`
+
+### UC-GTW-041
+
+**Caso:** O formato do protocolo Kafka é lido e escrito: cada primitivo na codificação clássica e na compacta, os campos marcados (tagged fields) pulados, o cabeçalho do pedido com o client id (e as tags só numa versão flexível), um frame que espera o seu tamanho; uma entrada cortada ou malformada é um erro, nunca um panic, e nada é alocado antes de o tamanho ser conferido ([39-gateway.md](39-gateway.md#kafka))  
+**Nível:** U  
+**Testes:**
+  - `src/gateway/kafka/codec/tests.rs::every_primitive_round_trips_in_both_encodings`
+  - `src/gateway/kafka/codec/tests.rs::tagged_fields_are_skipped`
+  - `src/gateway/kafka/codec/tests.rs::the_request_header_has_the_client_id_and_the_tags_only_when_flexible`
+  - `src/gateway/kafka/codec/tests.rs::a_frame_waits_for_its_size_and_a_bad_size_is_an_error`
+  - `src/gateway/kafka/codec/tests.rs::truncated_or_malformed_input_is_an_error_and_never_a_panic`
+
+### UC-GTW-042
+
+**Caso:** A porta Kafka só abre com `gateway.kafka.enabled`; o `ApiVersions` lista cada API com as versões que o gateway atende (uma versão desconhecida é respondida em v0 com `UNSUPPORTED_VERSION`, como o Kafka faz); o `Metadata` mostra os streams que o token alcança, e só eles, com um broker (id 0) no endereço anunciado, que é o líder de todas as partições ([39-gateway.md](39-gateway.md#kafka))  
+**Nível:** I  
+**Testes:**
+  - `src/gateway/kafka/tests.rs::an_advertised_address_is_host_and_port`
+  - `src/gateway/kafka/apis/tests.rs::api_versions_lists_every_api_and_answers_an_unknown_version_in_v0`
+  - `src/gateway/kafka/apis/tests.rs::the_supported_versions_are_before_the_flexible_encoding`
+  - `tests/gateway_kafka.rs::the_kafka_port_only_opens_with_the_gateway_on`
+  - `tests/gateway_kafka.rs::the_metadata_shows_the_streams_with_one_broker`
+
+### UC-GTW-043
+
+**Caso:** Um `Produce` grava cada RecordBatch v2 como chegou (o offset base e a época do líder postos pelo primário) e responde o offset base; `acks=0` não recebe resposta; um produtor idempotente (`InitProducerId`) que manda um lote de novo o grava uma vez; os erros do Taba viram os códigos do Kafka (`UNKNOWN_TOPIC_OR_PARTITION`, `OUT_OF_ORDER_SEQUENCE_NUMBER`, `UNSUPPORTED_COMPRESSION_TYPE`, `NOT_LEADER_OR_FOLLOWER`...) ([39-gateway.md](39-gateway.md#kafka))  
+**Nível:** I  
+**Testes:**
+  - `src/gateway/kafka/tests.rs::taba_errors_become_kafka_codes`
+  - `tests/gateway_kafka.rs::a_batch_produced_is_fetched_back_as_written_and_listed_by_offset`
+  - `tests/gateway_kafka.rs::an_idempotent_producer_writes_a_repeated_batch_once`
+
+### UC-GTW-044
+
+**Caso:** Um `Fetch` devolve os lotes de uma partição a partir de um offset como estão no disco, com o high watermark e o início do log, e espera até `max_wait_ms` quando não há nada; o `ListOffsets` dá o início (`-2`), o fim (`-1`) ou o primeiro registro no instante pedido ou depois dele ([39-gateway.md](39-gateway.md#kafka))  
+**Nível:** I  
+**Testes:**
+  - `src/gateway/kafka/apis/tests.rs::list_offsets_by_time_finds_the_first_record_at_or_after_it`
+  - `tests/gateway_kafka.rs::a_batch_produced_is_fetched_back_as_written_and_listed_by_offset`
+
+### UC-GTW-045
+
+**Caso:** Consumidores Kafka dividem um grupo: o `FindCoordinator` responde o único broker, o `JoinGroup` faz de cada membro o líder de uma geração calculada dos membros e das partições, o `SyncGroup` dá a cada membro a parte do grupo do Taba (a mesma de um membro nativo), um heartbeat depois de uma mudança é `REBALANCE_IN_PROGRESS`, e o `LeaveGroup` tira o membro ([39-gateway.md](39-gateway.md#kafka))  
+**Nível:** I  
+**Testes:**
+  - `src/gateway/kafka/tests.rs::the_generation_follows_the_members_and_the_partitions`
+  - `src/gateway/kafka/tests.rs::a_subscription_gives_its_topics_and_the_assignment_is_the_taba_share`
+  - `src/gateway/kafka/tests.rs::the_members_known_here_are_kept_per_group`
+  - `tests/gateway_kafka.rs::kafka_members_share_a_group_and_commit_its_offsets`
+
+### UC-GTW-046
+
+**Caso:** O `OffsetCommit` grava o offset confirmado do grupo do Taba (o que `GET /topics/{topic}/partitions` mostra) e o `OffsetFetch` o lê de volta, para as partições pedidas ou, com uma lista nula, para cada partição em que o grupo tem um offset ([39-gateway.md](39-gateway.md#kafka))  
+**Nível:** I  
+**Testes:**
+  - `tests/gateway_kafka.rs::kafka_members_share_a_group_and_commit_its_offsets`
+
+### UC-GTW-047
+
+**Caso:** Com a autenticação ligada, só `ApiVersions` e SASL são respondidos antes do `SaslAuthenticate`; o SASL/PLAIN toma o token do Taba como senha (o usuário é ignorado); um token ruim é `SASL_AUTHENTICATION_FAILED`, outro mecanismo é `UNSUPPORTED_SASL_MECHANISM`, e qualquer outra coisa antes fecha a conexão ([39-gateway.md](39-gateway.md#kafka))  
+**Nível:** I  
+**Testes:**
+  - `src/gateway/kafka/apis/tests.rs::sasl_plain_takes_the_token_as_the_password`
+  - `tests/gateway_kafka.rs::with_authentication_sasl_plain_carries_the_token`
+
+### UC-GTW-048
+
+**Caso:** O `CreateTopics` cria um stream (`retention.ms`, `retention.bytes` e `max.message.bytes` viram `ttl`, `maxBytes` e `maxMessageBytes`; um nome com pontos vira o tópico com `_` e guarda o nome na tag `kafka.name`), o `CreatePartitions` só o aumenta e o `DeleteTopics` remove um stream (nunca uma fila ou um distribuidor) ([39-gateway.md](39-gateway.md#kafka))  
+**Nível:** I  
+**Testes:**
+  - `src/gateway/kafka/apis/tests.rs::a_kafka_topic_becomes_a_stream_with_the_configurations_taba_has`
+  - `tests/gateway_kafka.rs::topics_are_created_grown_and_deleted_as_streams`
+
+### UC-GTW-049
+
+**Caso:** Uma fila declarada com `x-queue-type: stream` é um stream de uma partição (`x-max-age` e `x-max-length-bytes` viram `ttl` e `maxBytes`; uma não durável ou auto-delete, ou outro argumento, é `406`); os registros ficam depois de consumidos e confirmados, e o `basic.get` é recusado ([39-gateway.md](39-gateway.md#filas-do-tipo-stream))  
+**Nível:** I  
+**Testes:**
+  - `src/gateway/amqp/resources/tests.rs::a_stream_queue_takes_the_retention_arguments_and_refuses_the_others`
+  - `tests/gateway_amqp.rs::a_stream_queue_is_read_by_offset_with_the_prefetch_as_credit`
+
+### UC-GTW-050
+
+**Caso:** Um consumidor de uma fila stream começa onde o `x-stream-offset` diz (`first`, `last`, `next`, um offset, um instante ou um intervalo), recebe no máximo o prefetch sem confirmar, cada entrega com o seu `x-stream-offset`, e um ack devolve o crédito ([39-gateway.md](39-gateway.md#filas-do-tipo-stream))  
+**Nível:** I  
+**Testes:**
+  - `src/gateway/amqp/connection/tests.rs::the_stream_offset_argument_says_where_a_consumer_starts`
+  - `tests/gateway_amqp.rs::a_stream_queue_is_read_by_offset_with_the_prefetch_as_credit`
 

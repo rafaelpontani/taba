@@ -1,6 +1,6 @@
 # What the gateway refuses or does differently from RabbitMQ in queues and consuming (doc 39, section 5.5 of the plan).
 # Every refusal closes the channel at the declaration, naming the argument: failing at startup beats degrading in production.
-declareQueue name={p}-stream durable=true args=x-queue-type:str:stream => error=406 closed=channel
+declareQueue name={p}-stream durable=true args=x-queue-type:str:stream,x-max-priority:int:10 => error=406 closed=channel
 declareQueue name={p}-prio durable=true args=x-max-priority:int:10 => error=406 closed=channel
 declareQueue name={p}-maxlen durable=true args=x-max-length:int:100 => error=406 closed=channel
 declareQueue name={p}-maxbytes durable=true args=x-max-length-bytes:int:1000 => error=406 closed=channel

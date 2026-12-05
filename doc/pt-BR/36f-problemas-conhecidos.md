@@ -3,7 +3,7 @@ título: "Problemas conhecidos: corrigidos"
 resumo: "Os testes intermitentes e problemas conhecidos já corrigidos, guardados como histórico e para quando um voltar: cada um com causa, correção, verificação e o histórico de ocorrências e tentativas. Os abertos estão no 36a."
 tipo: referência
 status: parcial
-verificado-em: 2026-12-03 @ 2c95f89
+verificado-em: 2026-12-05 @ ac45aee
 fontes: [connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
@@ -15,6 +15,9 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 
 | Código | Problema | Status | Achado em | Corrigido em |
 |---|---|---|---|---|
+| KI-046 | [Testes que ainda dependiam de tempo](#ki-046-testes-que-ainda-dependiam-de-tempo) | Corrigido | 2026-12-05 | 2026-12-05 |
+| KI-045 | [Uma fila dada por vazia depois de um segundo sem resposta](#ki-045-uma-fila-dada-por-vazia-depois-de-um-segundo-sem-resposta) | Corrigido | 2026-12-05 | 2026-12-05 |
+| KI-044 | [Uma exclusão medida a partir do fim de uma parada que levou segundos](#ki-044-uma-exclusão-medida-a-partir-do-fim-de-uma-parada-que-levou-segundos) | Corrigido | 2026-12-05 | 2026-12-05 |
 | KI-043 | [Uma tag de entrega desconhecida que o driver Rust viu como aceita](#ki-043-uma-tag-de-entrega-desconhecida-que-o-driver-rust-viu-como-aceita) | Corrigido | 2026-12-03 | 2026-12-03 |
 | KI-041 | [Uma rodada de caos que não fez nada porque toda primeira publicação esperou um nó mudo](#ki-041-uma-rodada-de-caos-que-não-fez-nada-porque-toda-primeira-publicação-esperou-um-nó-mudo) | Corrigido | 2026-11-28 | 2026-11-28 |
 | KI-040 | [Os drivers Java do contrato do gateway que não acham o plugin de dependências do Maven](#ki-040-os-drivers-java-do-contrato-do-gateway-que-não-acham-o-plugin-de-dependências-do-maven) | Corrigido | 2026-11-26 | 2026-11-26 |
@@ -54,6 +57,56 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | KI-003 | [Reingresso depois de uma partição simétrica](#ki-003-reingresso-depois-de-uma-partição-simétrica) | Corrigido | 2026-10-19 | 2026-10-20 |
 | KI-002 | [Canal saudável que não volta](#ki-002-canal-saudável-que-não-volta) | Corrigido | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Inversão de ordem de travas ao escolher réplicas](#ki-001-inversão-de-ordem-de-travas-ao-escolher-réplicas) | Corrigido | 2026-10-18 | 2026-10-18 |
+
+## KI-046: Testes que ainda dependiam de tempo
+
+**Status:** Corrigido · **Encontrado em:** 2026-12-05 · **Corrigido em:** 2026-12-05
+
+- **Teste:** vários, no servidor, nos conectores e nos drivers do contrato do Kafka: a maioria é anterior à regra "esperar um sinal, não um tempo" (D246) ou escapou da conversão.
+- **Sintoma:** nenhum ainda na maior parte; cada um podia falhar num runner lento ou carregado sem defeito. O [KI-045](#ki-045-uma-fila-dada-por-vazia-depois-de-um-segundo-sem-resposta) era um deles falhando.
+- **Causa:** o resultado dependia de quanto algo demorava: laços com número fixo de tentativas e uma pausa (40 × 25 ms é um prazo de um segundo); asserções sobre uma duração medida; redes de segurança de 2 a 20 s; uma porta segurada por 400 ms; o corte do log julgado pela razão entre duas durações; falhas da rodada de caos que duravam um tempo sorteado; testes unitários do backup e da rede em memória no relógio real; duas esperas sem prazo nenhum (`cold_start`).
+- **Correção (2026-12-05):** as esperas perguntam por um estado até ele valer, com a rede de segurança comum (`eventually_some`, `eventually_collect`, `eventually_async`); "o `GET` foi acordado" é lido de uma contagem dos long pollings que terminaram pelo prazo, no lugar de um tempo medido; o envio confirmado do canal responde se todos os pares confirmaram; o corte do log de excluídas chama o teste entre dois blocos; cada falha da rodada de caos dura até os clientes avançarem; os testes unitários do backup e da rede em memória pausam o relógio (o lock da restauração lê o relógio que o teste pausa); a porta é liberada quando a volta do nó a encontra ocupada; os testes de cancelamento dos conectores confiam no tipo do erro, não na duração.
+- **Verificação:** a suíte completa do servidor (1609 passaram, 0 falharam, 1 ignorado); 104 execuções dos 26 binários de teste com esperas convertidas, 5 processos ao mesmo tempo: nenhuma falha; os conectores Rust (498 passaram; os 3 testes de empacotamento, que precisam de fim de linha LF, passam com ele) e os testes unitários do C# (62 passaram por alvo), no Windows. Os testes de Go, Java, Python, Ruby e PHP e os drivers dos contratos ainda não foram rodados: rodam em Docker.
+- **O que continua ligado ao tempo, de propósito:** [25-testes.md](25-testes.md#esperar-um-sinal-não-um-tempo). Um caso continua aberto: [PRB-154](31-pendencias.md#prb-154).
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-05 | Auditoria de todo teste que espera, pedida depois do KI-045; testes convertidos. |
+
+## KI-045: Uma fila dada por vazia depois de um segundo sem resposta
+
+**Status:** Corrigido · **Achado em:** 2026-12-05 · **Corrigido em:** 2026-12-05
+
+- **Teste:** `tests/stream.rs::a_session_on_one_node_receives_from_many_queues_published_on_any_node` (UC-ENT-033).
+- **Sintoma:** a contagem final, `left: 14, right: 18` (vistos de 13 a 16): uma vez numa rodada completa dos testes do servidor, e 5 de 24 rodadas do binário sob carga, no Windows.
+- **Causa (confirmada):** no teste. Depois de vencida a visibilidade, ele lia cada fila até uma leitura com `waitTime=1` voltar vazia, tomando aquele segundo sem resposta como o fim; sob carga as mensagens voltavam a ficar visíveis depois disso.
+- **Correção (2026-12-05):** o teste lê cada fila até as seis mensagens dela voltarem, com long polling; o prazo de 30 s é só a rede de segurança.
+- **Verificação:** 144 rodadas do binário `stream`, 24 processos ao mesmo tempo com os binários `backup` e `stream_cluster` ao lado: nenhuma falha.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-05 | Achado numa rodada completa; reproduzido sob carga (5 de 24); teste corrigido; 144 rodadas sem falha. |
+
+## KI-044: Uma exclusão medida a partir do fim de uma parada que levou segundos
+
+**Status:** Corrigido · **Achado em:** 2026-12-05 · **Corrigido em:** 2026-12-05
+
+- **Teste:** `tests/backup.rs::an_unreachable_node_with_a_fresh_heartbeat_is_not_excluded_until_the_heartbeat_expires` (UC-BKP-020, UC-BKP-021).
+- **Sintoma:** `the exclusion waited for the heartbeat to expire (82.252ms)`: 4 falhas em 20 rodadas do binário `backup` inteiro, 4 processos ao mesmo tempo, no Windows.
+- **Causa (confirmada):** no teste. Ele contava os 900 ms a partir do retorno do `shutdown()`, mas o heartbeat do nó para durante a parada, que na máquina carregada levou até 2,7 s (cerca de 10 ms sem carga): quando ela retornava, o heartbeat muitas vezes já tinha vencido. Medido com saída temporária: contando de antes da parada, a exclusão sempre levou pelo menos 1,47 s (`backup.dead-after` é 1,5 s no teste).
+- **Correção (2026-12-05):** o teste não mede tempo: o nó emite `taba.backup.exclusion_released` quando uma exclusão retida segue, e o teste espera por ele com `liveness=dead`. A primeira correção do mesmo dia (contar o tempo de antes da parada) ainda dependia do relógio e foi substituída.
+- **Verificação:** com o sinal, 20 rodadas do binário `backup`, 4 processos ao mesmo tempo: nenhuma falha.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-05 | Achado ao repetir os testes de backup sob carga; causa medida; teste corrigido; 20 rodadas sem falha. |
+| 2026-12-05 | O tempo medido trocado pelo evento `taba.backup.exclusion_released`; 20 rodadas sem falha. |
 
 ## KI-043: Uma tag de entrega desconhecida que o driver Rust viu como aceita
 
@@ -760,6 +813,9 @@ As lições aprendidas com todos os problemas estão no [36a-problemas-conhecido
 
 ## Fontes e provas
 
+- KI-046: `crates/taba-node/tests/common/cluster.rs` (`eventually_some`, `eventually_collect`), `crates/taba-node/tests/chaos.rs`, `crates/taba-node/src/engine/messages/stats/mod.rs` (`longpoll_expired`), `crates/taba-node/src/storage/messages/excluded/tests.rs`.
+- KI-045: `crates/taba-node/tests/stream.rs` (as últimas leituras do teste da sessão).
+- KI-044: `crates/taba-node/tests/backup.rs` (o teste da exclusão).
 - KI-043: `connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs` (`barrier`, `closed_reason`), `connectors/gateway-contract-broker/scenarios/amqp/reference/consume.scn`; o log do run 47212686078.
 - KI-040: `connectors/gateway-contract/drivers/java/build-and-run.sh` (a chamada do Maven), o cache do Maven dos workflows; o log do job `gateway-contract` no pull request #133.
 - Os testes citados e `tests/common/cluster.rs` (`NO_VOTE`, `FAST`, `WAIT`, `TABA_TEST_LOG`).

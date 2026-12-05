@@ -43,7 +43,7 @@ async fn a_session_on_one_node_receives_from_many_queues_published_on_any_node()
     // Credit 5 per subscription: 15 of the 18 arrive and the rest wait in the queues.
     let mut got = Vec::new();
     while got.len() < 15 {
-        let outcome = tokio::time::timeout(Duration::from_secs(30), rx.recv())
+        let outcome = tokio::time::timeout(common::events::SAFETY_NET, rx.recv())
             .await
             .expect("the session delivers")
             .expect("open");
@@ -63,7 +63,7 @@ async fn a_session_on_one_node_receives_from_many_queues_published_on_any_node()
 
     // One more of credit on `beta`: its last message arrives.
     session.add_credit(subscriptions[1], 1);
-    let outcome = tokio::time::timeout(Duration::from_secs(30), rx.recv())
+    let outcome = tokio::time::timeout(common::events::SAFETY_NET, rx.recv())
         .await
         .unwrap()
         .unwrap();
@@ -74,23 +74,26 @@ async fn a_session_on_one_node_receives_from_many_queues_published_on_any_node()
     session.close();
     task.await.unwrap();
     cluster.clock.advance(Duration::from_secs(31));
-    let mut again = 0;
+    // Each queue had six: the long polling answers as they become visible again; the deadline is only the safety net.
     for queue in queues {
-        loop {
-            let response = cluster
-                .node(3)
-                .client_get(&format!(
-                    "/topics/{queue}/messages?maxMessages=10&waitTime=1"
-                ))
-                .await;
-            let body: Value = response.json().await.unwrap();
-            let messages = body["messages"].as_array().unwrap().clone();
-            if messages.is_empty() {
-                break;
+        let all = async {
+            let mut again = 0;
+            while again < 6 {
+                let response = cluster
+                    .node(3)
+                    .client_get(&format!(
+                        "/topics/{queue}/messages?maxMessages=10&waitTime=20"
+                    ))
+                    .await;
+                let body: Value = response.json().await.unwrap();
+                again += body["messages"].as_array().unwrap().len();
             }
-            again += messages.len();
-        }
+            again
+        };
+        let again = tokio::time::timeout(common::events::SAFETY_NET, all)
+            .await
+            .unwrap_or_else(|_| panic!("{queue}: the six messages come back"));
+        assert_eq!(again, 6, "{queue}");
     }
-    assert_eq!(again, 18);
     cluster.shutdown().await;
 }

@@ -20,6 +20,10 @@ pub struct TopicRules {
     pub ttl_default: u64,
     /// `retention.max-deliveries.default`.
     pub max_deliveries_default: u64,
+    /// `stream.partitions.default`.
+    pub partitions_default: u32,
+    /// The S3 backup is configured: a stream may be tiered.
+    pub backup: bool,
     /// `topics.volatile.idle-timeout.default`, in seconds.
     pub idle_timeout_default: u64,
     /// `topics.volatile.max-count`: the ceiling of volatile queues for `autoCreate`; `None`, no ceiling.
@@ -37,6 +41,8 @@ impl TopicRules {
             hard_limit: config.messages.hard_limit,
             ttl_default: config.retention.ttl_default.as_secs(),
             max_deliveries_default: u64::from(config.retention.max_deliveries_default),
+            partitions_default: config.stream.partitions_default,
+            backup: config.backup.s3.is_some(),
             idle_timeout_default: config.topics.volatile_idle_timeout_default.as_secs(),
             volatile_max_count: config.topics.volatile_max_count,
             default_limit: config.pagination.default_limit,
@@ -49,6 +55,23 @@ impl TopicRules {
 pub enum Kind {
     Queue,
     Distributor,
+    /// A partitioned log (doc 53).
+    Stream,
+}
+
+/// The fields only a stream has (doc 53).
+#[derive(Debug, Clone, Default)]
+pub struct StreamOptions {
+    /// 1 to 1000; without it, `stream.partitions.default`.
+    pub partitions: Option<i64>,
+    /// Retention by size, per partition.
+    pub max_bytes: Option<i64>,
+    /// `delete` (default), `compact` or `compact,delete`.
+    pub cleanup_policy: Option<String>,
+    /// Tiered storage: seconds kept on disk.
+    pub local_ttl: Option<i64>,
+    /// Tiered storage: bytes kept on disk per partition.
+    pub local_max_bytes: Option<i64>,
 }
 
 /// `POST /topics`. The numbers arrive as `i64` so the range `400` also applies
@@ -65,6 +88,8 @@ pub struct CreateTopic {
     pub max_message_bytes: Option<i64>,
     pub ttl: Option<i64>,
     pub max_deliveries: Option<i64>,
+    /// Only on a stream.
+    pub stream: StreamOptions,
 }
 
 /// What a `PUT /topics/{topic}` does when the topic exists with another type, `fifo` or `volatile` (D216): those
@@ -141,6 +166,14 @@ pub struct UpdateTopic {
     pub max_message_bytes: Patch<i64>,
     pub ttl: Patch<i64>,
     pub max_deliveries: Patch<i64>,
+    /// Only on a stream: only goes up.
+    pub partitions: Option<i64>,
+    /// Only on a stream.
+    pub max_bytes: Patch<i64>,
+    /// Only on a stream.
+    pub local_ttl: Patch<i64>,
+    /// Only on a stream.
+    pub local_max_bytes: Patch<i64>,
 }
 
 /// The query parameters of `GET /topics`, as they came, for the `engine` to validate.

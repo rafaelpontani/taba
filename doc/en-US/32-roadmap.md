@@ -3,7 +3,7 @@ title: Roadmap
 summary: What is already ready (version 0.1) and what comes next, in milestones — versioning of the client contract, other connectors, publishing, Kubernetes, operation — with the pending items each milestone closes.
 type: reference
 status: partial
-verified-on: 2026-11-18 @ 351d6d5
+verified-on: 2026-12-05 @ ac45aee
 sources: [connectors/README.md, doc/en-US/30-decisions.md, doc/en-US/31-pending-items.md]
 ---
 
@@ -98,9 +98,21 @@ The "unblocked" pending items of [31-pending-items.md](31-pending-items.md) are,
 | **Integration job in CI** 🟡 | The contract tests of the connectors run in `ci.yml` on every pull request to `release` ✅; `connectors/csharp/scripts/integration.sh` and `validate.sh` are still only by hand ⬜ |
 | **Translations** 🟡 | ✅ `doc/en-US/` mirrors `doc/pt-BR/`. ⬜ Other language folders next to them; every change goes to all ([24-conventions.md](24-conventions.md#documentation-in-several-languages)) |
 
+### Milestone 7 — Stream topics
+
+The stream type ([53-streams.md](53-streams.md), D287 to D309). Phases 1 to 5 are done in the server ✅: the partition log on disk, publication and reading by offset on one node and through a distributor, replication by fetch with the quorum, the ring (joins, drain, restart) and the consumer groups. Phases 6 to 9 are done ✅: the Rust and C# connectors and the tools, the Kafka gateway ([39-gateway.md](39-gateway.md#kafka), D321 to D325) and the RabbitMQ stream queues ([39-gateway.md](39-gateway.md#stream-queues), D326). What is left, in order:
+
+| Phase | Detail | Closes |
+|---|---|---|
+| 6 — Connectors and tools ✅ | Rust and C# connectors (D294), `taba-cli`, Terraform, Pulumi, the Helm chart and `validate.sh` | — |
+| 7 — Kafka gateway ✅ | The Kafka protocol on a port of the node, with the contract of six languages run against Kafka 3.9 and 4.1 and against Taba; producing to a distributor stays open (D303, PRB-147) | — |
+| 8 — RabbitMQ streams ✅ | `x-queue-type: stream` in the AMQP gateway (D302, D326), with `streams.scn` in the contract of the six languages | PRB-148 |
+| 9 — S3 backup and tiered storage ✅ | The streams in the backup, tiered storage and compaction by key (D327 to D330) | PRB-149, PRB-150, PRB-151, PRB-152 |
+| 10 — Final benchmark ⬜ | The OMB against the Kafka gateway and against Kafka; the other six connectors | PRB-131, PRB-135, PRB-136, PRB-137 |
+
 ## Out of scope (for now)
 
-Administration graphical interface; advanced authentication (OAuth/OIDC, per-operation policy); the MQTT and Kafka protocols (AMQP 0-9-1 has a gateway, [39-gateway.md](39-gateway.md#amqp-0-9-1), and MQTT is the next one on its base, D250); stream processing and reprocessing of history; **multi-region**; the **C** and **C++** connectors (phase 2 of milestone 2, D68.4). Items out of scope may be reassessed.
+Administration graphical interface; advanced authentication (OAuth/OIDC, per-operation policy); the MQTT protocol (AMQP 0-9-1 has a gateway, [39-gateway.md](39-gateway.md#amqp-0-9-1), and MQTT is the next one on its base, D250; the Kafka protocol has a gateway too, [39-gateway.md](39-gateway.md#kafka)); stream processing (reading history again is what a stream topic does, milestone 7); **multi-region**; the **C** and **C++** connectors (phase 2 of milestone 2, D68.4). Items out of scope may be reassessed.
 
 ## Sources and evidence
 

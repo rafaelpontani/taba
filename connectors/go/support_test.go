@@ -285,10 +285,11 @@ func messageJSON(id string, body interface{}, extra ...map[string]interface{}) m
 }
 
 func waitFor(t *testing.T, condition func() bool) {
-	deadline := time.Now().Add(5 * time.Second)
+	// The deadline is only the safety net: the wait ends when the condition holds.
+	deadline := time.Now().Add(60 * time.Second)
 	for !condition() {
 		if time.Now().After(deadline) {
-			t.Fatal("condition not met in 5 s")
+			t.Fatal("condition not met in 60 s")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}

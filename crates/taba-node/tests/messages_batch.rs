@@ -326,13 +326,13 @@ async fn a_batch_on_one_node_reaches_the_owners_of_every_message_and_travels_in_
     // Another node takes everything and a third acks it in one request.
     let mut taken = Vec::new();
     let mut seen = HashSet::new();
-    while taken.len() < count {
-        let got = consume(cluster.node(2), "orders", "?maxMessages=100&waitTime=1").await;
-        assert!(!got.is_empty(), "the queue emptied at {}", taken.len());
-        for message in got {
-            assert!(seen.insert(message["id"].as_str().unwrap().to_owned()));
-            taken.push(json!({ "id": message["id"], "receiptToken": message["receiptToken"] }));
-        }
+    let got = common::cluster::eventually_collect("the whole batch", count, || {
+        consume(cluster.node(2), "orders", "?maxMessages=100&waitTime=1")
+    })
+    .await;
+    for message in got {
+        assert!(seen.insert(message["id"].as_str().unwrap().to_owned()));
+        taken.push(json!({ "id": message["id"], "receiptToken": message["receiptToken"] }));
     }
     let results = batch(
         cluster.node(3),

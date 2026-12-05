@@ -8,11 +8,16 @@
 //! journal/<topic>/<topicId>/<instant>_<writer>_<seq>.jrn
 //! restore/lock.json                                     lock of whoever restores
 //! cluster/stop.json                                     list of the planned stop
+//! streams/<topic>/<topicId>/<partition>/<first offset, 20 digits>_<last>_<newest timestamp>_<epoch>.seg
+//! streams/<topic>/<topicId>/<partition>/offsets.json    committed offsets of the partition's groups
 //! ```
 //!
 //! The `topicId` in the path stops the messages of a deleted topic from being resurrected in a new topic
 //! with the same name. The segment name starts with the `id` of the first message (GUID v7): the names
 //! sort by time and give the age for the `ttl`.
+//!
+//! A segment of a stream partition is a piece of its log as on disk (record batches); its name says the offsets it
+//! covers and how new it is, so a node knows what the bucket has from a listing alone.
 
 pub const TOPICS_PREFIX: &str = "topics/";
 pub const TOKENS_PREFIX: &str = "tokens/";
@@ -21,6 +26,7 @@ pub const MESSAGES_PREFIX: &str = "messages/";
 pub const JOURNAL_PREFIX: &str = "journal/";
 pub const RESTORE_LOCK: &str = "restore/lock.json";
 pub const STOP_LIST: &str = "cluster/stop.json";
+pub const STREAMS_PREFIX: &str = "streams/";
 
 pub fn topic(name: &str) -> String {
     format!("{TOPICS_PREFIX}{name}.json")
@@ -67,6 +73,65 @@ pub fn journal(topic: &str, topic_id: &str, at_ms: u64, writer: &str, seq: u64) 
     format!(
         "{}{at_ms:016}_{writer}_{seq:06}.jrn",
         journals_prefix(topic, topic_id)
+    )
+}
+
+/// Everything of a stream in the bucket (one incarnation).
+pub fn stream_prefix(topic: &str, topic_id: &str) -> String {
+    format!("{STREAMS_PREFIX}{topic}/{topic_id}/")
+}
+
+pub fn partition_prefix(topic: &str, topic_id: &str, partition: u32) -> String {
+    format!("{}{partition}/", stream_prefix(topic, topic_id))
+}
+
+/// What the name of a stream segment says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamSegment {
+    /// Offset of the first record.
+    pub first: u64,
+    /// Offset of the last record.
+    pub last: u64,
+    /// The newest record timestamp (ms).
+    pub newest: u64,
+    /// The leader epoch of the first batch.
+    pub epoch: u32,
+}
+
+pub fn stream_segment(
+    topic: &str,
+    topic_id: &str,
+    partition: u32,
+    segment: StreamSegment,
+) -> String {
+    let StreamSegment {
+        first,
+        last,
+        newest,
+        epoch,
+    } = segment;
+    format!(
+        "{}{first:020}_{last}_{newest}_{epoch}.seg",
+        partition_prefix(topic, topic_id, partition)
+    )
+}
+
+pub fn parse_stream_segment(key: &str) -> Option<StreamSegment> {
+    let name = key.rsplit('/').next()?.strip_suffix(".seg")?;
+    let mut parts = name.split('_');
+    let segment = StreamSegment {
+        first: parts.next()?.parse().ok()?,
+        last: parts.next()?.parse().ok()?,
+        newest: parts.next()?.parse().ok()?,
+        epoch: parts.next()?.parse().ok()?,
+    };
+    (parts.next().is_none() && segment.first <= segment.last).then_some(segment)
+}
+
+pub fn stream_offsets(topic: &str, topic_id: &str, partition: u32) -> String {
+    format!(
+        "{}offsets.json",
+        partition_prefix(topic, topic_id, partition)
     )
 }
 

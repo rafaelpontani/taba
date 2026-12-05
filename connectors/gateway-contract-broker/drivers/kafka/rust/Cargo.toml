@@ -1,0 +1,13 @@
+# The Rust Kafka driver of the broker gateway contract tests: rdkafka (librdkafka, built from source by rdkafka-sys),
+# pinned by Cargo.lock. Its own workspace, out of the repository's.
+[package]
+name = "gbdriver"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rdkafka = "0.38"
+tokio = { version = "1", features = ["rt", "macros", "time"] }
+
+[workspace]

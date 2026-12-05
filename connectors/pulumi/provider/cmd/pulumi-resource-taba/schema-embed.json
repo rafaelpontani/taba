@@ -1,7 +1,7 @@
 {
     "name": "taba",
     "displayName": "Taba",
-    "description": "Queues, distributors and access tokens of the Taba messaging system.",
+    "description": "Queues, distributors, streams and access tokens of the Taba messaging system.",
     "keywords": [
         "pulumi",
         "taba",
@@ -36,7 +36,7 @@
         },
         "nodejs": {
             "packageName": "pulumi-taba",
-            "packageDescription": "Queues, distributors and access tokens of the Taba messaging system.",
+            "packageDescription": "Queues, distributors, streams and access tokens of the Taba messaging system.",
             "compatibility": "tfbridge20",
             "disableUnionOutputTypes": true
         },
@@ -593,6 +593,142 @@
                     "volatile": {
                         "type": "boolean",
                         "description": "Volatile queue: messages only in memory, and the queue is removed after \u003cspan pulumi-lang-nodejs=\"`idleTimeout`\" pulumi-lang-dotnet=\"`IdleTimeout`\" pulumi-lang-go=\"`idleTimeout`\" pulumi-lang-python=\"`idle_timeout`\" pulumi-lang-yaml=\"`idleTimeout`\" pulumi-lang-java=\"`idleTimeout`\" pulumi-lang-hcl=\"`idle_timeout`\"\u003e`idleTimeout`\u003c/span\u003e without a consumer. Changing it replaces the queue. Default: \u003cspan pulumi-lang-nodejs=\"`false`\" pulumi-lang-dotnet=\"`False`\" pulumi-lang-go=\"`false`\" pulumi-lang-python=\"`false`\" pulumi-lang-yaml=\"`false`\" pulumi-lang-java=\"`false`\" pulumi-lang-hcl=\"`false`\"\u003e`false`\u003c/span\u003e.\n"
+                    }
+                },
+                "type": "object"
+            }
+        },
+        "taba:index/stream:Stream": {
+            "description": "A stream: a partitioned, replicated log in the style of Kafka (doc 53). A record is not removed when it is read; each consumer group keeps its own offset. Unless \u003cspan pulumi-lang-nodejs=\"`forceDestroy`\" pulumi-lang-dotnet=\"`ForceDestroy`\" pulumi-lang-go=\"`forceDestroy`\" pulumi-lang-python=\"`force_destroy`\" pulumi-lang-yaml=\"`forceDestroy`\" pulumi-lang-java=\"`forceDestroy`\" pulumi-lang-hcl=\"`force_destroy`\"\u003e`forceDestroy`\u003c/span\u003e is \u003cspan pulumi-lang-nodejs=\"`true`\" pulumi-lang-dotnet=\"`True`\" pulumi-lang-go=\"`true`\" pulumi-lang-python=\"`true`\" pulumi-lang-yaml=\"`true`\" pulumi-lang-java=\"`true`\" pulumi-lang-hcl=\"`true`\"\u003e`true`\u003c/span\u003e, the removal (\u003cspan pulumi-lang-nodejs=\"`destroy`\" pulumi-lang-dotnet=\"`Destroy`\" pulumi-lang-go=\"`destroy`\" pulumi-lang-python=\"`destroy`\" pulumi-lang-yaml=\"`destroy`\" pulumi-lang-java=\"`destroy`\" pulumi-lang-hcl=\"`destroy`\"\u003e`destroy`\u003c/span\u003e, or the replacement) is refused while the stream retains a record.\n\n## Example Usage\n\n\u003c!--Start PulumiCodeChooser --\u003e\n```typescript\nimport * as pulumi from \"@pulumi/pulumi\";\nimport * as taba from \"pulumi-taba\";\n\n// A stream of 6 partitions that keeps each record for 7 days and at most 10 GiB per partition. Records of one key\n// (the groupId) keep their order inside their partition; each consumer group reads them on its own.\nconst events = new taba.Stream(\"events\", {\n    name: \"events\",\n    partitions: 6,\n    ttl: 604800,\n    maxBytes: 10737418240,\n});\n```\n```python\nimport pulumi\nimport pulumi_taba as taba\n\n# A stream of 6 partitions that keeps each record for 7 days and at most 10 GiB per partition. Records of one key\n# (the groupId) keep their order inside their partition; each consumer group reads them on its own.\nevents = taba.Stream(\"events\",\n    name=\"events\",\n    partitions=6,\n    ttl=604800,\n    max_bytes=int(10737418240))\n```\n```csharp\nusing System.Collections.Generic;\nusing System.Linq;\nusing Pulumi;\nusing Pulumi = Taba.Pulumi;\n\nreturn await Deployment.RunAsync(() =\u003e \n{\n    // A stream of 6 partitions that keeps each record for 7 days and at most 10 GiB per partition. Records of one key\n    // (the groupId) keep their order inside their partition; each consumer group reads them on its own.\n    var events = new Pulumi.Stream(\"events\", new()\n    {\n        Name = \"events\",\n        Partitions = 6,\n        Ttl = 604800,\n        MaxBytes = (int)10737418240,\n    });\n\n});\n```\n```go\npackage main\n\nimport (\n\t\"github.com/pulumi/pulumi/sdk/v3/go/pulumi\"\n\t\"github.com/rafaelpontani/pulumi-taba/sdk/go/taba\"\n)\n\nfunc main() {\n\tpulumi.Run(func(ctx *pulumi.Context) error {\n\t\t// A stream of 6 partitions that keeps each record for 7 days and at most 10 GiB per partition. Records of one key\n\t\t// (the groupId) keep their order inside their partition; each consumer group reads them on its own.\n\t\t_, err := taba.NewStream(ctx, \"events\", \u0026taba.StreamArgs{\n\t\t\tName:       pulumi.String(\"events\"),\n\t\t\tPartitions: pulumi.Int(6),\n\t\t\tTtl:        pulumi.Int(604800),\n\t\t\tMaxBytes:   pulumi.Int(10737418240),\n\t\t})\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn nil\n\t})\n}\n```\n```hcl\nterraform {\n  required_providers {\n    taba = {\n      source = \"pulumi/taba\"\n    }\n  }\n}\n\n# A stream of 6 partitions that keeps each record for 7 days and at most 10 GiB per partition. Records of one key\n# (the groupId) keep their order inside their partition; each consumer group reads them on its own.\nresource \"taba_stream\" \"events\" {\n  lifecycle {\n    create_before_destroy = true\n  }\n  name       = \"events\"\n  partitions = 6\n  ttl        = 604800\n  max_bytes  = 10737418240\n}\n```\n```java\npackage generated_program;\n\nimport com.pulumi.Context;\nimport com.pulumi.Pulumi;\nimport com.pulumi.core.Output;\nimport com.pulumi.taba.Stream;\nimport com.pulumi.taba.StreamArgs;\nimport java.util.ArrayList;\nimport java.util.Arrays;\nimport java.util.Map;\nimport java.io.File;\nimport java.nio.file.Files;\nimport java.nio.file.Paths;\n\npublic class App {\n    public static void main(String[] args) {\n        Pulumi.run(App::stack);\n    }\n\n    public static void stack(Context ctx) {\n        // A stream of 6 partitions that keeps each record for 7 days and at most 10 GiB per partition. Records of one key\n        // (the groupId) keep their order inside their partition; each consumer group reads them on its own.\n        var events = new Stream(\"events\", StreamArgs.builder()\n            .name(\"events\")\n            .partitions(6)\n            .ttl(604800)\n            .maxBytes(10737418240)\n            .build());\n\n    }\n}\n```\n```yaml\nresources:\n  # A stream of 6 partitions that keeps each record for 7 days and at most 10 GiB per partition. Records of one key\n  # (the groupId) keep their order inside their partition; each consumer group reads them on its own.\n  events:\n    type: taba:Stream\n    properties:\n      name: events\n      partitions: 6\n      ttl: 604800\n      maxBytes: 1.073741824e+10\n```\n\u003c!--End PulumiCodeChooser --\u003e\n\n## Import\n\nThe `pulumi import` command can be used, for example:\n\nA stream is imported by its name.\n\n```sh\n$ pulumi import taba:index/stream:Stream events events\n```\n\n",
+            "properties": {
+                "createOrUpdate": {
+                    "type": "boolean",
+                    "description": "When creating, take over a topic with this name that already exists instead of failing: it gets the declared configuration (what is not declared goes back to the node default). A topic of another type is recreated as a stream only if it holds no message; otherwise nothing changes and the creation fails. Not set: the provider \u003cspan pulumi-lang-nodejs=\"`createOrUpdate`\" pulumi-lang-dotnet=\"`CreateOrUpdate`\" pulumi-lang-go=\"`createOrUpdate`\" pulumi-lang-python=\"`create_or_update`\" pulumi-lang-yaml=\"`createOrUpdate`\" pulumi-lang-java=\"`createOrUpdate`\" pulumi-lang-hcl=\"`create_or_update`\"\u003e`createOrUpdate`\u003c/span\u003e (default \u003cspan pulumi-lang-nodejs=\"`false`\" pulumi-lang-dotnet=\"`False`\" pulumi-lang-go=\"`false`\" pulumi-lang-python=\"`false`\" pulumi-lang-yaml=\"`false`\" pulumi-lang-java=\"`false`\" pulumi-lang-hcl=\"`false`\"\u003e`false`\u003c/span\u003e). It is only used when the resource is created; afterwards the resource belongs to this state like any other, and a \u003cspan pulumi-lang-nodejs=\"`destroy`\" pulumi-lang-dotnet=\"`Destroy`\" pulumi-lang-go=\"`destroy`\" pulumi-lang-python=\"`destroy`\" pulumi-lang-yaml=\"`destroy`\" pulumi-lang-java=\"`destroy`\" pulumi-lang-hcl=\"`destroy`\"\u003e`destroy`\u003c/span\u003e removes it.\n"
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "Creation date (RFC 3339).\n"
+                },
+                "forceDestroy": {
+                    "type": "boolean",
+                    "description": "Remove the stream even when it retains records (they are lost). With \u003cspan pulumi-lang-nodejs=\"`false`\" pulumi-lang-dotnet=\"`False`\" pulumi-lang-go=\"`false`\" pulumi-lang-python=\"`false`\" pulumi-lang-yaml=\"`false`\" pulumi-lang-java=\"`false`\" pulumi-lang-hcl=\"`false`\"\u003e`false`\u003c/span\u003e, the removal is refused while a partition retains a record. It is read from the state, so set it to \u003cspan pulumi-lang-nodejs=\"`true`\" pulumi-lang-dotnet=\"`True`\" pulumi-lang-go=\"`true`\" pulumi-lang-python=\"`true`\" pulumi-lang-yaml=\"`true`\" pulumi-lang-java=\"`true`\" pulumi-lang-hcl=\"`true`\"\u003e`true`\u003c/span\u003e and apply before a \u003cspan pulumi-lang-nodejs=\"`destroy`\" pulumi-lang-dotnet=\"`Destroy`\" pulumi-lang-go=\"`destroy`\" pulumi-lang-python=\"`destroy`\" pulumi-lang-yaml=\"`destroy`\" pulumi-lang-java=\"`destroy`\" pulumi-lang-hcl=\"`destroy`\"\u003e`destroy`\u003c/span\u003e or a replacement. Default: \u003cspan pulumi-lang-nodejs=\"`false`\" pulumi-lang-dotnet=\"`False`\" pulumi-lang-go=\"`false`\" pulumi-lang-python=\"`false`\" pulumi-lang-yaml=\"`false`\" pulumi-lang-java=\"`false`\" pulumi-lang-hcl=\"`false`\"\u003e`false`\u003c/span\u003e.\n"
+                },
+                "maxBytes": {
+                    "type": "integer",
+                    "description": "Bytes kept per partition; the oldest segments go above it. Not set: no limit.\n"
+                },
+                "maxMessageBytes": {
+                    "type": "integer",
+                    "description": "Maximum size of a record of the JSON API, in bytes. Not set: the node default.\n"
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name: 1 to 100 characters `A-Za-z0-9_-`, case-sensitive, not ending in `-dead-letter`. Changing it replaces the stream.\n"
+                },
+                "partitions": {
+                    "type": "integer",
+                    "description": "Number of partitions (1 to 1000). It only grows: fewer partitions would move the keys, so a smaller number is refused. Not set: the node default `stream.partitions.default` (1).\n"
+                },
+                "tags": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "Telemetry tags (up to 20; key of 1 to 64 and value of 0 to 128 characters `A-Za-z0-9_-.:`). They do not affect behaviour. Default: none.\n"
+                },
+                "ttl": {
+                    "type": "integer",
+                    "description": "Seconds a record is kept; a whole segment goes when its newest record is older. Not set: the node default `retention.ttl.default`.\n"
+                }
+            },
+            "required": [
+                "createdAt",
+                "forceDestroy",
+                "name",
+                "partitions",
+                "tags"
+            ],
+            "inputProperties": {
+                "createOrUpdate": {
+                    "type": "boolean",
+                    "description": "When creating, take over a topic with this name that already exists instead of failing: it gets the declared configuration (what is not declared goes back to the node default). A topic of another type is recreated as a stream only if it holds no message; otherwise nothing changes and the creation fails. Not set: the provider \u003cspan pulumi-lang-nodejs=\"`createOrUpdate`\" pulumi-lang-dotnet=\"`CreateOrUpdate`\" pulumi-lang-go=\"`createOrUpdate`\" pulumi-lang-python=\"`create_or_update`\" pulumi-lang-yaml=\"`createOrUpdate`\" pulumi-lang-java=\"`createOrUpdate`\" pulumi-lang-hcl=\"`create_or_update`\"\u003e`createOrUpdate`\u003c/span\u003e (default \u003cspan pulumi-lang-nodejs=\"`false`\" pulumi-lang-dotnet=\"`False`\" pulumi-lang-go=\"`false`\" pulumi-lang-python=\"`false`\" pulumi-lang-yaml=\"`false`\" pulumi-lang-java=\"`false`\" pulumi-lang-hcl=\"`false`\"\u003e`false`\u003c/span\u003e). It is only used when the resource is created; afterwards the resource belongs to this state like any other, and a \u003cspan pulumi-lang-nodejs=\"`destroy`\" pulumi-lang-dotnet=\"`Destroy`\" pulumi-lang-go=\"`destroy`\" pulumi-lang-python=\"`destroy`\" pulumi-lang-yaml=\"`destroy`\" pulumi-lang-java=\"`destroy`\" pulumi-lang-hcl=\"`destroy`\"\u003e`destroy`\u003c/span\u003e removes it.\n"
+                },
+                "forceDestroy": {
+                    "type": "boolean",
+                    "description": "Remove the stream even when it retains records (they are lost). With \u003cspan pulumi-lang-nodejs=\"`false`\" pulumi-lang-dotnet=\"`False`\" pulumi-lang-go=\"`false`\" pulumi-lang-python=\"`false`\" pulumi-lang-yaml=\"`false`\" pulumi-lang-java=\"`false`\" pulumi-lang-hcl=\"`false`\"\u003e`false`\u003c/span\u003e, the removal is refused while a partition retains a record. It is read from the state, so set it to \u003cspan pulumi-lang-nodejs=\"`true`\" pulumi-lang-dotnet=\"`True`\" pulumi-lang-go=\"`true`\" pulumi-lang-python=\"`true`\" pulumi-lang-yaml=\"`true`\" pulumi-lang-java=\"`true`\" pulumi-lang-hcl=\"`true`\"\u003e`true`\u003c/span\u003e and apply before a \u003cspan pulumi-lang-nodejs=\"`destroy`\" pulumi-lang-dotnet=\"`Destroy`\" pulumi-lang-go=\"`destroy`\" pulumi-lang-python=\"`destroy`\" pulumi-lang-yaml=\"`destroy`\" pulumi-lang-java=\"`destroy`\" pulumi-lang-hcl=\"`destroy`\"\u003e`destroy`\u003c/span\u003e or a replacement. Default: \u003cspan pulumi-lang-nodejs=\"`false`\" pulumi-lang-dotnet=\"`False`\" pulumi-lang-go=\"`false`\" pulumi-lang-python=\"`false`\" pulumi-lang-yaml=\"`false`\" pulumi-lang-java=\"`false`\" pulumi-lang-hcl=\"`false`\"\u003e`false`\u003c/span\u003e.\n"
+                },
+                "maxBytes": {
+                    "type": "integer",
+                    "description": "Bytes kept per partition; the oldest segments go above it. Not set: no limit.\n"
+                },
+                "maxMessageBytes": {
+                    "type": "integer",
+                    "description": "Maximum size of a record of the JSON API, in bytes. Not set: the node default.\n"
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name: 1 to 100 characters `A-Za-z0-9_-`, case-sensitive, not ending in `-dead-letter`. Changing it replaces the stream.\n"
+                },
+                "partitions": {
+                    "type": "integer",
+                    "description": "Number of partitions (1 to 1000). It only grows: fewer partitions would move the keys, so a smaller number is refused. Not set: the node default `stream.partitions.default` (1).\n"
+                },
+                "tags": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "Telemetry tags (up to 20; key of 1 to 64 and value of 0 to 128 characters `A-Za-z0-9_-.:`). They do not affect behaviour. Default: none.\n"
+                },
+                "ttl": {
+                    "type": "integer",
+                    "description": "Seconds a record is kept; a whole segment goes when its newest record is older. Not set: the node default `retention.ttl.default`.\n"
+                }
+            },
+            "requiredInputs": [
+                "name"
+            ],
+            "stateInputs": {
+                "description": "Input properties used for looking up and filtering Stream resources.\n",
+                "properties": {
+                    "createOrUpdate": {
+                        "type": "boolean",
+                        "description": "When creating, take over a topic with this name that already exists instead of failing: it gets the declared configuration (what is not declared goes back to the node default). A topic of another type is recreated as a stream only if it holds no message; otherwise nothing changes and the creation fails. Not set: the provider \u003cspan pulumi-lang-nodejs=\"`createOrUpdate`\" pulumi-lang-dotnet=\"`CreateOrUpdate`\" pulumi-lang-go=\"`createOrUpdate`\" pulumi-lang-python=\"`create_or_update`\" pulumi-lang-yaml=\"`createOrUpdate`\" pulumi-lang-java=\"`createOrUpdate`\" pulumi-lang-hcl=\"`create_or_update`\"\u003e`createOrUpdate`\u003c/span\u003e (default \u003cspan pulumi-lang-nodejs=\"`false`\" pulumi-lang-dotnet=\"`False`\" pulumi-lang-go=\"`false`\" pulumi-lang-python=\"`false`\" pulumi-lang-yaml=\"`false`\" pulumi-lang-java=\"`false`\" pulumi-lang-hcl=\"`false`\"\u003e`false`\u003c/span\u003e). It is only used when the resource is created; afterwards the resource belongs to this state like any other, and a \u003cspan pulumi-lang-nodejs=\"`destroy`\" pulumi-lang-dotnet=\"`Destroy`\" pulumi-lang-go=\"`destroy`\" pulumi-lang-python=\"`destroy`\" pulumi-lang-yaml=\"`destroy`\" pulumi-lang-java=\"`destroy`\" pulumi-lang-hcl=\"`destroy`\"\u003e`destroy`\u003c/span\u003e removes it.\n"
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "description": "Creation date (RFC 3339).\n"
+                    },
+                    "forceDestroy": {
+                        "type": "boolean",
+                        "description": "Remove the stream even when it retains records (they are lost). With \u003cspan pulumi-lang-nodejs=\"`false`\" pulumi-lang-dotnet=\"`False`\" pulumi-lang-go=\"`false`\" pulumi-lang-python=\"`false`\" pulumi-lang-yaml=\"`false`\" pulumi-lang-java=\"`false`\" pulumi-lang-hcl=\"`false`\"\u003e`false`\u003c/span\u003e, the removal is refused while a partition retains a record. It is read from the state, so set it to \u003cspan pulumi-lang-nodejs=\"`true`\" pulumi-lang-dotnet=\"`True`\" pulumi-lang-go=\"`true`\" pulumi-lang-python=\"`true`\" pulumi-lang-yaml=\"`true`\" pulumi-lang-java=\"`true`\" pulumi-lang-hcl=\"`true`\"\u003e`true`\u003c/span\u003e and apply before a \u003cspan pulumi-lang-nodejs=\"`destroy`\" pulumi-lang-dotnet=\"`Destroy`\" pulumi-lang-go=\"`destroy`\" pulumi-lang-python=\"`destroy`\" pulumi-lang-yaml=\"`destroy`\" pulumi-lang-java=\"`destroy`\" pulumi-lang-hcl=\"`destroy`\"\u003e`destroy`\u003c/span\u003e or a replacement. Default: \u003cspan pulumi-lang-nodejs=\"`false`\" pulumi-lang-dotnet=\"`False`\" pulumi-lang-go=\"`false`\" pulumi-lang-python=\"`false`\" pulumi-lang-yaml=\"`false`\" pulumi-lang-java=\"`false`\" pulumi-lang-hcl=\"`false`\"\u003e`false`\u003c/span\u003e.\n"
+                    },
+                    "maxBytes": {
+                        "type": "integer",
+                        "description": "Bytes kept per partition; the oldest segments go above it. Not set: no limit.\n"
+                    },
+                    "maxMessageBytes": {
+                        "type": "integer",
+                        "description": "Maximum size of a record of the JSON API, in bytes. Not set: the node default.\n"
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "Name: 1 to 100 characters `A-Za-z0-9_-`, case-sensitive, not ending in `-dead-letter`. Changing it replaces the stream.\n"
+                    },
+                    "partitions": {
+                        "type": "integer",
+                        "description": "Number of partitions (1 to 1000). It only grows: fewer partitions would move the keys, so a smaller number is refused. Not set: the node default `stream.partitions.default` (1).\n"
+                    },
+                    "tags": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "description": "Telemetry tags (up to 20; key of 1 to 64 and value of 0 to 128 characters `A-Za-z0-9_-.:`). They do not affect behaviour. Default: none.\n"
+                    },
+                    "ttl": {
+                        "type": "integer",
+                        "description": "Seconds a record is kept; a whole segment goes when its newest record is older. Not set: the node default `retention.ttl.default`.\n"
                     }
                 },
                 "type": "object"

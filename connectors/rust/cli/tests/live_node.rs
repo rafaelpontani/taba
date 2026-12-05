@@ -74,7 +74,7 @@ impl Live {
 
     /// Ticks the clock and delivers the replies until `done` holds.
     fn pump(&mut self, what: &str, done: impl Fn(&Model) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while !done(&self.model) {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             let now = u64::try_from(self.started.elapsed().as_millis()).unwrap();

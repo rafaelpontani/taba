@@ -95,8 +95,8 @@ jobs:
     if: github.base_ref == 'release' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/contract-gateway.yml
 
-  # The native AMQP 0-9-1 clients of six languages against the AMQP gateway of a node, and the reference scenarios on
-  # the real RabbitMQ.
+  # The native AMQP 0-9-1 and Kafka clients of six languages against the gateways of a node, and the reference scenarios
+  # on the real RabbitMQ and Kafka.
   gateway-contract-broker:
     name: Broker gateway contract tests
     if: github.base_ref == 'release' || github.event_name == 'workflow_dispatch'

@@ -54,7 +54,7 @@ fn what_the_gateway_refuses_is_an_error_naming_the_resource() {
         r#"{
           "queues": [
             {"name": "prio", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-max-priority": 10}},
-            {"name": "log", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "stream"}},
+            {"name": "log", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "stream", "x-max-priority": 1}},
             {"name": "a.b", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}},
             {"name": "a_b", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}},
             {"name": "orphan", "vhost": "/", "durable": true, "auto_delete": false,
@@ -78,7 +78,7 @@ fn what_the_gateway_refuses_is_an_error_naming_the_resource() {
         "queue prio",
         "x-max-priority"
     ));
-    assert!(has(&report, Severity::Error, "queue log", "x-queue-type"));
+    assert!(has(&report, Severity::Error, "queue log", "x-max-priority"));
     assert!(has(
         &report,
         Severity::Error,

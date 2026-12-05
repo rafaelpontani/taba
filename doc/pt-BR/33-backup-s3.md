@@ -3,8 +3,8 @@ título: Backup opcional em S3
 resumo: Como o Taba guarda um backup de falha grave num bucket S3 (ou SeaweedFS, MinIO) sem nunca esperar por ele — o que vai ao bucket, quem grava, como o nó restaura, como forçar o backup e parar e iniciar o cluster, a configuração, os limites e os cenários simulados.
 tipo: explicação
 status: estável
-verificado-em: 2026-11-04 @ ad87b34
-fontes: [crates/taba-node/src/storage/backup, crates/taba-node/src/cluster/backup, crates/taba-node/src/engine/messages/backup.rs, crates/taba-node/src/http/backup.rs, crates/taba-node/src/cluster/protocol/backup.rs, crates/taba-node/src/cluster/drain/mod.rs, crates/taba-node/src/cluster/vote/mod.rs, crates/taba-node/src/cluster/service/mod.rs, crates/taba-node/src/config/mod.rs, crates/taba-node/tests/backup.rs, docker-compose.yml, examples/backup-s3]
+verificado-em: 2026-12-05 @ ac45aee
+fontes: [crates/taba-node/src/storage/backup, crates/taba-node/src/cluster/backup, crates/taba-node/src/engine/messages/backup.rs, crates/taba-node/src/http/backup.rs, crates/taba-node/src/cluster/protocol/backup.rs, crates/taba-node/src/cluster/drain/mod.rs, crates/taba-node/src/cluster/vote/mod.rs, crates/taba-node/src/cluster/service/mod.rs, crates/taba-node/src/config/mod.rs, crates/taba-node/src/engine/log/tier.rs, crates/taba-node/tests/backup.rs, docker-compose.yml, examples/backup-s3]
 ---
 
 # Backup opcional em S3
@@ -13,7 +13,7 @@ fontes: [crates/taba-node/src/storage/backup, crates/taba-node/src/cluster/backu
 
 O Taba guarda tudo em **memória e SQLite** e garante a mensagem pela **replicação** entre nós ([11-durabilidade.md](11-durabilidade.md)). Isso não cobre a **perda de todos os nós** (queda geral, parada total, um desastre no datacenter): em produção todo reinício é de nó novo, com disco vazio. O **backup em S3** cobre exatamente isso.
 
-> **O S3 é só backup de falha total ou grave** (cluster abaixo do quórum). SQLite e memória continuam sendo o armazenamento primário. **O S3 nunca entra no caminho de publicação, consumo ou sincronização**: nada espera por ele.
+> **O S3 é só backup de falha total ou grave** (cluster abaixo do quórum). SQLite e memória continuam sendo o armazenamento primário. **O S3 nunca entra no caminho de publicação, consumo ou sincronização**: nada espera por ele. As exceções são os [streams](53-streams.md#backup-em-s3-e-armazenamento-em-camadas): a leitura de offsets que só o bucket tem (armazenamento em camadas, ou segmentos que saíram de um disco cheio) vem do S3, e um nó prestes a liderar uma partição olha o bucket antes (não quando o S3 está sabidamente fora).
 
 ## Princípios
 
@@ -52,6 +52,8 @@ O Taba guarda tudo em **memória e SQLite** e garante a mensagem pela **replica�
 O `topicId` no caminho impede que as mensagens de um tópico **apagado** ressuscitem num tópico novo com o mesmo nome. O nome do segmento começa pelo `id` da primeira mensagem (um GUID v7 embute o instante): os nomes ordenam por tempo.
 
 > ⚠️ O bucket guarda o **hash salgado** dos tokens (nunca o segredo), como o `_node.db`. Proteja o bucket como protege a pasta de dados.
+
+Os **streams** vão como pedaços do log de cada partição, enviados pelo primário dela até o fim confirmado, mais um objeto com os offsets confirmados dos grupos por partição (`streams/<tópico>/<topicId>/<partição>/…`): como são enviados, guardados, lidos de volta e restaurados está em [53-streams.md](53-streams.md#backup-em-s3-e-armazenamento-em-camadas). O resto deste documento é sobre as filas.
 
 ## Mensagens: do commit ao segmento
 
@@ -132,6 +134,7 @@ Com o backup ligado, o último passo da restauração de um nó é a **varredura
 ## Disco cheio: evicção
 
 - Acima de `backup.disk.evict-above` (85%) o nó apaga o **arquivo do corpo** (`.body`) das mensagens que já têm referência no bucket, até o uso cair a `backup.disk.evict-to` (70%). A **linha** em `_topic.db` fica, então a ordem "arquivo primeiro, linha depois" de [08-armazenamento.md](08-armazenamento.md) continua valendo.
+- Os **streams** liberam segmentos fechados inteiros cujos registros o bucket tem, depois dos corpos das filas; um stream compactado mantém o disco ([53-streams.md](53-streams.md#backup-em-s3-e-armazenamento-em-camadas)). O despejo lê o uso de novo a cada conferência, então para no alvo.
 - Só se libera o que está em **disco**: mensagem só em memória não libera nada.
 - **Durante o flush e o drain**, ao chegar a `backup.disk.pause-at` (90%), a passagem da memória para o disco **pausa** até a evicção liberar espaço, no máximo por `backup.drain.timeout`; passado o prazo, o nó segue o comportamento de sempre (falha por disco cheio). Se o S3 está fora, nada se libera.
 - Na leitura, o arquivo ausente vira uma busca no S3 por `Range` no segmento; sem S3, ou sem a mensagem lá, vale o comportamento atual (corpo sumido é perda). A leitura espera o S3 com a trava do tópico: é o caso raro de disco cheio, e só aquele tópico espera.

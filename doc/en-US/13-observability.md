@@ -3,7 +3,7 @@ title: Observability
 summary: How to monitor Taba — OpenTelemetry (OTLP) and Prometheus, node and topic metrics, cluster and topic conditions, health checks, traces, logs and events.
 type: reference
 status: stable
-verified-on: 2026-12-02 @ f13faa3
+verified-on: 2026-12-05 @ ac45aee
 sources: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -108,6 +108,16 @@ Exported by **each node**, always, through OTLP and on `GET /metrics`. The list 
 | `taba.node.state` | gauge | `{flag}` | 1 on the current state of the node. |
 | `taba.node.drain.state` | gauge | `{flag}` | 1 on the drain state of the node. |
 | `taba.node.drain.pending` | updowncounter | `{message}` | Messages still in memory (reaches 0 when the node is drained). |
+
+#### Streams
+
+Only on the node that leads each partition of a stream ([53-streams.md](53-streams.md)), labelled by `messaging.destination.name` and `messaging.destination.partition.id`; the lag also by `messaging.consumer.group.name`.
+
+| Metric | Type | Unit | Description |
+|---|---|---|---|
+| `taba.stream.partition.end` | gauge | `{offset}` | The offset the next record of the partition gets (its log end). |
+| `taba.stream.partition.committed` | gauge | `{offset}` | The confirmed end of the partition: what the quorum has and the consumers read. |
+| `taba.stream.group.lag` | gauge | `{record}` | Records of the partition the consumer group has not confirmed yet. |
 
 #### `taba.storage.*`
 
@@ -495,7 +505,10 @@ An event enters the table below together with the test that waits for it; none i
 |---|---|---|
 | `taba.backup.disk_pause` | The memory-to-disk pass (drain, flush) stopped before writing: the disk is at `backup.disk.pause-at` or more, and it waits for the eviction to free space | `node`, `usage` |
 | `taba.backup.exclusion_held` | An exclusion vote waits: the candidate does not answer, but its heartbeat in S3 is fresh (alive in another partition?) | `node`, `candidate` |
+| `taba.backup.exclusion_released` | The exclusion that waited goes on: the candidate's heartbeat in S3 expired, or S3 does not answer | `node`, `candidate`, `liveness` (`dead`, `unknown`) |
 | `taba.backup.segment_sent` | The node sent (or tried to send) a segment of messages to S3 | `node`, `messaging.destination.name`, `messages`, `outcome` (`ok`, `failed`) |
+| `taba.backup.stream_segment_sent` | The primary of a stream partition sent a piece of its log to S3 | `node`, `messaging.destination.name`, `messaging.destination.partition.id`, `last` |
+| `taba.backup.stream_segments_evicted` | An eviction pass on a full disk took stream segments the bucket has off the disk | `node`, `bytes` |
 | `taba.bootstrap.retry` | An attempt to join the cluster failed and the node tries again after `cluster.bootstrap.retry.interval` (the cause is in the `bootstrap failure` error line of the same attempt) | `node`, `attempt`, `reason` (`list`, `join`, `sync`, `phase2`, `excluded`, `config`), `elapsed_ms` (since the first attempt) |
 | `taba.dead_letter.move_ended` | The owner's move of a message to the dead-letter ended: `moved`, or `failed` (another operation holds it, a node did not confirm: it is tried again later) | `node`, `messaging.destination.name`, `message.id`, `outcome` |
 | `taba.drain.leaving` | The drain has all the memory on disk (and sent to S3, with a backup) and the node asks to leave the cluster; the leave may still wait for another member change | `node` |

@@ -275,6 +275,31 @@ async fn ensure_empty(state: &AppState, queue: &str) -> Result<(), ApiError> {
         .into())
 }
 
+/// A stream is empty when no partition retains a record (its first retained offset is its end).
+async fn ensure_stream_empty(
+    state: &AppState,
+    topic: &str,
+    topic_id: &str,
+    partitions: u32,
+) -> Result<(), ApiError> {
+    let infos = futures_util::future::join_all(
+        (0..partitions).map(|p| state.streams.partition_info(topic, topic_id, p)),
+    )
+    .await;
+    let mut held: u64 = 0;
+    for info in infos {
+        let info = info?;
+        held += info.end_offset.saturating_sub(info.start_offset);
+    }
+    if held == 0 {
+        return Ok(());
+    }
+    let message = format!("The stream retains {held} records; nothing was changed.");
+    Err(TabaError::new(ErrorCode::TopicNotEmpty, message.clone())
+        .with_detail("messages", ErrorCode::TopicNotEmpty, message)
+        .into())
+}
+
 /// Reads the target of the body, and checks that its destination is within the token's reach (a target out of it
 /// would let the token put messages where it cannot publish).
 fn target_of(
@@ -386,7 +411,7 @@ async fn remove_target(
     operation_id = "deleteTopic",
     params(
         ("topic" = String, Path, description = "The topic name."),
-        ("ifEmpty" = Option<bool>, Query, description = "`true`: only removes a queue whose messages and dead-letter are empty on every node (`409 topic.not-empty` otherwise; `503` if a node does not answer the count). A distributor holds no messages.")
+        ("ifEmpty" = Option<bool>, Query, description = "`true`: only removes a queue whose messages and dead-letter are empty on every node, or a stream that retains no record (`409 topic.not-empty` otherwise; `503` if a node does not answer the count). A distributor holds no messages.")
     ),
     responses(
         (status = 204, description = "Removed."),
@@ -406,6 +431,10 @@ async fn remove(
         if let Some(definition) = state.topics.definition(&topic) {
             if definition.queue().is_some() {
                 ensure_empty(&state, &topic).await?;
+            }
+            if let Some(stream) = definition.stream() {
+                ensure_stream_empty(&state, &definition.name, &definition.id, stream.partitions)
+                    .await?;
             }
             // Only the life that was counted: a topic recreated meanwhile is not removed.
             state.topics.delete_expected(&topic, &definition.id).await?;

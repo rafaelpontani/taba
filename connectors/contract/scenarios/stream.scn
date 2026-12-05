@@ -1,0 +1,51 @@
+# Stream topics (doc 53): the connectors that have them run this scenario (Rust and C# first, D294). Same language as
+# core.scn; the operations are in connectors/contract/README.md.
+
+# --- create: the type, the partitions, the errors (UC-CNT-045) ------------------------------------------------
+createStream name={p}-s partitions=3 ttl=3600 => name={p}-s type=stream partitions=3
+createStream name={p}-s partitions=3 => error=topic.already-exists status=409
+createStream name={p}-bad partitions=0 => error=validation.out-of-range status=400
+
+# --- publish: one record with headers and acks, a JSON batch, the partition of a key (UC-CNT-045, UC-CNT-046) ---
+publishRecord topic={p}-s body={"n":1} partition=0 headers=source:web => status=201 partition=0 offset=0 id=*
+publishRecord topic={p}-s body={"n":2} partition=0 acks=leader => status=201 partition=0 offset=1
+publishRecord topic={p}-s body={"n":3} partition=0 headers=taba.x:1 => error=validation.failed status=400
+publishRecords topic={p}-s texts=a,b partition=1 => count=2 statuses=201,201
+partitionOf key=order-42 partitions=3 as=k
+publishRecord topic={p}-s body={"order":42} groupId=order-42 => partition=$k.partition
+publishRecord topic={p}-s body={"late":true} partition=2 acks=none => status=202 partition=2
+
+# --- read by partition and offset; a plain read moves nothing (UC-CNT-047) -------------------------------------
+readPartition topic={p}-s partition=0 offset=0 max=10 => count=2 bodies={"n":1},{"n":2} nextOffset=2 offset=0 header.source=web
+readPartition topic={p}-s partition=0 offset=1 max=10 => count=1 bodies={"n":2} nextOffset=2
+readPartition topic={p}-s partition=1 from=earliest max=10 => count=2 bodies=a,b
+readPartition topic={p}-s partition=0 offset=99 => error=stream.offset-out-of-range status=416
+readPartition topic={p}-s offset=0 => error=validation.required status=400
+
+# --- the idempotent producer: RecordBatch bytes, a batch sent again is written once (UC-CNT-046) -----------------
+createStream name={p}-b partitions=2
+produce topic={p}-b texts=a,b,c partition=1 => batches=1 base=0 last=2
+newProducer topic={p}-b as=pr => id=*
+produceRaw topic={p}-b partition=1 producer=$pr.id sequence=0 texts=x,y => status=201 base=3 last=4
+produceRaw topic={p}-b partition=1 producer=$pr.id sequence=0 texts=x,y => status=200 duplicate=true base=3 last=4
+produceRaw topic={p}-b partition=1 producer=$pr.id sequence=5 texts=z => error=stream.out-of-order-sequence status=409
+readPartition topic={p}-b partition=1 offset=0 max=10 => count=5 bodies=a,b,c,x,y
+
+# --- consumer groups: the member's partitions, commit through ack, reset, a stale receipt (UC-CNT-047) -----------
+createStream name={p}-g partitions=2
+publishRecord topic={p}-g body=1 partition=0
+publishRecord topic={p}-g body=2 partition=1
+consumeGroup topic={p}-g group=billing member=w1 reset=earliest max=10 wait=2 as=g1 => count=2 partitions=0,1
+consumeGroup topic={p}-g group=billing member=w1 max=10 wait=0 => count=0
+ack topic={p}-g id=$g1.id receipt=$g1.receiptToken
+partitions topic={p}-g group=billing => count=2 committed~:1
+resetOffsets topic={p}-g group=billing to=earliest => offsets=0:0,1:0
+ack topic={p}-g id=$g1.id receipt=$g1.receiptToken => error=message.stale-receipt status=409
+consumeGroup topic={p}-g group=billing member=w1 max=10 wait=2 autoCommit=true => count=2
+consumeGroup topic={p}-g group=billing member=w1 max=10 wait=0 => count=0
+leaveGroup topic={p}-g group=billing member=w1
+partitions topic={p}-g group=billing => count=2 committed=0:1,1:1
+
+deleteTopic name={p}-s
+deleteTopic name={p}-b
+deleteTopic name={p}-g

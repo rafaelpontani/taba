@@ -126,3 +126,36 @@ spec:
   selector:
     {{- include "taba.selectorLabels" . | nindent 4 }}
 {{- end }}
+{{- if .Values.gateway.kafka.enabled }}
+---
+# Kafka gateway (doc 39): the bootstrap address of the Kafka clients and the address every pod advertises as the one
+# broker (gateway.kafka.advertised-address). The same pods; its own type, annotations and allowed sources, because TCP
+# does not go through the Ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "taba.fullname" . }}-kafka
+  labels:
+    {{- include "taba.labels" . | nindent 4 }}
+    app.kubernetes.io/service: kafka
+  {{- with .Values.gateway.kafka.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.gateway.kafka.service.type }}
+  {{- with .Values.gateway.kafka.service.loadBalancerClass }}
+  loadBalancerClass: {{ . }}
+  {{- end }}
+  {{- with .Values.gateway.kafka.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  ports:
+    - { name: kafka, port: {{ .Values.gateway.kafka.port }}, targetPort: kafka }
+    {{- if .Values.gateway.kafka.tls.secretName }}
+    - { name: kafkas, port: {{ .Values.gateway.kafka.tls.port }}, targetPort: kafkas }
+    {{- end }}
+  selector:
+    {{- include "taba.selectorLabels" . | nindent 4 }}
+{{- end }}

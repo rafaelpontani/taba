@@ -19,6 +19,8 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, header};
 use serde_json::Value;
 use tower::ServiceExt;
 
+pub use crate::http::streams::WaitMillis;
+
 /// The largest answer of the client API the gateway reads (a batch of 1000 messages of 5 MB is out of its reach, but a
 /// delivery of 10 messages of 1 MiB is not).
 const MAX_REPLY: usize = 64 * 1024 * 1024;
@@ -83,6 +85,8 @@ pub struct Reply {
     pub status: u16,
     pub body: Vec<u8>,
     pub retry_after: Option<u64>,
+    /// The headers of the answer (a stream read says its offsets in them).
+    pub headers: HeaderMap,
 }
 
 impl Reply {
@@ -124,6 +128,18 @@ impl Reply {
     }
 }
 
+/// One call to the client API.
+pub struct Call<'a> {
+    pub method: Method,
+    pub path_and_query: &'a str,
+    pub content_type: Option<&'a str>,
+    pub accept: Option<&'a str>,
+    pub body: Vec<u8>,
+    /// How long a read of a stream may wait, in milliseconds: the Kafka protocol waits in milliseconds, the client
+    /// API in seconds (`waitTime`). Travels in the request's extensions, which only the process can set.
+    pub wait_ms: Option<u64>,
+}
+
 /// The client API, in the process.
 #[derive(Clone)]
 pub struct Backend {
@@ -144,12 +160,39 @@ impl Backend {
         content_type: Option<&str>,
         body: Vec<u8>,
     ) -> Result<Reply, Failure> {
+        self.request(
+            caller,
+            Call {
+                method,
+                path_and_query,
+                content_type,
+                accept: None,
+                body,
+                wait_ms: None,
+            },
+        )
+        .await
+    }
+
+    /// Runs one call with everything a [`Call`] can say.
+    pub async fn request(&self, caller: &Caller, call: Call<'_>) -> Result<Reply, Failure> {
+        let Call {
+            method,
+            path_and_query,
+            content_type,
+            accept,
+            body,
+            wait_ms,
+        } = call;
         let mut builder = Request::builder().method(method).uri(path_and_query);
         if let Some(token) = &caller.token {
             builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
         }
         if let Some(content_type) = content_type {
             builder = builder.header(header::CONTENT_TYPE, content_type);
+        }
+        if let Some(accept) = accept {
+            builder = builder.header(header::ACCEPT, accept);
         }
         for (name, value) in &caller.forwarded {
             builder = builder.header(name, value);
@@ -158,6 +201,9 @@ impl Backend {
             Failure::internal("The gateway could not build a call to the client API.")
         })?;
         request.extensions_mut().insert(ConnectInfo(caller.peer));
+        if let Some(ms) = wait_ms {
+            request.extensions_mut().insert(WaitMillis(ms));
+        }
         let response = match self.router.clone().oneshot(request).await {
             Ok(response) => response,
             Err(never) => match never {},
@@ -175,6 +221,7 @@ impl Backend {
             status: parts.status.as_u16(),
             body: body.to_vec(),
             retry_after,
+            headers: parts.headers,
         })
     }
 

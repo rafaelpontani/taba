@@ -10,6 +10,7 @@
 //! |---|---|
 //! | `upload` | The `outbox` becomes segments (`.seg`); mutable state becomes a journal (`.jrn`); the cleanup of dead segments; the flush |
 //! | `evict` | With a full disk, deletes the body of already-saved messages and reads it back by `Range` |
+//! | `streams` | The streams: their logs and groups' offsets in the bucket, reads before the disk's first offset, restore |
 //! | `definitions` | Topic and token definitions (`topics/`, `tokens/`), with retry and reconciliation |
 //! | `heartbeat` | Each node's heartbeat (`nodes/<id>.json`) and the classification of the others (alive, alive in another partition, dead) |
 //! | `restore` | The restore lock, the bucket restore and the cleanup of `nodes/` |
@@ -20,6 +21,7 @@ mod evict;
 mod heartbeat;
 mod restore;
 mod stop;
+mod streams;
 mod topology;
 mod upload;
 
@@ -41,6 +43,7 @@ use crate::cluster::state::{DrainState, NodeShared};
 use crate::config::Config;
 use crate::core::clock::Clock;
 use crate::core::error::{ErrorCode, TabaError};
+use crate::engine::log::Streams;
 use crate::engine::messages::{BackupSink, Messages};
 use crate::engine::tokens::Tokens;
 use crate::engine::topics::Topics;
@@ -122,6 +125,8 @@ pub(crate) struct Counters {
     pub bodies_evicted: AtomicU64,
     pub bodies_fetched: AtomicU64,
     pub definitions_written: AtomicU64,
+    pub stream_segments_uploaded: AtomicU64,
+    pub stream_records_restored: AtomicU64,
 }
 
 /// How the backup sees itself: what `GET /node/backup` and the flush responses show.
@@ -143,6 +148,10 @@ pub struct BackupStatus {
     pub errors: u64,
     pub bodies_evicted: u64,
     pub definitions_pending: u64,
+    /// Confirmed records of the streams this node leads still not in the bucket.
+    pub stream_pending: u64,
+    /// Pieces of stream logs this node sent.
+    pub stream_segments_uploaded: u64,
 }
 
 impl BackupStatus {
@@ -155,6 +164,8 @@ impl BackupStatus {
             "outboxPending": self.outbox_pending,
             "journalPending": self.journal_pending,
             "definitionsPending": self.definitions_pending,
+            "streamPending": self.stream_pending,
+            "streamSegmentsUploaded": self.stream_segments_uploaded,
             "pending": self.pending(),
             "segments": self.segments,
             "segmentBytes": self.segment_bytes,
@@ -168,7 +179,7 @@ impl BackupStatus {
 
     /// What is still left to send: what the operator checks before maintenance.
     pub fn pending(&self) -> u64 {
-        self.outbox_pending + self.journal_pending + self.definitions_pending
+        self.outbox_pending + self.journal_pending + self.definitions_pending + self.stream_pending
     }
 }
 
@@ -180,6 +191,8 @@ pub struct Backup {
     pub(crate) disk: Arc<MessageStore>,
     pub(crate) topics: Arc<Topics>,
     pub(crate) tokens: Arc<Tokens>,
+    pub(crate) streams: Arc<Streams>,
+    stream_state: streams::StreamState,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) shared: Arc<NodeShared>,
     pub(crate) topology: Arc<dyn Topology>,
@@ -201,7 +214,7 @@ pub struct Backup {
     /// had (doc 23, section 1.7, example B).
     pub(crate) last_members: Mutex<std::collections::BTreeSet<String>>,
     /// The ETag of the restore lock that another node holds and since when we see it unchanged.
-    pub(crate) lock_seen: Mutex<Option<(String, std::time::Instant)>>,
+    pub(crate) lock_seen: Mutex<Option<(String, tokio::time::Instant)>>,
     /// Wakes the background loop when there is new work (flush, eviction).
     pub(crate) wake: tokio::sync::Notify,
     pub(crate) cancel: CancellationToken,
@@ -227,6 +240,7 @@ pub struct BackupArgs {
     pub disk: Arc<MessageStore>,
     pub topics: Arc<Topics>,
     pub tokens: Arc<Tokens>,
+    pub streams: Arc<Streams>,
     pub clock: Arc<dyn Clock>,
     pub shared: Arc<NodeShared>,
     pub topology: Arc<dyn Topology>,
@@ -245,6 +259,8 @@ impl Backup {
             disk: args.disk,
             topics: args.topics,
             tokens: args.tokens,
+            streams: args.streams,
+            stream_state: streams::StreamState::default(),
             clock: args.clock,
             shared: args.shared,
             topology: args.topology,
@@ -264,6 +280,9 @@ impl Backup {
             cancel: args.cancel,
         });
         backup.messages.set_backup(backup.clone());
+        backup
+            .streams
+            .set_tier(Arc::new(streams::StreamTier(Arc::downgrade(&backup))));
         definitions::attach(&backup);
         backup
     }
@@ -281,6 +300,7 @@ impl Backup {
     /// Swaps the disk usage measure (in %): only for the tests to simulate the disk filling up.
     pub fn set_disk_probe(&self, probe: Arc<dyn Fn() -> u32 + Send + Sync>) {
         *lock(&self.disk_probe) = Some(probe);
+        self.forget_disk_usage();
     }
 
     pub fn node_id(&self) -> String {
@@ -309,6 +329,7 @@ impl Backup {
         // Messages that were already on the node before the backup turned on (or after a crash) go into the
         // outbox: the node adopts what is its own.
         self.adopt_all();
+        tokio::spawn(self.clone().run_streams());
         loop {
             tokio::select! {
                 () = self.cancel.cancelled() => return,
@@ -352,6 +373,7 @@ impl Backup {
 
     pub fn status(&self) -> BackupStatus {
         let (segments, segment_bytes) = self.db.segment_totals().unwrap_or((0, 0));
+        let stream_pending = self.stream_pending();
         let runtime = lock(&self.runtime);
         BackupStatus {
             s3_ok: runtime.s3_ok,
@@ -367,6 +389,11 @@ impl Backup {
             errors: self.counters.errors.load(Ordering::Relaxed),
             bodies_evicted: self.counters.bodies_evicted.load(Ordering::Relaxed),
             definitions_pending: runtime.pending_defs.len() as u64,
+            stream_pending,
+            stream_segments_uploaded: self
+                .counters
+                .stream_segments_uploaded
+                .load(Ordering::Relaxed),
         }
     }
 
@@ -532,9 +559,17 @@ impl Backup {
             if steady >= 3 {
                 return false;
             }
-            match self.liveness(candidate) {
-                Liveness::Dead | Liveness::Unknown => return true,
-                Liveness::Fresh => {}
+            let liveness = self.liveness(candidate);
+            if liveness != Liveness::Fresh {
+                if announced {
+                    tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                        "event.name" = "taba.backup.exclusion_released",
+                        node = %self.node_id(),
+                        candidate,
+                        liveness = if liveness == Liveness::Dead { "dead" } else { "unknown" },
+                    }, "the exclusion that waited for the candidate's heartbeat goes on");
+                }
+                return true;
             }
             if !announced {
                 tracing::warn!(
@@ -559,12 +594,12 @@ impl Backup {
     /// Waits, for up to `2 × backup.dead-after`, for all the other members to become dead to S3.
     /// Whoever excludes the dead one by one only sees the last one after its heartbeat expires.
     pub async fn wait_all_others_dead(&self) -> bool {
-        let deadline = std::time::Instant::now() + self.rules.dead_after * 2;
+        let deadline = tokio::time::Instant::now() + self.rules.dead_after * 2;
         loop {
             if self.all_others_dead() {
                 return true;
             }
-            if std::time::Instant::now() >= deadline || self.cancel.is_cancelled() {
+            if tokio::time::Instant::now() >= deadline || self.cancel.is_cancelled() {
                 return false;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;

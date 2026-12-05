@@ -115,7 +115,11 @@ fn annotate(state: &AppState, topic: &str, operation: &'static str) {
         ("deduplicationId" = Option<String>, Query, description = "FIFO queues only: the deduplication key inside the group (default: the SHA-256 of the body). Elsewhere it is `400 validation.not-applicable`."),
         ("delaySeconds" = Option<u64>, Query, description = "Seconds the message stays invisible from the publication, from 0 to `delivery.visibility-timeout.max`. Not for a FIFO queue (`400 validation.not-applicable`). On a distributor it applies to every copy."),
         ("routingKey" = Option<String>, Query, description = "On a distributor: the key its exact targets of `match` `exact` and `topic` read (up to 255 bytes). Not stored with the message; ignored on a queue."),
-        ("routingHeaders" = Option<String>, Query, description = "On a distributor: a JSON object of text values that its targets of `match: headers` read. Not stored with the message; ignored on a queue.")
+        ("routingHeaders" = Option<String>, Query, description = "On a distributor: a JSON object of text values that its targets of `match: headers` read. Not stored with the message; ignored on a queue."),
+        ("partition" = Option<u32>, Query, description = "Streams only: the partition (default: the one of the `groupId`, or the next in turn)."),
+        ("acks" = Option<String>, Query, description = "Streams only: `quorum` (default), `leader` or `none`."),
+        ("headers" = Option<String>, Query, description = "Streams only: a JSON object of text values, the record's headers."),
+        ("tombstone" = Option<bool>, Query, description = "Compacted streams only: `true` publishes a record with no value, which removes its `groupId`. The body is empty.")
     ),
     request_body(
         content = MessageBytes, content_type = "*/*",
@@ -141,6 +145,9 @@ async fn publish(
     body: Body,
 ) -> Result<Response, ApiError> {
     annotate(&state, &topic, "send");
+    if let Some(view) = super::streams::stream_of(&state, &topic) {
+        return super::streams::publish(&state, view, &params, &headers, body).await;
+    }
     // The topic is checked (`404`) and the limit found out before reading the body.
     let limit = state.messages.publish_limit(&topic)?;
     let body = read_body(body, limit).await?;
@@ -173,10 +180,44 @@ async fn publish(
             },
         )?,
     };
+    // The streams a distributor reaches take their copies here (doc 53); with none, nothing changes.
+    let distributor = state
+        .topics
+        .get(&topic)
+        .ok()
+        .filter(|view| view.definition.prefixes().is_some());
+    let to_streams = match &distributor {
+        Some(view) => super::streams::distribution_count(&state, view, &request),
+        None => 0,
+    };
+    if let Some(view) = &distributor
+        && to_streams > 0
+        && let Some(max) = state.messages.distributor_max_targets()
+    {
+        let queues = state
+            .topics
+            .distribution_queues(&view.definition, &request.routing)
+            .len();
+        if (queues + to_streams) as u64 > max {
+            return Err(TabaError::new(
+                ErrorCode::DistributorTooManyTargets,
+                format!("The publication matches more than {max} queues and streams."),
+            )
+            .into());
+        }
+    }
+    let stream_request = (to_streams > 0).then(|| request.clone());
     let published = match &state.replicated {
         Some(cluster) => cluster.publish(&topic, request).await?,
         None => blocking(&state, move |messages| messages.publish(&topic, request)).await?,
     };
+    if let (Some(view), Some(request), Published::Distributor { deliveries }) =
+        (&distributor, stream_request, &published)
+    {
+        let mut items: Vec<Value> = deliveries.iter().map(delivery_json).collect();
+        items.extend(super::streams::distribute(&state, view, &request).await);
+        return Ok(Json(json!({ "matched": items.len(), "deliveries": items })).into_response());
+    }
     if let Published::Queue { id, .. } = &published {
         trace::message_id(id);
     }
@@ -345,10 +386,15 @@ impl From<Delivered> for MessageDto {
 async fn consume(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
+    wait: Option<Extension<super::streams::WaitMillis>>,
     Path(topic): Path<String>,
     Query(params): Query<HashMap<String, String>>,
-) -> Result<Json<ConsumeResponse>, ApiError> {
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     annotate(&state, &topic, "receive");
+    if let Some(view) = super::streams::stream_of(&state, &topic) {
+        return super::streams::consume(&state, view, &params, &headers, wait.map(|w| w.0)).await;
+    }
     let query = ConsumeQuery {
         max_messages: params.get("maxMessages").cloned(),
         visibility_timeout: params.get("visibilityTimeout").cloned(),
@@ -373,7 +419,8 @@ async fn consume(
     }
     Ok(Json(ConsumeResponse {
         messages: delivered.into_iter().map(Into::into).collect(),
-    }))
+    })
+    .into_response())
 }
 
 /// Confirms (acknowledges) a message with a decision by quorum; a failure before the quorum cancels the ack and the
@@ -405,6 +452,15 @@ async fn ack(
 ) -> Result<StatusCode, ApiError> {
     annotate(&state, &topic, "settle");
     trace::message_id(&id);
+    if let Some(view) = super::streams::stream_of(&state, &topic) {
+        return super::streams::ack(
+            &state,
+            view,
+            &id,
+            params.get("receiptToken").map(String::as_str),
+        )
+        .await;
+    }
     let receipt = params.get("receiptToken").cloned();
     match &state.replicated {
         Some(cluster) => cluster.ack(&topic, &id, receipt.as_deref()).await?,

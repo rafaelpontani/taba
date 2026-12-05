@@ -44,7 +44,7 @@ async fn publish(node: &TestNode, topic: &str) -> String {
 
 /// Consumes one message from the node, waiting for it to be ready.
 async fn consume_one(node: &TestNode, topic: &str) -> Value {
-    for _ in 0..40 {
+    common::cluster::eventually_some("a delivery", || async move {
         let response = node
             .client
             .get(node.client_url(&format!(
@@ -54,12 +54,12 @@ async fn consume_one(node: &TestNode, topic: &str) -> Value {
             .await
             .expect("request");
         let value: Value = response.json().await.unwrap();
-        if let Some(message) = value["messages"].as_array().and_then(|m| m.first()) {
-            return message.clone();
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("no message was delivered");
+        value["messages"]
+            .as_array()
+            .and_then(|m| m.first())
+            .cloned()
+    })
+    .await
 }
 
 /// The ack through any node: the primary and the replicas each record the exclusion; the id of a message

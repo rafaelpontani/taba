@@ -9,8 +9,9 @@ use std::collections::HashMap;
 
 use axum::Json;
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Response};
 use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -378,10 +379,14 @@ fn lanes<I>(
 pub(super) async fn publish_batch(
     State(state): State<AppState>,
     Path(topic): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
     headers: HeaderMap,
     body: Body,
-) -> Result<Json<BatchResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     annotate(&state, &topic, "send");
+    if let Some(view) = crate::http::streams::stream_of(&state, &topic) {
+        return crate::http::streams::publish_batch(&state, view, &params, &headers, body).await;
+    }
     // The topic is checked (`404`) before reading the body.
     let limit = state.messages.publish_limit(&topic)?;
     let request: PublishBatch =
@@ -405,7 +410,8 @@ pub(super) async fn publish_batch(
             if let Some(published) = cluster.publish_many(&topic, &items).await {
                 return Ok(Json(BatchResponse {
                     results: published.into_iter().map(ItemResult::published).collect(),
-                }));
+                })
+                .into_response());
             }
             let lanes = lanes(items, fifo, |item| {
                 item.as_ref().ok().and_then(|r| r.group_id.clone())
@@ -433,7 +439,8 @@ pub(super) async fn publish_batch(
     };
     Ok(Json(BatchResponse {
         results: results.into_iter().map(ItemResult::published).collect(),
-    }))
+    })
+    .into_response())
 }
 
 /// Acks up to `api.batch.max-messages` messages in one request, each as `DELETE /topics/{topic}/messages/{id}`: by
@@ -462,8 +469,11 @@ pub(super) async fn ack_batch(
     Path(topic): Path<String>,
     headers: HeaderMap,
     body: Body,
-) -> Result<Json<BatchResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     annotate(&state, &topic, "settle");
+    if let Some(view) = crate::http::streams::stream_of(&state, &topic) {
+        return crate::http::streams::ack_batch(&state, view, &headers, body).await;
+    }
     state.messages.queue_view(&topic)?;
     let request: AckBatch =
         read_items(&state, &headers, body, |r: &AckBatch| r.messages.len()).await?;
@@ -483,7 +493,7 @@ pub(super) async fn ack_batch(
                     .zip(pairs)
                     .map(|(acked, (id, _))| ItemResult::acked(acked, id))
                     .collect();
-                return Ok(Json(BatchResponse { results }));
+                return Ok(Json(BatchResponse { results }).into_response());
             }
             let lanes = lanes(request.messages, false, |_| None);
             run_lanes(lanes, total, |item: AckItem| {
@@ -511,7 +521,7 @@ pub(super) async fn ack_batch(
             .await?
         }
     };
-    Ok(Json(BatchResponse { results }))
+    Ok(Json(BatchResponse { results }).into_response())
 }
 
 /// Sends up to `api.batch.max-messages` delivered messages to the queue's dead-letter now, each with the

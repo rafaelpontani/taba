@@ -351,7 +351,8 @@ public static class Program
             }
             case "consume":
                 await EnsureChannel();
-                return Consumed(await Amqp.Collect(p["queue"], int.Parse(p["count"]), TimeSpan.FromSeconds(double.Parse(p["timeout"], CultureInfo.InvariantCulture)), Flag(p, "noAck")));
+                return Consumed(await Amqp.Collect(p["queue"], int.Parse(p["count"]), TimeSpan.FromSeconds(double.Parse(p["timeout"], CultureInfo.InvariantCulture)), Flag(p, "noAck"),
+                    FieldTable(Items(raw.GetValueOrDefault("args"), vars))));
             case "drainAll":
             {
                 var want = int.Parse(p["count"]);
@@ -361,7 +362,7 @@ public static class Program
                 {
                     await EnsureChannel();
                     var left = deadline - DateTime.UtcNow;
-                    var batch = await Amqp.Collect(p["queue"], want - got.Count, left > TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : (left < TimeSpan.FromMilliseconds(100) ? TimeSpan.FromMilliseconds(100) : left), false);
+                    var batch = await Amqp.Collect(p["queue"], want - got.Count, left > TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : (left < TimeSpan.FromMilliseconds(100) ? TimeSpan.FromMilliseconds(100) : left), false, null);
                     foreach (var m in batch) await Amqp.Ack(m.Tag, false);
                     got.AddRange(batch);
                 }

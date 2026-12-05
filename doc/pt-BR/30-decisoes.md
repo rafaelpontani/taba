@@ -3,7 +3,7 @@ título: Decisões
 resumo: O registro das decisões já tomadas, por tema, com o código estável de cada dúvida (D…) e onde está descrita, e os problemas já resolvidos (PRB-…) — o "porquê" por trás do que os outros documentos descrevem.
 tipo: referência
 status: estável
-verificado-em: 2026-12-03 @ a5d95b8
+verificado-em: 2026-12-05 @ ac45aee
 fontes: [crates/taba-node/src, connectors, .github/workflows, doc/pt-BR/31-pendencias.md]
 ---
 
@@ -420,11 +420,72 @@ Decidido com o mantenedor no plano do site (2026-12-03) e na sua implementação
 | D273 | **A troca de idioma pareia as páginas pelo prefixo `NN`** (os nomes diferem por idioma); o `resumo` é a descrição da página e `status`, `verificado-em` e `fontes` são um selo no topo | [24](24-convencoes.md#site-da-documentação) |
 | D274 | **A referência da API é desenhada pelo próprio site a partir de `openapi/*.json`** (`site/.vitepress/openapi.mts`: uma seção por tag, um título por operação, parâmetros, respostas e schemas em tabelas), dentro do tema e da busca, sem dependência a mais; ficaram de fora o `vitepress-openapi`, o Scalar e o Redoc. Os JSON também são servidos para download | [15](15-api-visao-geral.md) |
 
+## Tópicos do tipo stream (D287 a D309)
+
+Decidido com o mantenedor no plano do tipo stream (2026-12-04) e nas cinco primeiras fases dele (armazenamento, publicação e leitura, réplica, liderança, grupos de consumidores). A D290 virou pendência (PRB-136): a implementação seguiu outro caminho.
+
+| Código | Decisão | Onde |
+|---|---|---|
+| D287 | **O stream é um tipo de tópico aditivo**: filas e distribuidores não mudam, e a D195 continua valendo para as filas. As rotas de mensagens do cliente passam ao motor de stream só quando o tópico é um stream | [53](53-streams.md) |
+| D288 | **A partição de um registro é o `murmur2` da chave**, o cálculo do cliente Java do Kafka (`& 0x7fffffff % partições`), então uma chave cai onde um produtor Kafka a poria; sem chave, a próxima partição da vez | [53](53-streams.md#partições-e-chaves) |
+| D289 | **Réplica por fetch**: cada réplica mantém uma chamada de long polling com cada primário que acompanha, e o offset de onde ela pede move o fim confirmado sob `write.quorum` | [53](53-streams.md#réplica-e-fim-confirmado) |
+| D291 | **Em disco, o RecordBatch v2 do Kafka byte a byte**, escrito como o cliente mandou depois de conferido; o `id` de um registro é derivado (GUID v7 do timestamp, da partição e do offset) e não é gravado | [53](53-streams.md#armazenamento) |
+| D292 | **Cabeçalhos nativos de registro só no stream**; nomes que começam com `taba.` são reservados | [53](53-streams.md#publicação) |
+| D293 | **Grupos de consumidores por empréstimo de partição, sem coordenador central**: os membros são contados no primário da partição 0, e o primário de cada partição a empresta a um membro com uma geração | [53](53-streams.md#grupos-de-consumidores) |
+| D294 | **Conectores: Rust e C# primeiro, depois os outros seis** (uma fase seguinte do plano) | [53](53-streams.md#limites-e-o-que-ainda-não-foi-feito) |
+| D295 | **Sem transações**: um lote transacional ou de controle é recusado | [53](53-streams.md#limites-e-o-que-ainda-não-foi-feito) |
+| D296 | **Meta: desempenho igual ou superior ao do Kafka**; onde desempenho e coerência com o resto do Taba discordam, o desempenho vence | [53](53-streams.md) |
+| D297 | **Sem ack por mensagem**: o cursor de um empréstimo vive em memória e o commit do grupo é cumulativo por partição, escrito a cada `stream.commit.interval` | [53](53-streams.md#grupos-de-consumidores) |
+| D298 | **Produtores idempotentes por `producerId` e sequência**; sem `deduplicationId` no stream | [53](53-streams.md#publicação) |
+| D299 | **`acks` à escolha do produtor**: `quorum` (padrão), `leader` ou `none` | [53](53-streams.md#publicação) |
+| D300 | **Backup em S3 dos streams e armazenamento em camadas opcional por stream** (feito: D327 a D330) | [53](53-streams.md#backup-em-s3-e-armazenamento-em-camadas) |
+| D301 | **Um distribuidor chega a um stream por prefixo e por alvo exato**; os streams contam em `topics.distributor.max-targets` | [53](53-streams.md#publicação) |
+| D302 | **O gateway AMQP aceita `x-queue-type: stream`** (uma fase seguinte) | [53](53-streams.md#limites-e-o-que-ainda-não-foi-feito) |
+| D303 | **O gateway Kafka produz num distribuidor** (uma fase seguinte) | [53](53-streams.md#limites-e-o-que-ainda-não-foi-feito) |
+| D304 | **Sem repasse automático de stream para fila e sem dead-letter no stream** | [53](53-streams.md) |
+| D305 | **Os nós de dados não são expostos**: uma publicação ou leitura em qualquer nó vai ao primário da partição pela porta do cluster | [53](53-streams.md#réplica-e-fim-confirmado) |
+| D306 | **Partições posicionadas pelo hash do anel**, na posição de `<id do tópico>:p:<partição>` | [53](53-streams.md#réplica-e-fim-confirmado) |
+| D307 | **Sem compressão de lote por agora**: um lote comprimido é `400` | [53](53-streams.md#armazenamento) |
+| D308 | **`partitions` na definição do tópico**; sem ele, `stream.partitions.default` (1); só aumenta | [53](53-streams.md#definição) |
+| D309 | **O commit do grupo usa as rotas de ack da fila**, cumulativo, com o `receiptToken` do empréstimo (`409 message.stale-receipt` para um membro que perdeu a partição) | [53](53-streams.md#grupos-de-consumidores) |
+
+## O gateway Kafka (D321 a D325)
+
+A fase 7 do tipo stream: o protocolo Kafka numa porta do nó, sobre os tópicos do tipo stream ([39-gateway.md](39-gateway.md#kafka)).
+
+| Código | Decisão | Onde |
+|---|---|---|
+| D321 | **Um broker no endereço anunciado.** Todo nó responde o `Metadata` com um broker (id 0) em `gateway.kafka.advertised-address` (o balanceador), líder de todas as partições; o nó que recebe um pedido entrega cada partição ao primário dela (D305). Produce, Fetch, ListOffsets, Metadata e a administração de tópicos são chamadas à API do cliente no processo, no formato binário de lotes, então o token, o limite de taxa, o drain e o encaminhamento são os de todo client | [39](39-gateway.md#como-uma-conexão-kafka-é-atendida) |
+| D322 | **Os grupos do Kafka são os grupos do motor de streams.** Todo membro é respondido como o líder, a geração é um hash dos membros e das partições, o `SyncGroup` dá a parte do Taba (`p % n`) qualquer que seja o cálculo do assignor do client, e os commits são os offsets confirmados do grupo; os membros são conhecidos no nó que recebeu o `JoinGroup` | [39](39-gateway.md#grupos-de-consumidores) |
+| D323 | **Só as versões anteriores à codificação flexível** (KIP-482), mais o `ApiVersions` v3, e sem sessões de fetch (KIP-227): todo client da suíte de contrato as negocia, e o codec fica pequeno | [39](39-gateway.md#o-que-o-gateway-kafka-suporta) |
+| D324 | **SASL/PLAIN com o token do Taba como senha**, o usuário ignorado; com a autenticação ligada, nada além de `ApiVersions` e SASL antes dele. Sem SCRAM, sem ACLs: as permissões e os prefixos do token | [39](39-gateway.md#como-uma-conexão-kafka-é-atendida) |
+| D325 | **Nomes do Kafka com pontos são mapeados como as filas do AMQP** (`orders.created` → `orders_created`, senão um nome derivado), o original na tag `kafka.name` que o `Metadata` mostra; a criação automática de tópicos vem desligada (`gateway.kafka.auto-create-topics`) | [39](39-gateway.md#nomes-do-kafka) |
+
+## Filas stream do RabbitMQ (D326)
+
+A fase 8 do tipo stream: `x-queue-type: stream` pelo gateway AMQP ([39-gateway.md](39-gateway.md#filas-do-tipo-stream)).
+
+| Código | Decisão | Onde |
+|---|---|---|
+| D326 | **Uma fila stream do RabbitMQ é um stream do Taba de uma partição**, lido pelo AMQP a partir do offset que o consumidor pede (`x-stream-offset`), sem grupo de consumo: o prefetch é o único controle de fluxo e `ack`, `nack` e `reject` só o devolvem. Cada entrega leva `x-stream-offset`; `no-ack`, `basic.get`, `queue.purge` e `x-stream-filter` são recusados; o protocolo binário de stream do RabbitMQ (porta 5552) fica fora do escopo | [39](39-gateway.md#filas-do-tipo-stream) |
+
+## Compactação, backup e camadas dos streams (D327 a D330)
+
+A fase 9 do tipo stream ([53-streams.md](53-streams.md#compactação)).
+
+| Código | Decisão | Onde |
+|---|---|---|
+| D327 | **A compactação por chave** é o campo do stream `cleanupPolicy` (`delete`, `compact`, `compact,delete`), que não muda depois de criado e torna a chave obrigatória. Cada nó compacta a própria cópia, até o fim confirmado, mantendo offsets e limites de lote (um lote vazio fica só com o cabeçalho), então as réplicas seguem alinhadas sem trocar segmentos compactados; um tombstone sai numa passagem posterior, depois de `stream.compaction.tombstone-retention`; as chaves são lembradas por 128 bits do SHA-256, até 1.000.000 por passagem | [53](53-streams.md#compactação) |
+| D328 | **O bucket guarda pedaços do log de cada partição como estão no disco**, enviados pelo primário até o fim confirmado e nomeados pelos offsets, pelo timestamp mais novo e pela época, mais **um objeto com os offsets dos grupos por partição** (em vez dos diários de offsets do plano): uma listagem diz o que o bucket tem, e nada dos streams fica no `_backup.db` | [53](53-streams.md#backup-em-s3-e-armazenamento-em-camadas) |
+| D329 | **Um stream volta pela tomada de posse**: antes de liderar uma partição, o nó olha o bucket e baixa o que nenhum nó tem; os offsets dos grupos que ele não conhece vêm junto. Com o S3 sabidamente fora, a partição é liderada com o que o cluster tem, menos numa restauração | [53](53-streams.md#backup-em-s3-e-armazenamento-em-camadas) |
+| D330 | **O armazenamento em camadas** (`localTtl`, `localMaxBytes`) precisa do backup; um segmento só sai do disco quando o bucket já o tem; uma leitura abaixo do primeiro offset do disco baixa o objeto inteiro (no máximo `backup.segment.max-bytes`, os quatro últimos ficam na memória) em vez de um `Range`, e é `503 stream.remote-unavailable` com o S3 fora. Streams compactados não têm camadas nem saem de um disco cheio | [53](53-streams.md#backup-em-s3-e-armazenamento-em-camadas) |
+
 ## Problemas resolvidos (PRB)
 
 
 | Código | Resolvido em | Como |
 |---|---|---|
+| PRB-153 | [33](33-backup-s3.md) | O despejo com o disco cheio decidia quando parar com uma leitura de uso guardada por 200 ms: continuava apagando depois de alcançar `backup.disk.evict-to`, possivelmente todo segmento de stream (e corpo) que o bucket tinha, e leituras que poderiam ficar no disco iam ao S3. Nada se perdia. O despejo agora lê o uso de novo a cada conferência (UC-LOG-048) |
 | PRB-118 | D265 | As publicações de um canal AMQP eram feitas uma depois da outra, então um canal publicava no ritmo de uma chamada por vez (cerca de 2.700 msg/s com o OMB). Agora vão em lotes, vários em voo, com os confirms em ordem; `tests/gateway_amqp.rs::the_publications_of_a_channel_are_in_flight_together_and_answered_in_order` |
 | PRB-099 | D257 | Dois `Subscribe` ou `Unsubscribe` de um tópico no mesmo instante podiam perder um: cada um lia os prefixos, mudava e gravava a lista inteira. Agora uma assinatura é um alvo exato, incluído e removido um por vez pelo dono da definição (`POST`/`DELETE /topics/{topic}/targets`); `tests/gateway_sns.rs::a_subscription_reaches_only_its_queue_and_subscriptions_at_the_same_time_are_all_kept` assina sete filas ao mesmo tempo e encontra as sete |
 | PRB-113 | `.gitattributes` | Num clone do Windows com `core.autocrlf` as fontes Go e a documentação e os exemplos do provider Terraform saíam com CRLF: o `gofmt -l` do `connectors/pulumi/scripts/test.sh unit` e do `connectors/terraform/scripts/test.sh unit` (que rodam num container Linux) listava todos os arquivos, e a edição da documentação do provider Pulumi não achava o bloco `lifecycle` do exemplo do token, então o conversor descartava o exemplo e o `test.sh sdks` falhava ([KI-038](36a-problemas-conhecidos.md#ki-038-a-verificação-dos-sdks-do-pulumi-que-para-sem-mensagem-no-ci)). Resolvido em 2026-11-26: `*.go`, `connectors/terraform/docs/**` e `connectors/terraform/examples/**` saem sempre com LF (o repositório já os tinha com LF, então nenhum arquivo mudou). Conferido no Windows: o `test.sh unit` dos dois providers, o `connectors/terraform/scripts/test.sh docs` e o `connectors/pulumi/scripts/test.sh sdks` passam. Em 2026-11-26 (KI-040) também os `*.sh`: os testes executam os scripts dentro de containers Linux (`sh /repo/...`), e com CRLF o `sh` lia `$'\r'` no fim de cada linha (78 dos 81 scripts saíam com CRLF no Windows; o repositório já os tinha com LF). |

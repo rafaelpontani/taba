@@ -589,13 +589,13 @@ func publishOne(exchange, key string, pub Publishing, mandatory bool) (result, e
 
 // collect consumes until `count` deliveries arrive or `timeout` passes; the consumer is cancelled at the end and the
 // deliveries stay unacknowledged (RabbitMQ does not requeue what a cancelled consumer holds).
-func collect(queue string, count int, timeout time.Duration, noAck bool) ([]Delivery, error) {
+func collect(queue string, count int, timeout time.Duration, noAck bool, args Table) ([]Delivery, error) {
 	ch, err := channel()
 	if err != nil {
 		return nil, err
 	}
 	tag := fmt.Sprintf("gb-%d", time.Now().UnixNano())
-	deliveries, err := ch.Consume(queue, tag, noAck, false, false, false, nil)
+	deliveries, err := ch.Consume(queue, tag, noAck, false, false, false, args)
 	if err != nil {
 		return nil, classify(err)
 	}
@@ -809,7 +809,7 @@ var ops = map[string]op{
 	},
 	"consume": func(p, raw map[string]string, v map[string]result) (result, error) {
 		n, _ := strconv.Atoi(p["count"])
-		got, err := collect(p["queue"], n, seconds(p["timeout"]), flag(p, "noAck"))
+		got, err := collect(p["queue"], n, seconds(p["timeout"]), flag(p, "noAck"), fieldTable(items(raw["args"], v)))
 		if err != nil {
 			return nil, err
 		}
@@ -824,7 +824,7 @@ var ops = map[string]op{
 			if wait > time.Second {
 				wait = time.Second
 			}
-			batch, err := collect(p["queue"], want-len(got), wait, false)
+			batch, err := collect(p["queue"], want-len(got), wait, false, nil)
 			if err != nil {
 				return nil, err
 			}

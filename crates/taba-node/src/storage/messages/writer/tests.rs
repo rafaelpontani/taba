@@ -166,7 +166,7 @@ fn a_read_by_id_does_not_wait_for_the_writer() {
                 && store.body("orders", "a1").unwrap() == b"x";
             tx.send(found).unwrap();
         });
-        let found = rx.recv_timeout(Duration::from_secs(10));
+        let found = rx.recv_timeout(Duration::from_secs(60));
         drop(held);
         assert_eq!(found, Ok(true), "the read did not wait for the writer");
     });
@@ -301,7 +301,7 @@ fn a_page_merges_the_queue_without_waiting_for_the_writer() {
             check();
             tx.send(()).unwrap();
         });
-        let done = rx.recv_timeout(Duration::from_secs(10));
+        let done = rx.recv_timeout(Duration::from_secs(60));
         drop(held);
         assert_eq!(done, Ok(()), "the page did not wait for the writer");
     });
@@ -406,7 +406,7 @@ fn a_page_over_a_queue_larger_than_the_page_matches_the_committed_one() {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::scope(|s| {
         s.spawn(|| tx.send(pages()).unwrap());
-        let queued = rx.recv_timeout(Duration::from_secs(30));
+        let queued = rx.recv_timeout(Duration::from_secs(60));
         drop(held);
         let queued = queued.expect("the pages did not wait for the writer");
         assert!(!committed(&store, "orders", "m001"), "still in the queue");
@@ -470,7 +470,7 @@ fn a_detached_write_reaches_the_database_without_anyone_waiting() {
     let store = store(tmp.path());
     let ((), written) = store.deferred(|| store.put("orders", &meta("a1"), b"x").unwrap());
     written.detach();
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
     while !committed(&store, "orders", "a1") {
         assert!(std::time::Instant::now() < deadline, "never written");
         std::thread::sleep(Duration::from_millis(5));

@@ -545,10 +545,10 @@ impl State {
 
     /// Consumes until `count` deliveries arrive or `timeout` passes; the consumer is cancelled at the end and the deliveries
     /// stay unacknowledged (RabbitMQ does not requeue what a cancelled consumer holds).
-    async fn collect(&mut self, queue: &str, count: usize, timeout: Duration, no_ack: bool) -> Res<Vec<Message>> {
+    async fn collect(&mut self, queue: &str, count: usize, timeout: Duration, no_ack: bool, args: FieldTable) -> Res<Vec<Message>> {
         let ch = self.channel().await?;
         let mut consumer = ch
-            .basic_consume(sn(queue), sn(""), BasicConsumeOptions { no_ack, ..Default::default() }, FieldTable::default())
+            .basic_consume(sn(queue), sn(""), BasicConsumeOptions { no_ack, ..Default::default() }, args)
             .await
             .map_err(|e| self.lost(e))?;
         let tag = consumer.tag();
@@ -752,7 +752,7 @@ async fn run(st: &mut State, ctx: &Ctx, op: &str, p: &HashMap<String, String>, r
         "consume" => {
             let count: usize = get(p, "count").parse().unwrap_or(1);
             let timeout: f64 = get(p, "timeout").parse().unwrap_or(5.0);
-            let got = st.collect(get(p, "queue"), count, Duration::from_secs_f64(timeout), flag(p, "noAck")).await?;
+            let got = st.collect(get(p, "queue"), count, Duration::from_secs_f64(timeout), flag(p, "noAck"), args("args")?).await?;
             return Ok(consumed(&got));
         }
         "drainAll" => {
@@ -761,7 +761,7 @@ async fn run(st: &mut State, ctx: &Ctx, op: &str, p: &HashMap<String, String>, r
             let mut got = Vec::new();
             while got.len() < want && Instant::now() < deadline {
                 let left = deadline.saturating_duration_since(Instant::now()).clamp(Duration::from_millis(100), Duration::from_secs(1));
-                let batch = st.collect(get(p, "queue"), want - got.len(), left, false).await?;
+                let batch = st.collect(get(p, "queue"), want - got.len(), left, false, FieldTable::default()).await?;
                 let ch = st.channel().await?;
                 for m in &batch {
                     let res = ch.basic_ack(m.tag, BasicAckOptions::default()).await;

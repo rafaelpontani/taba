@@ -896,18 +896,12 @@ async fn the_root_token_file_is_reloaded_without_restarting() {
     node.shutdown().await;
 }
 
-async fn wait_until<F, Fut>(mut condition: F)
+async fn wait_until<F, Fut>(condition: F)
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = bool>,
 {
-    for _ in 0..200 {
-        if condition().await {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("the condition was not met in time");
+    common::cluster::eventually_async("the node to read the new root token", condition).await;
 }
 
 /// UC: UC-LIM-004, UC-LIM-005, UC-LIM-006, UC-LIM-007

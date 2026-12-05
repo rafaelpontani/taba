@@ -458,12 +458,13 @@ def op_get(p, raw, v):
     return result
 
 
-def collect(queue, count, timeout, no_ack):
+def collect(queue, count, timeout, no_ack, args=None):
     """Consumes until `count` deliveries arrive or `timeout` seconds pass; the consumer is cancelled at the end and the
     deliveries stay unacknowledged (RabbitMQ does not requeue what a cancelled consumer holds)."""
     ch = channel()
     got = []
-    ctag = amqp_call(lambda: ch.basic_consume(queue, lambda c, m, pr, bd: got.append((m, pr, bd)), auto_ack=no_ack))
+    ctag = amqp_call(lambda: ch.basic_consume(queue, lambda c, m, pr, bd: got.append((m, pr, bd)), auto_ack=no_ack,
+                                              arguments=args))
     deadline = time.time() + timeout
     while len(got) < count and time.time() < deadline:
         amqp_call(lambda: STATE["conn"].process_data_events(time_limit=min(0.2, max(0.0, deadline - time.time()))))
@@ -487,7 +488,8 @@ def consumed(got):
 
 
 def op_consume(p, raw, v):
-    return consumed(collect(p["queue"], int(p["count"]), float(p["timeout"]), b(p, "noAck")))
+    args = field_table(items(raw.get("args", ""), v)) or None
+    return consumed(collect(p["queue"], int(p["count"]), float(p["timeout"]), b(p, "noAck"), args))
 
 
 def op_drainAll(p, raw, v):

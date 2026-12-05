@@ -331,13 +331,10 @@ where
     F: Fn() -> Fut,
     Fut: std::future::Future<Output = reqwest::StatusCode>,
 {
-    for _ in 0..200 {
-        if call().await.as_u16() == expected {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    panic!("the call never answered {expected}");
+    common::cluster::eventually_async(&format!("the call to answer {expected}"), || async {
+        call().await.as_u16() == expected
+    })
+    .await;
 }
 
 /// UC: UC-MSG-028

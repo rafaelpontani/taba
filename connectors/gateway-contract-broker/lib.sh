@@ -13,7 +13,8 @@ REPO_ROOT="$(cd "$GW_DIR/../.." && pwd)"
 # Git Bash on Windows converts paths such as /repo.
 export MSYS_NO_PATHCONV=1
 
-# The protocol of the run (only amqp today; the MQTT plan adds mqtt). protocols/<protocol>/reference.sh holds its reference.
+# The protocol of the run (amqp or kafka; the MQTT plan adds mqtt). protocols/<protocol>/reference.sh holds its reference and
+# protocols/<protocol>/taba.sh what the node needs for it.
 GW_PROTOCOL="${GW_PROTOCOL:-amqp}"
 
 gw_step() { printf '\n== %s\n' "$*"; }
@@ -105,8 +106,7 @@ gw_target_taba_up() {
   docker run -d --name "$GW_NODE" --network "$GW_NETWORK" \
     -e TABA_REPLICATION_FACTOR=1 -e TABA_CLUSTER_TLS_ENABLED=false \
     -e TABA_AUTH_DEV_TOKEN="${GW_ADMIN_TOKEN#tb_dev.}" -e TABA_OPERATIONS_PORT=9090 \
-    -e TABA_GATEWAY_AMQP_ENABLED=true -e TABA_GATEWAY_AMQP_PORT=5672 \
-    "$image" >/dev/null
+    $(gw_taba_env) "$image" >/dev/null
   gw_wait_ready
   GW_RUN_ID="$(date +%m%d%H%M%S)"
   local ok consume prefixed
@@ -114,7 +114,7 @@ gw_target_taba_up() {
   consume="$(gw_make_token gb-consume '["consume"]')"
   prefixed="$(gw_make_token gb-prefixed '["publish","consume","create","manage"]' "[\"gb$GW_RUN_ID\"]")"
   # The user is ignored by the gateway: the name of the token is what the documentation recommends.
-  GW_URI="amqp://gb-ok:$ok@$GW_NODE:5672"
+  GW_URI="$(gw_taba_uri "$ok")"
   GW_CREDS=("ok=gb-ok:$ok" "anyuser=$(gw_random 8):$ok" "badtoken=gb-ok:tb_$(gw_random 22).$(gw_random 43)"
             "consumeonly=gb-consume:$consume" "prefixed=gb-prefixed:$prefixed")
 }
@@ -127,23 +127,16 @@ gw_wait_ready() {
   done
 }
 
-# Reads the queue of scenarios/<protocol>/taba/native.scn with the Taba API, the way a native consumer does, and prints "ok"
-# if both messages are there, "missing" if the topic does not exist, or what went wrong.
-gw_native_check() { # gw_native_check <topic> <lang>
-  local out
-  out="$(gw_taba_api GET "/topics/$1/messages?maxMessages=10&waitTime=2&visibilityTimeout=30")"
-  case "$out" in
-    404*) echo missing ;;
-    200*) if printf '%s' "$out" | grep -q "native-from-$2" && printf '%s' "$out" | grep -q "caf.*-native-$2"; then echo ok; else echo "unexpected messages: ${out:0:200}"; fi ;;
-    *) echo "unexpected answer: ${out:0:200}" ;;
-  esac
-}
-
 # ---- the reference target -----------------------------------------------------------------------------------------------
 
-# protocols/<protocol>/reference.sh defines gw_reference_versions and gw_target_reference_up <version>.
+# protocols/<protocol>/reference.sh defines gw_reference_versions and gw_target_reference_up <version>; protocols/<protocol>/taba.sh
+# defines gw_taba_env (the node's settings), gw_taba_uri <token>, gw_native_check <topic> <lang>, GW_LANGUAGES and the scenario
+# files of each target (GW_REFERENCE_FILES, GW_TABA_FILES, GW_CROSS).
+[ -d "$GW_DIR/protocols/$GW_PROTOCOL" ] || gw_die "unknown protocol: $GW_PROTOCOL (amqp or kafka)"
 # shellcheck source=protocols/amqp/reference.sh
 source "$GW_DIR/protocols/$GW_PROTOCOL/reference.sh"
+# shellcheck source=protocols/amqp/taba.sh
+source "$GW_DIR/protocols/$GW_PROTOCOL/taba.sh"
 
 # ---- running a driver ------------------------------------------------------------------------------------------------------
 

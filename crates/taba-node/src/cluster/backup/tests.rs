@@ -8,6 +8,7 @@ use super::*;
 use crate::cluster::state::{NodeShared, NodeState};
 use crate::config::{Config, DbSynchronous, MapEnv};
 use crate::core::clock::SystemClock;
+use crate::engine::log::{StreamRules, Streams};
 use crate::engine::messages::{MessageRules, Messages};
 use crate::engine::tokens::{TokenRules, Tokens};
 use crate::engine::topics::{TopicRules, Topics};
@@ -103,6 +104,12 @@ fn fixture_on(s3: Arc<MemoryStore>, node_id: &str) -> Fixture {
         std::time::SystemTime::now(),
     ));
     shared.set_state(NodeState::Active);
+    let streams = Streams::new(
+        dir.path(),
+        node_id.into(),
+        StreamRules::default(),
+        clock.clone(),
+    );
     let backup = Backup::new(BackupArgs {
         rules: BackupRules::from_config(&config),
         store: s3.clone(),
@@ -111,6 +118,7 @@ fn fixture_on(s3: Arc<MemoryStore>, node_id: &str) -> Fixture {
         disk,
         topics,
         tokens,
+        streams,
         clock,
         shared: shared.clone(),
         topology: Arc::new(AloneTopology(shared)),
@@ -220,7 +228,7 @@ async fn the_node_writes_its_own_heartbeat_with_a_growing_sequence() {
 }
 
 /// UC: UC-BKP-023, UC-BKP-024
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_verdict_tells_a_live_cluster_from_a_dead_one_from_an_empty_bucket() {
     // Empty bucket.
     let f = fixture();
@@ -250,15 +258,15 @@ async fn the_verdict_tells_a_live_cluster_from_a_dead_one_from_an_empty_bucket()
     }
     beater.abort();
 
-    // Stopped beating: once `dead_after` (400 ms on the real clock) passes with no change, all
+    // Stopped beating: once `dead_after` (400 ms of the paused clock) passes with no change, all
     // expired and the node is the sole survivor. Until then the verdict is still "alive".
     f.s3.delete(&keys::node("subindo")).await.unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     let verdict = loop {
         match f.backup.wait_for_verdict().await {
             Verdict::Alive(_) => {
                 assert!(
-                    std::time::Instant::now() < deadline,
+                    tokio::time::Instant::now() < deadline,
                     "the stopped beat never expired"
                 );
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -274,7 +282,7 @@ async fn the_verdict_tells_a_live_cluster_from_a_dead_one_from_an_empty_bucket()
 }
 
 /// UC: UC-BKP-024, UC-BKP-025
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn only_one_survivor_gets_the_restore_lock_and_the_other_waits_as_a_normal_node() {
     let s3 = Arc::new(MemoryStore::new());
     put_beat(&s3, "morto", 1, "member").await;
@@ -372,7 +380,7 @@ async fn a_node_with_no_cluster_in_the_bucket_only_starts_alone_if_it_is_the_fir
 }
 
 /// UC: UC-BKP-027
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cleaning_nodes_removes_only_dead_files_of_nodes_that_are_not_in_the_cluster() {
     let f = fixture();
     put_beat(&f.s3, "fantasma", 1, "member").await;

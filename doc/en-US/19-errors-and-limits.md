@@ -3,7 +3,7 @@ title: Errors and limits
 summary: The complete catalogue of error codes (each with its fixed HTTP status), the fixed validation limits, the configurable limits and the rate limits.
 type: reference
 status: stable
-verified-on: 2026-11-07 @ d79a140
+verified-on: 2026-12-05 @ ac45aee
 sources: [crates/taba-node/src/core/error/mod.rs, crates/taba-node/src/core/validation/mod.rs, crates/taba-node/src/http/ratelimit, crates/taba-node/src/config/params/mod.rs]
 ---
 
@@ -64,7 +64,8 @@ Every API error is an **`ErrorCode`** of the catalogue (`core/error`), with a **
 | `topic.read-only` | `PATCH`/`DELETE` on a dead-letter queue |
 | `topic.immutable-mismatch` | `PUT /topics/{topic}` with another `type`, `fifo` or `volatile` and no `recreate` (each field in `details`) |
 | `topic.not-empty` | `PUT ?recreate=if-empty` or `DELETE ?ifEmpty=true` on a queue that still holds messages (it or its dead-letter, on any node) |
-| `message.stale-receipt` | The `receiptToken` is not the one of the last delivery (the message was redelivered) |
+| `message.stale-receipt` | The `receiptToken` is not the one of the last delivery (the message was redelivered); on a stream, the consumer group's lease of the partition ended ([53](53-streams.md#consumer-groups)) |
+| `stream.out-of-order-sequence` | An idempotent producer's batch skips a sequence on its partition (the message says the next one expected) |
 | `drain.conflict` | `DELETE /node/drain` during deregistration, or with the process already stopping by signal |
 | `cluster.conflict` | Between nodes: another pending operation on the same resource, or the message is already invisible; on a `PUT` that recreates, the topic changed during the request (`Retry-After: 1`, repeat it) |
 
@@ -79,7 +80,8 @@ Every API error is an **`ErrorCode`** of the catalogue (`core/error`), with a **
 | `distributor.too-many-targets` | 422 | The publication would match more queues than `topics.distributor.max-targets` (no copy is made) |
 | `topic.volatile-limit` | 422 | `autoCreate` hits `topics.volatile.max-count` |
 | `cluster.join-unreachable` | 422 | Between nodes: the join coordinator could not connect back to the new node |
-| `backup.not-configured` | 422 | `POST /node/backup/flush` or `POST /cluster/backup/flush` on a node without `backup.s3.bucket` |
+| `backup.not-configured` | 422 | `POST /node/backup/flush` or `POST /cluster/backup/flush` on a node without `backup.s3.bucket`; a stream with `localTtl` or `localMaxBytes` there |
+| `stream.offset-out-of-range` | 416 | A stream read from an offset before the partition's first or after its confirmed end (both in `details`) |
 | `rate-limit.exceeded` | 429 | Rate limit exceeded (carries `Retry-After`) |
 
 ## Availability and failures — `5xx`
@@ -97,6 +99,8 @@ Every API error is an **`ErrorCode`** of the catalogue (`core/error`), with a **
 | `cluster.node-draining` | 503 | The node is in drain and found no other to forward to (on a single node, always) |
 | `node.failed` | 503 | The node is in failure (disk full or corrupted database) and found no other to forward to |
 | `fifo.primary-unavailable` | 503 | The FIFO group's primary is down, synchronizing, or exhausted `fifo.forward.max-attempts` |
+| `stream.primary-unavailable` | 503 | A stream partition's primary did not answer, or is still taking the partition over ([53](53-streams.md#leadership-joins-drain-and-restarts)); carries `Retry-After` |
+| `stream.remote-unavailable` | 503 | A stream read from offsets only the S3 backup has, and S3 did not answer ([53](53-streams.md#s3-backup-and-tiered-storage)); carries `Retry-After` |
 | `delivery.unavailable` | 503 | The `GET` captured no message and there was a failure in the invisibility register (never returns empty in that case) |
 
 The `503`s carry `Retry-After` (today 5 s in drain, in synchronization and on lack of quorum). The `502`/`504` were **not** repeated by the node: the client decides.

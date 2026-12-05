@@ -319,6 +319,16 @@ impl TestNode {
             .await;
     }
 
+    /// Long polls of this node that ended because their `waitTime` ran out. A test that proves a `GET` was woken
+    /// checks that this did not grow, instead of measuring how long the call took.
+    pub fn long_polls_expired(&self) -> u64 {
+        self.node
+            .cluster()
+            .and_then(|c| c.replication())
+            .map(|r| r.messages.messages().observe_node().longpoll_expired)
+            .expect("the node is in the cluster")
+    }
+
     /// The text of `GET /metrics`.
     pub async fn metrics(&self) -> String {
         let response = self

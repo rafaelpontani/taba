@@ -172,10 +172,15 @@ pub fn attach(
     });
     {
         let (messages, signals) = (messages.clone(), signals);
+        let weak = Arc::downgrade(&replication);
         service.set_on_change(Arc::new(move || {
             let messages = messages.clone();
             tokio::task::spawn_blocking(move || messages.reown());
             signals.membership_changed();
+            // The streams' partitions move with the ring too (doc 53).
+            if let Some(streams) = weak.upgrade().and_then(|r| r.streams.get().cloned()) {
+                streams.ring_changed();
+            }
         }));
     }
     Attached {
@@ -196,6 +201,8 @@ pub struct Replication {
     pub channels: Arc<Channels>,
     pub voting: Arc<Voting>,
     pub recovery: Arc<Recovery>,
+    /// The stream engine (doc 53), set by the node after the cluster is built.
+    streams: std::sync::OnceLock<Arc<crate::engine::log::Streams>>,
 }
 
 impl Replication {
@@ -225,7 +232,17 @@ impl Replication {
             channels,
             voting,
             recovery,
+            streams: std::sync::OnceLock::new(),
         })
+    }
+
+    /// The stream engine that serves the other nodes' `/cluster/streams/*` calls.
+    pub fn set_streams(&self, streams: Arc<crate::engine::log::Streams>) {
+        let _ = self.streams.set(streams);
+    }
+
+    fn streams(&self) -> Result<&Arc<crate::engine::log::Streams>, TabaError> {
+        self.streams.get().ok_or_else(TabaError::route_not_found)
     }
 
     /// Clears the local state when the node comes back from the drain as a new node: definitions, tokens, messages
@@ -480,6 +497,16 @@ impl Replication {
             Request::RestoreState => self.recovery.serve_state(),
             Request::RestoreDecided => self.recovery.serve_decided().await,
             Request::RestoreForce => self.recovery.serve_force().await,
+            Request::StreamCall(body) => {
+                self.service.require_member(caller)?;
+                super::streams::serve_call(self.streams()?, body).await
+            }
+            Request::StreamFetch(fetch) => {
+                self.service.require_member(caller)?;
+                Ok(Response::StreamFetched(
+                    self.streams()?.serve_fetch_request(fetch).await,
+                ))
+            }
             _ => Err(TabaError::route_not_found()),
         }
     }

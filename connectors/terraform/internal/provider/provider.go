@@ -147,6 +147,7 @@ func (p *tabaProvider) Resources(_ context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		newQueueResource,
 		newDistributorResource,
+		newStreamResource,
 		newTokenResource,
 	}
 }

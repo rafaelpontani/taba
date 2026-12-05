@@ -21,7 +21,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use taba_node::core::clock::Clock;
 
-use common::cluster::{TestCluster, settled};
+use common::cluster::{TestCluster, eventually, settled};
 use common::history::{Ack, Delivery, History, Outcome, Publish, Rng};
 
 const STD: &str = "chaos";
@@ -32,8 +32,11 @@ const DLQ: &str = "chaos-dlq";
 const DEAD: &str = "chaos-dlq-dead-letter";
 const MAX_DELIVERIES: u64 = 2;
 const GROUPS: [&str; 3] = ["g0", "g1", "g2"];
-/// How long the faults run (real time) in a run of the pull request.
-const CHAOS: Duration = Duration::from_millis(2500);
+/// How many faults a run of the pull request draws. Each one lasts until the clients went on for a drawn number of
+/// logical instants (two per call), not for a time: a slow machine does the same work under each fault.
+const FAULTS: usize = 12;
+/// The instants the consumers go through, with the network healed, before the wall clock jumps again.
+const SETTLE_STEP: u64 = 200;
 const CALL_TIMEOUT: Duration = Duration::from_secs(3);
 /// The pairs of `common::cluster::NO_VOTE`, and a `write.pending.ttl` of 10 s (monotonic, real time): twice the 5 s a call to a mute node waits, so
 /// no register whose commit is on the way expires, and short enough for a register left behind by a lost rollback to
@@ -381,15 +384,18 @@ async fn run(seed: u64) {
     // The nemesis.
     let mut rng = Rng::new(seed);
     let mut faults = Vec::new();
-    // The faults go on past `CHAOS` until a publication is confirmed: a run that starts with the primary of every first
-    // publication mute leaves each client waiting `CALL_TIMEOUT`, longer than `CHAOS`, and would end with nothing to
-    // check (seed 332081). Each fault impairs one node at most, so the next ones let a publication through.
-    let start = tokio::time::Instant::now();
-    while start.elapsed() < CHAOS
-        || (history.summary().published_ok == 0 && start.elapsed() < CHAOS * 8)
+    // The faults go on past `FAULTS` until a publication is confirmed: a run that starts with the primary of every first
+    // publication mute leaves each client waiting `CALL_TIMEOUT` and would end with nothing to check (seed 332081). Each
+    // fault impairs one node at most, so the next ones let a publication through.
+    while faults.len() < FAULTS
+        || (history.summary().published_ok == 0 && faults.len() < FAULTS * 8)
     {
         faults.push(fault(&mut rng, &cluster));
-        tokio::time::sleep(Duration::from_millis(100 + rng.below(200))).await;
+        let until = history.ticks() + 100 + rng.below(200);
+        eventually("the clients to go on under the fault", || {
+            history.ticks() >= until
+        })
+        .await;
     }
 
     // The end of the faults: the clients stop publishing, the network heals and the consumers get everything.
@@ -404,7 +410,8 @@ async fn run(seed: u64) {
         // clock moves: an `advance` would also expire, in a fraction of a real second, the registers whose commit is
         // still on the way to a node that was mute (it waits for the call's 5 s), and that is not a real stall (KI-010).
         cluster.clock.jump(Duration::from_secs(8));
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        let until = history.ticks() + SETTLE_STEP;
+        eventually("the consumers to go on", || history.ticks() >= until).await;
     }
     stop_consuming.store(true, Ordering::SeqCst);
     for task in consumers {

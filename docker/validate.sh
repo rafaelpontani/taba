@@ -8,7 +8,9 @@
 #      publishing and consuming go on with two nodes, and the node returns as a new node (`docker compose start`);
 #   4. the orderly exit of another node (`docker compose stop`, which triggers the drain) and its return;
 #   5. at no point is a published message (acknowledged by the quorum) lost: at the end, the set of
-#      confirmed messages is exactly the published one;
+#      confirmed messages is exactly the published one; the same for a stream of 3 partitions (doc 53) published
+#      through the crash and the drain: a consumer group reads every record, and every partition's log holds each
+#      record exactly once;
 #   6. the S3 backup (the Compose SeaweedFS): `POST /cluster/stop`, the nodes' disks wiped, the
 #      cluster starts again and the published messages come back from the bucket.
 #
@@ -48,9 +50,10 @@ active_members() { taba_active_members; }
 taba_require_docker
 
 PUBLISHED="$(mktemp)"; ACKED="$(mktemp)"
+STREAM_PUBLISHED="$(mktemp)"; STREAM_READ="$(mktemp)"
 cleanup() {
   local status=$?
-  rm -f "$PUBLISHED" "$ACKED"
+  rm -f "$PUBLISHED" "$ACKED" "$STREAM_PUBLISHED" "$STREAM_READ"
   taba_teardown "$status" || true
   exit "$status"
 }
@@ -62,6 +65,16 @@ publish_many() {
   for n in $(seq 1 "$count"); do
     cli publish "$topic" --text "$prefix-$n" --id-only >/dev/null || die "publish $prefix-$n to $topic"
     echo "$prefix-$n" >> "$PUBLISHED"
+  done
+}
+
+# Publishes "$2" records "$1-N" to the stream validation-stream, each with the key k-N (so they spread over the
+# partitions), and records each one in $STREAM_PUBLISHED. The answer comes when the quorum has the record.
+publish_records() {
+  local prefix="$1" count="$2" n
+  for n in $(seq 1 "$count"); do
+    cli publish validation-stream --text "$prefix-$n" --group-id "k-$n" --acks quorum --id-only >/dev/null       || die "publish $prefix-$n to validation-stream"
+    echo "$prefix-$n" >> "$STREAM_PUBLISHED"
   done
 }
 
@@ -111,12 +124,17 @@ step "Abrupt crash of taba-2 (docker compose kill)"
 cli topic create validation-crash --type queue >/dev/null
 publish_many before 30 validation-crash
 ok "30 messages published and confirmed by the quorum"
+cli topic create validation-stream --type stream --partitions 3 >/dev/null
+publish_records before 30
+ok "30 records published to a stream of 3 partitions"
 
 taba_kill taba-2
 taba_wait_members 2 120
 
 publish_many during 10 validation-crash
 ok "10 messages published with two nodes"
+publish_records during 10
+ok "10 records published to the stream with two nodes"
 consume_until validation-crash "$ACKED" 120 has_lines "$ACKED" 10 \
   || die "consuming with two nodes returned fewer than 10 messages"
 ok "consuming goes on with two nodes ($(wc -l < "$ACKED") acknowledged so far)"
@@ -128,6 +146,7 @@ taba_wait_stable 240
 
 step "Orderly exit of taba-1 (docker compose stop, with drain)"
 publish_many drain 10 validation-crash
+publish_records drain 10
 taba_stop taba-1
 taba_wait_members 2 120
 taba_start taba-1
@@ -145,6 +164,33 @@ if ! diff -q /tmp/taba-published.txt /tmp/taba-acked.txt >/dev/null; then
   die "the received set differs from the published one"
 fi
 ok "$(wc -l < /tmp/taba-published.txt) messages published, all received and acknowledged"
+
+step "No record of the stream was lost or written twice"
+# Every partition's log, read from its first offset: each published record exactly once.
+: > /tmp/taba-stream-log.txt
+for partition in 0 1 2; do
+  cli consume validation-stream --partition "$partition" --offset 0 --max 10000 -o raw >> /tmp/taba-stream-log.txt     || die "reading partition $partition of the stream"
+done
+sort "$STREAM_PUBLISHED" > /tmp/taba-stream-published.txt
+sort /tmp/taba-stream-log.txt > /tmp/taba-stream-log-sorted.txt
+if ! diff -q /tmp/taba-stream-published.txt /tmp/taba-stream-log-sorted.txt >/dev/null; then
+  echo "published and not in the log (<), or in the log more than once or not published (>):" >&2
+  diff /tmp/taba-stream-published.txt /tmp/taba-stream-log-sorted.txt >&2 || true
+  die "the stream's log differs from what was published"
+fi
+ok "$(wc -l < /tmp/taba-stream-published.txt) records published, each in the log exactly once"
+# A consumer group reads them all, committing as it goes.
+group_read() {
+  local deadline=$((SECONDS + 120)) out
+  until has_all "$STREAM_PUBLISHED" "$STREAM_READ"; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    out="$(cli consume validation-stream --consumer-group validation --consumer-id v1 --auto-offset-reset earliest       --max 100 --wait 3 --ack -o raw)" || return 1
+    [ -n "$out" ] && printf '%s
+' "$out" >> "$STREAM_READ"
+  done
+}
+group_read || die "the consumer group did not read every record: $(comm -23 /tmp/taba-stream-published.txt <(sort -u "$STREAM_READ") | head -5)"
+ok "a consumer group read all $(sort -u "$STREAM_READ" | wc -l) records"
 
 # --- 6. S3 backup (SeaweedFS) ------------------------------------------------------------------------
 

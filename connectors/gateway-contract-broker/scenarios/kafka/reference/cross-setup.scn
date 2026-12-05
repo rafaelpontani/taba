@@ -1,0 +1,7 @@
+# Cross-language, step 1 (one driver): the topic every language produces to, one per language.
+createTopic name={p}-x-csharp partitions=1
+createTopic name={p}-x-java partitions=1
+createTopic name={p}-x-rust partitions=1
+createTopic name={p}-x-go partitions=1
+createTopic name={p}-x-python partitions=1
+createTopic name={p}-x-node partitions=1

@@ -29,6 +29,7 @@ async fn harness() -> Harness {
     ));
     topics
         .create(CreateTopic {
+            stream: Default::default(),
             name: "orders".into(),
             kind: Kind::Queue,
             tags: None,
@@ -346,18 +347,14 @@ async fn a_register_whose_check_fails_releases_the_message() {
     assert_eq!(h.replica.pending(), 0, "a refused register leaves nothing");
 
     // A register whose caller gave up (the future dropped in the middle of the check) leaves nothing either.
-    let dropped = tokio::time::timeout(
-        Duration::from_millis(20),
-        h.replica.register(
-            "op-2",
-            "orders",
-            &message,
-            Action::Ack,
-            std::future::pending(),
-        ),
-    )
-    .await;
-    assert!(dropped.is_err());
+    let (reached, checking) = tokio::sync::oneshot::channel();
+    tokio::select! {
+        _ = h.replica.register("op-2", "orders", &message, Action::Ack, async move {
+            reached.send(()).unwrap();
+            std::future::pending().await
+        }) => panic!("the check never ends"),
+        signal = checking => signal.expect("the register reached its check"),
+    }
     assert_eq!(h.replica.pending(), 0);
 
     h.replica

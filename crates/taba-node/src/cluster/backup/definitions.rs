@@ -223,9 +223,11 @@ impl Backup {
         let mut failed = Vec::new();
         for (name, id) in pending {
             let mut ok = true;
+            self.forget_stream(&id);
             for prefix in [
                 keys::segments_prefix(&name, &id),
                 keys::journals_prefix(&name, &id),
+                keys::stream_prefix(&name, &id),
             ] {
                 let listed = self.store.list(&prefix).await;
                 self.note("LIST of the removed topic", &listed);

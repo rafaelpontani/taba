@@ -34,6 +34,7 @@ fn harness() -> Harness {
 
 fn queue(name: &str) -> CreateTopic {
     CreateTopic {
+        stream: Default::default(),
         name: name.into(),
         kind: Kind::Queue,
         tags: None,
@@ -49,6 +50,7 @@ fn queue(name: &str) -> CreateTopic {
 
 fn distributor(name: &str, prefixes: &[&str]) -> CreateTopic {
     CreateTopic {
+        stream: Default::default(),
         kind: Kind::Distributor,
         prefixes: Some(prefixes.iter().map(|p| (*p).to_owned()).collect()),
         ..queue(name)
@@ -92,6 +94,7 @@ async fn a_volatile_queue_without_idle_timeout_gets_the_default() {
     let created = h
         .topics
         .create(CreateTopic {
+            stream: Default::default(),
             volatile: Some(true),
             ..queue("v")
         })
@@ -101,6 +104,7 @@ async fn a_volatile_queue_without_idle_timeout_gets_the_default() {
     let own = h
         .topics
         .create(CreateTopic {
+            stream: Default::default(),
             volatile: Some(true),
             idle_timeout: Some(60),
             ..queue("w")
@@ -189,6 +193,7 @@ async fn name_and_tags_are_validated_with_the_field_in_details() {
     assert_eq!(err.code, ErrorCode::ValidationReservedName);
 
     let bad_tags = CreateTopic {
+        stream: Default::default(),
         tags: Some([("k".to_owned(), "a b".to_owned())].into()),
         ..queue("t")
     };
@@ -210,6 +215,7 @@ async fn tags_at_the_limits_are_accepted_and_come_back_in_the_topic() {
     let created = h
         .topics
         .create(CreateTopic {
+            stream: Default::default(),
             tags: Some(at_the_limit.clone()),
             ..queue("tagged")
         })
@@ -229,6 +235,7 @@ async fn tags_at_the_limits_are_accepted_and_come_back_in_the_topic() {
         let err = h
             .topics
             .create(CreateTopic {
+                stream: Default::default(),
                 tags: Some(tags),
                 ..queue("refused")
             })
@@ -262,6 +269,7 @@ async fn fields_that_do_not_apply_to_the_type_are_refused() {
         assert_eq!(err.details[0].field, field);
     }
     let queue_with_prefixes = CreateTopic {
+        stream: Default::default(),
         prefixes: Some(vec!["p".into()]),
         ..queue("q")
     };
@@ -270,6 +278,7 @@ async fn fields_that_do_not_apply_to_the_type_are_refused() {
         ErrorCode::ValidationNotApplicable
     );
     let idle_without_volatile = CreateTopic {
+        stream: Default::default(),
         idle_timeout: Some(100),
         ..queue("q")
     };
@@ -321,11 +330,13 @@ async fn max_message_bytes_may_exceed_the_default_but_not_the_hard_limit() {
         ..rules()
     });
     let big = CreateTopic {
+        stream: Default::default(),
         max_message_bytes: Some(8_000_000),
         ..queue("a")
     };
     h.topics.create(big).await.unwrap();
     let too_big = CreateTopic {
+        stream: Default::default(),
         max_message_bytes: Some(10_000_001),
         ..queue("b")
     };
@@ -334,6 +345,7 @@ async fn max_message_bytes_may_exceed_the_default_but_not_the_hard_limit() {
         ErrorCode::ValidationMaxBytesAboveHardLimit
     );
     let zero = CreateTopic {
+        stream: Default::default(),
         max_message_bytes: Some(0),
         ..queue("c")
     };
@@ -357,6 +369,7 @@ async fn distributor_prefixes_are_validated() {
 async fn patch_changes_only_what_is_sent_and_tags_replace_the_whole_map() {
     let h = harness();
     let created = CreateTopic {
+        stream: Default::default(),
         tags: Some([("a".to_owned(), "1".to_owned())].into()),
         ttl: Some(100),
         ..queue("orders")
@@ -389,6 +402,7 @@ async fn patch_changes_only_what_is_sent_and_tags_replace_the_whole_map() {
 async fn patch_null_returns_to_the_cluster_default() {
     let h = harness();
     let created = CreateTopic {
+        stream: Default::default(),
         ttl: Some(100),
         max_deliveries: Some(3),
         max_message_bytes: Some(1000),
@@ -514,6 +528,7 @@ async fn unknown_topics_are_404_and_dead_letters_are_read_only() {
 async fn the_dead_letter_is_derived_from_its_queue_and_never_stored() {
     let h = harness();
     let source = CreateTopic {
+        stream: Default::default(),
         tags: Some([("time".to_owned(), "fin".to_owned())].into()),
         ttl: Some(500),
         fifo: Some(true),
@@ -764,6 +779,7 @@ async fn changing_the_default_ttl_affects_the_queues_without_their_own_ttl_only(
     let h = harness();
     h.topics.create(queue("plain")).await.unwrap();
     let own = CreateTopic {
+        stream: Default::default(),
         ttl: Some(100),
         ..queue("own")
     };
@@ -897,6 +913,7 @@ async fn put_replaces_the_mutable_fields_and_what_is_absent_goes_back_to_the_def
     let (created, _) = put(
         &h,
         CreateTopic {
+            stream: Default::default(),
             ttl: Some(60),
             max_deliveries: Some(3),
             tags: Some([("team".to_owned(), "a".to_owned())].into()),
@@ -908,6 +925,7 @@ async fn put_replaces_the_mutable_fields_and_what_is_absent_goes_back_to_the_def
     let (changed, outcome) = put(
         &h,
         CreateTopic {
+            stream: Default::default(),
             max_message_bytes: Some(1024),
             ..queue("orders")
         },
@@ -948,6 +966,7 @@ async fn put_with_another_type_fifo_or_volatile_is_refused_naming_each_field() {
         .topics
         .put(
             CreateTopic {
+                stream: Default::default(),
                 fifo: Some(true),
                 volatile: Some(true),
                 ..queue("orders")
@@ -979,6 +998,7 @@ async fn put_with_recreate_always_gives_a_new_id_with_the_new_shape() {
         .topics
         .put(
             CreateTopic {
+                stream: Default::default(),
                 fifo: Some(true),
                 ..queue("orders")
             },
@@ -995,6 +1015,7 @@ async fn put_with_recreate_always_gives_a_new_id_with_the_new_shape() {
     let (same, outcome) = put(
         &h,
         CreateTopic {
+            stream: Default::default(),
             fifo: Some(true),
             ..queue("orders")
         },
@@ -1050,11 +1071,13 @@ async fn needs_recreate_names_the_current_id_only_when_an_immutable_field_differ
     assert_eq!(h.topics.needs_recreate(&queue("orders")).unwrap(), None);
     let (created, _) = put(&h, queue("orders"), Recreate::Never).await;
     let ttl = CreateTopic {
+        stream: Default::default(),
         ttl: Some(60),
         ..queue("orders")
     };
     assert_eq!(h.topics.needs_recreate(&ttl).unwrap(), None);
     let volatile = CreateTopic {
+        stream: Default::default(),
         volatile: Some(true),
         ..queue("orders")
     };
@@ -1089,6 +1112,7 @@ async fn put_validates_like_create_and_refuses_the_dead_letter_name() {
         .topics
         .put(
             CreateTopic {
+                stream: Default::default(),
                 ttl: Some(-1),
                 ..queue("orders")
             },
@@ -1098,4 +1122,85 @@ async fn put_validates_like_create_and_refuses_the_dead_letter_name() {
         .await
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::ValidationOutOfRange);
+}
+
+fn stream_with(name: &str, ttl: Option<i64>, stream: StreamOptions) -> CreateTopic {
+    CreateTopic {
+        kind: Kind::Stream,
+        ttl,
+        stream,
+        ..queue(name)
+    }
+}
+
+/// UC: UC-LOG-047
+#[tokio::test]
+async fn the_fields_of_a_compacted_and_of_a_tiered_stream_are_checked_together() {
+    let mut with_backup = rules();
+    with_backup.backup = true;
+    let h = harness_with(with_backup);
+    let policy = |value: &str| StreamOptions {
+        cleanup_policy: Some(value.into()),
+        ..StreamOptions::default()
+    };
+    let local = |ttl: Option<i64>, bytes: Option<i64>| StreamOptions {
+        local_ttl: ttl,
+        local_max_bytes: bytes,
+        ..StreamOptions::default()
+    };
+
+    let both = h
+        .topics
+        .create(stream_with("both", Some(100), policy("delete,compact")))
+        .await;
+    assert!(both.is_ok());
+    assert_eq!(
+        h.topics.get("both").unwrap().to_json()["cleanupPolicy"],
+        "compact,delete"
+    );
+    // A stream that is only compacted keeps every key: no retention by age.
+    assert_eq!(
+        code(
+            h.topics
+                .create(stream_with("c", Some(100), policy("compact")))
+        )
+        .await,
+        ErrorCode::ValidationNotApplicable
+    );
+    assert!(
+        h.topics
+            .create(stream_with("c", None, policy("compact")))
+            .await
+            .is_ok()
+    );
+    let compacted_and_tiered = StreamOptions {
+        local_ttl: Some(10),
+        ..policy("compact")
+    };
+    assert_eq!(
+        code(
+            h.topics
+                .create(stream_with("ct", None, compacted_and_tiered))
+        )
+        .await,
+        ErrorCode::ValidationNotApplicable
+    );
+    // What stays on disk is less than what is retained.
+    assert_eq!(
+        code(
+            h.topics
+                .create(stream_with("t", Some(100), local(Some(100), None)))
+        )
+        .await,
+        ErrorCode::ValidationOutOfRange
+    );
+    assert!(
+        h.topics
+            .create(stream_with("t", Some(100), local(Some(10), Some(4096))))
+            .await
+            .is_ok()
+    );
+    let json = h.topics.get("t").unwrap().to_json();
+    assert_eq!(json["localTtl"], 10);
+    assert_eq!(json["localMaxBytes"], 4096);
 }

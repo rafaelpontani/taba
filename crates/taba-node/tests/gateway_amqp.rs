@@ -6,12 +6,10 @@
 
 mod common;
 
-use std::time::Duration;
-
 use common::TestNode;
 use serde_json::Value;
 use taba_node::gateway::amqp::codec::{
-    ContentHeader, FRAME_BODY, FRAME_HEADER, FRAME_METHOD, Frame, Method, PROTOCOL_HEADER,
+    ContentHeader, FRAME_BODY, FRAME_HEADER, FRAME_METHOD, Field, Frame, Method, PROTOCOL_HEADER,
     Properties, Reader, Table, Writer,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -62,7 +60,7 @@ impl Client {
                 return Some(frame);
             }
             let mut chunk = [0u8; 8192];
-            let n = tokio::time::timeout(Duration::from_secs(10), self.stream.read(&mut chunk))
+            let n = tokio::time::timeout(common::events::SAFETY_NET, self.stream.read(&mut chunk))
                 .await
                 .expect("the server answers")
                 .ok()?;
@@ -409,6 +407,112 @@ async fn a_message_published_by_amqp_is_read_by_amqp_and_by_the_native_api() {
     got.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(got[0], (b"plain".to_vec(), Properties::default()));
     assert_eq!(got[1], (b"rich".to_vec(), with_headers));
+}
+
+/// A `basic.consume` of a stream queue from `first`, after a `basic.qos`.
+async fn consume_from_first(client: &mut Client, queue: &str, prefetch: u16) {
+    let mut qos = Writer::method(60, 10);
+    qos.long(0).short(prefetch).bit(false);
+    client.send(1, qos).await;
+    let ok = client.method().await;
+    assert_eq!((ok.class, ok.method), (60, 11));
+    let mut consume = Writer::method(60, 20);
+    consume
+        .short(0)
+        .shortstr(queue)
+        .shortstr("reader")
+        .bit(false)
+        .bit(false)
+        .bit(false)
+        .bit(false)
+        .table(&Table::from([(
+            "x-stream-offset".into(),
+            Field::string("first"),
+        )]));
+    client.send(1, consume).await;
+    let ok = client.method().await;
+    assert_eq!((ok.class, ok.method), (60, 21));
+}
+
+/// The next `basic.deliver`: its tag, its `x-stream-offset` and its body.
+async fn delivery(client: &mut Client) -> (u64, Option<i64>, Vec<u8>) {
+    let deliver = client.method().await;
+    assert_eq!((deliver.class, deliver.method), (60, 60));
+    let mut args = deliver.args();
+    args.shortstr().unwrap();
+    let tag = args.longlong().unwrap();
+    let header = ContentHeader::decode(&client.frame().await.unwrap().payload).unwrap();
+    let mut body = Vec::new();
+    while (body.len() as u64) < header.body_size {
+        body.extend_from_slice(&client.frame().await.unwrap().payload);
+    }
+    let offset = header
+        .properties
+        .headers
+        .as_ref()
+        .and_then(|h| h.get("x-stream-offset"))
+        .and_then(Field::as_i64);
+    (tag, offset, body)
+}
+
+/// UC: UC-GTW-049, UC-GTW-050
+#[tokio::test]
+async fn a_stream_queue_is_read_by_offset_with_the_prefetch_as_credit() {
+    let node = amqp_node().await;
+    let mut client = Client::connect(&node).await;
+    client.open("guest", "/").await;
+    client.channel(1).await;
+    let mut declare = Writer::method(50, 10);
+    declare
+        .short(0)
+        .shortstr("events")
+        .bit(false)
+        .bit(true)
+        .bit(false)
+        .bit(false)
+        .bit(false)
+        .table(&Table::from([(
+            "x-queue-type".into(),
+            Field::string("stream"),
+        )]));
+    client.send(1, declare).await;
+    let declared = client.method().await;
+    assert_eq!((declared.class, declared.method), (50, 11));
+    client.confirms(1).await;
+    for body in [b"s0", b"s1", b"s2"] {
+        client
+            .publish_confirmed(1, "events", body, Properties::default())
+            .await;
+    }
+
+    consume_from_first(&mut client, "events", 2).await;
+    let first = delivery(&mut client).await;
+    let second = delivery(&mut client).await;
+    assert_eq!((first.1, first.2.as_slice()), (Some(0), b"s0".as_slice()));
+    assert_eq!((second.1, second.2.as_slice()), (Some(1), b"s1".as_slice()));
+    // The third one waits for credit: an ack gives it back.
+    let mut ack = Writer::method(60, 80);
+    ack.longlong(first.0).bit(false);
+    client.send(1, ack).await;
+    let third = delivery(&mut client).await;
+    assert_eq!((third.1, third.2.as_slice()), (Some(2), b"s2".as_slice()));
+
+    // The records stay in the stream: the native API reads all of them after the ack.
+    let page: Value = node
+        .client_get("/topics/events/messages?partition=0&from=earliest&maxMessages=10")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(page["messages"].as_array().unwrap().len(), 3, "{page}");
+
+    // `basic.get` is not a way to read a stream.
+    let mut get = Writer::method(60, 70);
+    get.short(0).shortstr("events").bit(false);
+    client.send(1, get).await;
+    let close = client.method().await;
+    assert_eq!((close.class, close.method), (10, 50));
+    assert_eq!(close.args().short().unwrap(), 540);
 }
 
 /// UC: UC-GTW-033

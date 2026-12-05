@@ -21,9 +21,73 @@ pub struct QueueSpec {
     pub max_deliveries: Option<u64>,
 }
 
+/// Stream settings (doc 53). `None` in `max_message_bytes`, `ttl` and `max_bytes` means "the default applies"
+/// (`null` in the JSON); `max_bytes` without a value is no limit by size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamSpec {
+    /// 1 to 1000; only goes up.
+    pub partitions: u32,
+    pub max_message_bytes: Option<u64>,
+    /// Retention by time, in seconds.
+    pub ttl: Option<u64>,
+    /// Retention by size, per partition, in bytes.
+    pub max_bytes: Option<u64>,
+    /// What happens to old records (D327). Chosen when the stream is created.
+    pub cleanup: CleanupPolicy,
+    /// Tiered storage (D300): the disk keeps only the records newer than this, in seconds; older ones are read from
+    /// the bucket.
+    pub local_ttl: Option<u64>,
+    /// Tiered storage: the disk keeps only about this many bytes per partition.
+    pub local_max_bytes: Option<u64>,
+}
+
+/// What a stream does with old records (D327), as Kafka's `cleanup.policy`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CleanupPolicy {
+    /// `ttl` and `maxBytes` remove the oldest segments.
+    #[default]
+    Delete,
+    /// Compaction keeps the newest record of each key; nothing is removed by age or size.
+    Compact,
+    /// Both.
+    CompactDelete,
+}
+
+impl CleanupPolicy {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Delete => "delete",
+            Self::Compact => "compact",
+            Self::CompactDelete => "compact,delete",
+        }
+    }
+
+    /// The policy of a text, in either order for the combined one.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "delete" => Some(Self::Delete),
+            "compact" => Some(Self::Compact),
+            "compact,delete" | "delete,compact" => Some(Self::CompactDelete),
+            _ => None,
+        }
+    }
+
+    /// Records of the stream need a key, and the log is compacted.
+    pub const fn compacts(self) -> bool {
+        matches!(self, Self::Compact | Self::CompactDelete)
+    }
+
+    /// Old segments go by `ttl` and `maxBytes`.
+    pub const fn deletes(self) -> bool {
+        matches!(self, Self::Delete | Self::CompactDelete)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Spec {
     Queue(QueueSpec),
+    /// A partitioned log read by offset (doc 53).
+    Stream(StreamSpec),
     /// `targets`: the exact targets with their rule (doc 16, "Routing by key"); empty is a distributor of prefixes only.
     Distributor {
         prefixes: Vec<String>,
@@ -44,15 +108,27 @@ impl TopicDefinition {
     pub fn queue(&self) -> Option<&QueueSpec> {
         match &self.spec {
             Spec::Queue(q) => Some(q),
-            Spec::Distributor { .. } => None,
+            Spec::Distributor { .. } | Spec::Stream(_) => None,
         }
+    }
+
+    pub fn stream(&self) -> Option<&StreamSpec> {
+        match &self.spec {
+            Spec::Stream(s) => Some(s),
+            Spec::Queue(_) | Spec::Distributor { .. } => None,
+        }
+    }
+
+    /// A destination a distributor can reach: a queue or a stream.
+    pub fn is_destination(&self) -> bool {
+        matches!(self.spec, Spec::Queue(_) | Spec::Stream(_))
     }
 
     /// A distributor's exact targets; `None` on a queue.
     pub fn targets(&self) -> Option<&[Target]> {
         match &self.spec {
             Spec::Distributor { targets, .. } => Some(targets),
-            Spec::Queue(_) => None,
+            Spec::Queue(_) | Spec::Stream(_) => None,
         }
     }
 
@@ -60,7 +136,7 @@ impl TopicDefinition {
     pub fn prefixes(&self) -> Option<&[String]> {
         match &self.spec {
             Spec::Distributor { prefixes, .. } => Some(prefixes),
-            Spec::Queue(_) => None,
+            Spec::Queue(_) | Spec::Stream(_) => None,
         }
     }
 
@@ -68,6 +144,7 @@ impl TopicDefinition {
         match self.spec {
             Spec::Queue(_) => "queue",
             Spec::Distributor { .. } => "distributor",
+            Spec::Stream(_) => "stream",
         }
     }
 
@@ -101,6 +178,15 @@ impl TopicDefinition {
                 m.insert("maxMessageBytes".into(), json!(q.max_message_bytes));
                 m.insert("ttl".into(), json!(q.ttl));
                 m.insert("maxDeliveries".into(), json!(q.max_deliveries));
+            }
+            Spec::Stream(st) => {
+                m.insert("partitions".into(), json!(st.partitions));
+                m.insert("maxMessageBytes".into(), json!(st.max_message_bytes));
+                m.insert("ttl".into(), json!(st.ttl));
+                m.insert("maxBytes".into(), json!(st.max_bytes));
+                m.insert("cleanupPolicy".into(), json!(st.cleanup.as_str()));
+                m.insert("localTtl".into(), json!(st.local_ttl));
+                m.insert("localMaxBytes".into(), json!(st.local_max_bytes));
             }
         }
         Value::Object(m)
@@ -171,6 +257,24 @@ impl TopicDefinition {
                     Some(_) => return Err("`targets` is not a list".into()),
                 },
             },
+            "stream" => Spec::Stream(StreamSpec {
+                partitions: opt_u64("partitions")?
+                    .and_then(|p| u32::try_from(p).ok())
+                    .filter(|p| *p >= 1)
+                    .ok_or("`partitions` is missing or invalid")?,
+                max_message_bytes: opt_u64("maxMessageBytes")?,
+                ttl: opt_u64("ttl")?,
+                max_bytes: opt_u64("maxBytes")?,
+                cleanup: match obj.get("cleanupPolicy") {
+                    None | Some(Value::Null) => CleanupPolicy::Delete,
+                    Some(v) => v
+                        .as_str()
+                        .and_then(CleanupPolicy::parse)
+                        .ok_or("`cleanupPolicy` is invalid")?,
+                },
+                local_ttl: opt_u64("localTtl")?,
+                local_max_bytes: opt_u64("localMaxBytes")?,
+            }),
             other => return Err(format!("unknown type `{other}`")),
         };
         Ok(Self {

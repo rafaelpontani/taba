@@ -428,8 +428,9 @@ const OPS = {
     result.messageCount = msg.fields.messageCount;
     return result;
   },
-  async consume(p) {
-    return consumed(await collect(p.queue, Number(p.count), Number(p.timeout), b(p, 'noAck')));
+  async consume(p, raw, v) {
+    const args = nullIfEmpty(fieldTable(items(raw.args || '', v)));
+    return consumed(await collect(p.queue, Number(p.count), Number(p.timeout), b(p, 'noAck'), args));
   },
   async drainAll(p) {
     const want = Number(p.count);
@@ -495,11 +496,11 @@ async function publishOne(exchange, key, body, props, mandatory) {
 
 // Consumes until `count` deliveries arrive or `timeout` seconds pass; the consumer is cancelled at the end and the
 // deliveries stay unacknowledged (RabbitMQ does not requeue what a cancelled consumer holds).
-async function collect(queue, count, timeout, noAck) {
+async function collect(queue, count, timeout, noAck, args) {
   const ch = await channel();
   const got = [];
   let wake = null;
-  const r = await amqpCall(() => ch.consume(queue, (msg) => { if (msg) { got.push(msg); if (wake) wake(); } }, { noAck }));
+  const r = await amqpCall(() => ch.consume(queue, (msg) => { if (msg) { got.push(msg); if (wake) wake(); } }, args ? { noAck, arguments: args } : { noAck }));
   const deadline = Date.now() + timeout * 1000;
   while (got.length < count && Date.now() < deadline && !STATE.chClosed) {
     await new Promise((resolve) => { wake = resolve; setTimeout(resolve, Math.min(200, Math.max(0, deadline - Date.now()))); });

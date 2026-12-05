@@ -12,6 +12,9 @@
             "taba_queue": {
                 "current": "taba:index/queue:Queue"
             },
+            "taba_stream": {
+                "current": "taba:index/stream:Stream"
+            },
             "taba_token": {
                 "current": "taba:index/token:Token",
                 "fields": {
@@ -90,6 +93,7 @@
         "resources": {
             "taba_distributor": {},
             "taba_queue": {},
+            "taba_stream": {},
             "taba_token": {}
         }
     }

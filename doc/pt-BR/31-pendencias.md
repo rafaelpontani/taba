@@ -3,7 +3,7 @@ título: Pendências
 resumo: Tudo o que continua em aberto no projeto — dúvidas de design (D…), problemas de lógica, risco ou limite (PRB-…) e os limites conhecidos, cada um com a evidência.
 tipo: referência
 status: parcial
-verificado-em: 2026-12-03 @ a5d95b8
+verificado-em: 2026-12-05 @ ac45aee
 fontes: [crates/taba-node/src, connectors, doc/pt-BR/30-decisoes.md]
 ---
 
@@ -169,6 +169,41 @@ Achados ao montar o site ([24-convencoes.md](24-convencoes.md#site-da-documenta�
 |---|---|---|
 | **PRB-124** | **Os tutoriais não têm cartões de caso de uso.** Os programas dos tutoriais 47 a 51 rodam contra um nó (`connectors/examples/run.sh`) e as páginas são conferidas contra eles, mas nenhum cartão `UC-…` os descreve e nenhum teste cita um, então o placar do `uc_coverage` não os conta. Uma linha `# UC:` em cada programa também apareceria no tutorial que o leitor copia | Um cartão por tutorial, numa área nova de casos de uso, citado por uma linha do `run.sh`, com o `uc_coverage` lendo também os `.sh` de `connectors/examples/` |
 | **PRB-125** | **O site roda o VitePress 1.6.4 sobre um Vite com que ele não foi lançado.** O VitePress 1.x pede o Vite 5, cuja última versão tem avisos abertos (`esbuild` e `vite`, todos do servidor de desenvolvimento); o `site/package.json` força o Vite 6.4.6 por `overrides`, que não tem nenhum. O build, o `npm run dev`, a troca de idioma e as abas de código foram conferidos com ele, mas uma atualização do VitePress pode não aceitá-lo | Tirar o `overrides` quando sair um VitePress 2 final (o `next` é `2.0.0-alpha`, sobre o Vite 8), e conferir então no navegador o build, a troca de idioma e as abas de código |
+
+## Tópicos do tipo stream (problemas e limites novos)
+
+Achados ao planejar e construir as cinco primeiras fases do tipo stream ([53-streams.md](53-streams.md), D287 a D309). Cada fase ainda por fazer (conectores, backup em S3 e armazenamento em camadas, gateway Kafka, fila stream do AMQP) está no roadmap.
+
+| Código | Efeito | Proposta |
+|---|---|---|
+| **PRB-130** | **Log grande e reinício.** Um nó que volta com o mesmo disco mantém suas partições e copia só o que falta, mas um nó que volta com o disco vazio copia de novo cada partição que possui, dos primários, todas ao mesmo tempo | Um teste medido com um log de 1 GB do que trafega entre os nós; os limites da PRB-131 para a cópia |
+| **PRB-131** | **Cada nó que entra move cerca de 1/N das partições**, e a cópia disputa disco e rede com os clientes: a tomada de liderança e o fetch não têm limite de taxa | Um limite de cópia (`stream.replica.catch-up.*`), medido com o benchmark |
+| **PRB-132** | **Uma chave muito usada concentra a carga numa partição e num nó** | Igual ao Kafka; uma taxa por partição entre as métricas |
+| **PRB-133** | **O cache de páginas do sistema operacional fica fora do `memory.limit`**: os segmentos são lidos por ele | Dimensionamento escrito na documentação do chart e da configuração |
+| **PRB-134** | **Com `acks=leader` ou `none`, um registro respondido some se o primário cair antes de uma réplica buscá-lo** | Escolha do produtor; os docs 11 e 37 devem dizer que um consumidor nunca o leu (só registros confirmados são lidos) |
+| **PRB-135** | **Primários pelo hash do anel: com poucas partições, um nó pode liderar mais que os outros** (3 partições em 3 nós: uma em cada em só 22 % dos anéis) | Medido no benchmark; a documentação recomenda mais partições que nós; revisto se o benchmark mostrar o gargalo |
+| **PRB-136** | **Um primário novo copia antes de liderar, então as escritas nas suas partições esperam durante a cópia (D290 não seguida).** O plano (D290) mantinha o dono anterior liderando até o novo alcançar como réplica atrasada. A implementação copia do nó mais adiantado antes da primeira escrita (`engine/log/takeover.rs`); uma escrita que espera mais que `write.commit-timeout` é `503 stream.primary-unavailable` com `Retry-After`. Com partições grandes, uma entrada segura as escritas pelo tempo da cópia | **A D290 continua aberta**: manter o dono anterior liderando (o anel precisaria de um passo "líder até ficar pronto" por partição), ou manter a cópia e torná-la rápida (PRB-130, PRB-131). Decidir com o benchmark de uma entrada sob carga |
+| **PRB-137** | **O fetch entre nós trafega como JSON com base64** (`POST /cluster/streams/fetch`): um terço a mais de bytes e uma codificação por lote | Um corpo binário (os lotes como estão em disco, com um cabeçalho pequeno), medido com o benchmark |
+| **PRB-138** | **As estatísticas e as métricas de tópico tratam um stream como distribuidor.** `GET /stats/topics` e as métricas de tópico contam um tópico sem fila como distribuidor, sem contadores; `GET /topics/{topic}/groups` responde que um distribuidor não tem grupos. O stream tem métricas próprias (`taba.stream.*`) e `GET /topics/{topic}/partitions` | Os contadores do stream (fim, confirmado, atraso dos grupos) em `/stats/topics` e uma resposta própria na rota de grupos |
+| **PRB-139** | **As pastas de um stream apagado enquanto um nó estava fora ficam no disco desse nó**, e não há teste de partida a frio do cluster inteiro com streams | Limpar, na partida do nó, as pastas cujo id de tópico não está nas definições; um teste de partida a frio em `tests/stream_cluster.rs` |
+| **PRB-142** | **A TUI não desenha o atraso de um stream por grupo de consumidores** (planejado com os conectores, STR-11). O monitor de um tópico amostra as estatísticas da fila; um stream tem as partições e os grupos só em `GET /topics/{topic}/partitions` e nas métricas `taba.stream.*`. `taba-cli topic partitions` mostra o atraso numa tabela | Uma amostra de `/partitions` no worker da TUI e uma linha por grupo (a soma do atraso dele nas partições) no monitor do tópico |
+| **PRB-149** | **O bucket de um stream compactado guarda todas as versões.** A compactação só roda nos discos: o que o bucket recebeu fica lá (um stream só `compact` nunca apaga um objeto), então o bucket cresce a cada escrita, e uma restauração traz as versões antigas de volta até a próxima passagem local | Compactar também no bucket: o primário reescreve os objetos antigos a partir dos segmentos compactados e apaga os que eles substituem |
+| **PRB-150** | **Os campos novos do stream só estão na API e no gateway Kafka.** Os conectores, o `taba-cli`, o conector Go, o Terraform e o Pulumi não definem `cleanupPolicy`, `localTtl` nem `localMaxBytes`, nem publicam um tombstone pelo nome | Incluir junto com as operações de stream dos outros conectores (fase 10), gerando de novo a documentação do provider e os SDKs do Pulumi |
+| **PRB-151** | **Uma leitura do bucket baixa o objeto inteiro** (até `backup.segment.max-bytes`), e o nó guarda só os quatro últimos: muitos leitores em offsets antigos diferentes baixam os mesmos objetos várias vezes | Leitura por `Range` com um índice pequeno por objeto, ou um cache com tamanho na configuração, medido no benchmark |
+| **PRB-152** | **Uma partição escrita de novo com o S3 fora, depois de perdidas todas as cópias.** Sem uma restauração, um nó a lidera com o que o cluster tem (nada) quando o S3 está sabidamente fora; quando o S3 volta, o bucket tem registros mais velhos nos mesmos offsets, e os novos abaixo do fim dele nunca são enviados | Restaurar com o S3 no ar (o que a restauração automática faz). Uma proposta: guardar o fim do bucket no cluster e recusar liderar abaixo dele enquanto o S3 não responder |
+
+## Gateway Kafka (problemas e limites novos)
+
+Encontrados ao construir o gateway Kafka ([39-gateway.md](39-gateway.md#kafka), D321 a D325).
+
+| Código | Efeito | Proposta |
+|---|---|---|
+| **PRB-143** | **Sem sessões de fetch e sem versões flexíveis** (KIP-227, KIP-482). Todo `Fetch` nomeia todas as partições e recebe todas de volta, e as versões são as anteriores à codificação flexível: um consumidor de muitas partições manda mais bytes por pedido do que com o Kafka | Sessões de fetch e as versões flexíveis de Produce e Fetch, medidas com o OMB (fase 10) |
+| **PRB-144** | **Um heartbeat por outro nó é um rebalanceamento.** Os membros de um grupo Kafka são conhecidos no nó que recebeu o `JoinGroup`; um client cuja conexão com o coordenador reabre pelo balanceador em outro nó recebe `UNKNOWN_MEMBER_ID` e entra de novo. Nada se perde, mas um balanceador que muda as conexões com frequência faz os grupos rebalancearem com frequência | Guardar os membros Kafka no grupo do motor de streams (no primário da partição 0, como os membros nativos), para qualquer nó responder um heartbeat |
+| **PRB-145** | **As APIs de administração e de monitoramento não são atendidas**: `DescribeGroups`, `ListGroups`, `DescribeConfigs`, `AlterConfigs`, `DeleteRecords`, `OffsetForLeaderEpoch`, `DescribeCluster`, as APIs de ACL e de cota. O `kafka-consumer-groups.sh`, o `kafka-configs.sh` e os consoles que as usam não funcionam; o `taba-cli topic partitions` mostra os grupos | Primeiro as APIs de grupos (a partir de `partition_info`), depois o `DescribeConfigs` a partir dos campos do stream |
+| **PRB-146** | **Um commit de um membro Kafka encerra as concessões dos membros nativos do mesmo grupo** naquela partição: o `OffsetCommit` grava o offset pelo reset do grupo. Um grupo dividido entre consumidores Kafka e HTTP vê o membro HTTP ler de novo a partir do offset confirmado | Uma rota de commit do motor que move o offset confirmado sem encerrar as concessões |
+| **PRB-147** | **Um client Kafka não produz num distribuidor** (D303): o `Metadata` mostra só streams, então um distribuidor que alcança vários streams não é um tópico do Kafka | Mostrar um distribuidor cujos alvos são todos streams como um tópico com as partições de um alvo, e mandar o lote para cada alvo |
+| **PRB-148** | **Cada consumidor AMQP de uma fila stream é um leitor próprio** que consulta a API de cliente: cada leitura conta no limite de taxa do token, `x-stream-offset: last` começa no último registro (no RabbitMQ, no último bloco) e o `queue.declare-ok` responde zero mensagens | Dar ao motor de stream uma sessão com entrega empurrada, como a das filas, e contar os registros |
 
 ## 1. Sem bloqueio
 
@@ -373,6 +408,12 @@ Podem ser respondidas **agora**, em qualquer ordem: não dependem de outra pergu
 - **Estado:** problema · **Tipo:** risco
 
 (risco, `cluster/transport/http`, `cluster/service`): o cluster reconhece quem chama pelo IP de origem da conexão, e o `Transport` HTTP não fixa o IP de saída. Num nó com várias interfaces (ou NAT), o sistema pode escolher um IP diferente do informado em `cluster.advertise-addresses`, e o par responde `403` `cluster.not-member` a um membro. Efeito: nó que não se comunica com os pares, sem erro claro. Proposta: com `cluster.advertise-addresses` explícito e local, fixar o IP de saída (`HttpTransport::bound_to` já existe, só os testes o usam); ou identificar o membro pelo certificado/`nodeId` em vez do IP.
+
+### PRB-154
+
+- **Estado:** problema · **Tipo:** limite
+
+**Os drivers de contrato AMQP fazem uma pausa depois de um erro do broker.** Os drivers Go e C# de `connectors/gateway-contract-broker/drivers/amqp` dormem 50 ms antes de perguntar à biblioteca cliente se o erro fechou o canal ou a conexão inteira: numa máquina carregada a biblioteca pode ainda não ter marcado, e a linha falha com o nível errado. **Proposta:** esperar o aviso de fechamento da biblioteca em cada driver, verificado com as suítes de broker contra o RabbitMQ e o Taba ([KI-046](36f-problemas-conhecidos.md#ki-046-testes-que-ainda-dependiam-de-tempo)).
 
 ### D121
 

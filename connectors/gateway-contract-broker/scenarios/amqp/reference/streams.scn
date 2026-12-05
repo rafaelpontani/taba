@@ -1,0 +1,60 @@
+# Stream queues (x-queue-type: stream) read through AMQP: declaration, publishing, consuming from an offset, the prefetch
+# as the only flow control, routing, properties and what a stream queue refuses. Reading never removes a record.
+declareQueue name={p}-stream durable=true args=x-queue-type:str:stream,x-max-age:str:7D,x-max-length-bytes:long:100000000 => queue={p}-stream
+declareQueue name={p}-stream durable=true args=x-queue-type:str:stream,x-max-age:str:7D,x-max-length-bytes:long:100000000 => queue={p}-stream
+confirmSelect
+publishMany exchange= key={p}-stream bodies=s0,s1,s2,s3,s4 => ok=5
+qos prefetch=10
+# From the start: every record in order, each delivery with its offset.
+consume queue={p}-stream count=5 timeout=15 args=x-stream-offset:str:first as=c1 => count=5 bodies=s0,s1,s2,s3,s4 header_x-stream-offset=0
+ackAll from=$c1 => count=5
+# From an offset.
+consume queue={p}-stream count=3 timeout=15 args=x-stream-offset:long:2 as=c2 => count=3 bodies=s2,s3,s4 header_x-stream-offset=2
+ackAll from=$c2 => count=3
+# Reading again: the records are still there after the acks.
+consume queue={p}-stream count=5 timeout=15 args=x-stream-offset:str:first as=c3 => count=5 bodies=s0,s1,s2,s3,s4
+ackAll from=$c3 => count=5
+# From a point in time and from an interval before now.
+consume queue={p}-stream count=5 timeout=15 args=x-stream-offset:timestamp:1700000000 as=c4 => count=5 bodies=s0,s1,s2,s3,s4
+ackAll from=$c4 => count=5
+consume queue={p}-stream count=5 timeout=15 args=x-stream-offset:str:1h as=c5 => count=5 bodies=s0,s1,s2,s3,s4
+ackAll from=$c5 => count=5
+# "next", the default, and an offset past the end: only what is published from now on.
+consume queue={p}-stream count=1 timeout=3 args=x-stream-offset:str:next => count=0
+consume queue={p}-stream count=1 timeout=3 => count=0
+consume queue={p}-stream count=1 timeout=3 args=x-stream-offset:long:1000 => count=0
+# nack and reject give the credit back and remove nothing.
+consume queue={p}-stream count=2 timeout=15 args=x-stream-offset:str:first as=c6 => count>=2
+nack tag=$c6.lastTag multiple=true requeue=false
+consume queue={p}-stream count=5 timeout=15 args=x-stream-offset:str:first as=c7 => count=5 bodies=s0,s1,s2,s3,s4
+ackAll from=$c7 => count=5
+# The prefetch is the flow control: with 2 and no ack, 2 records arrive.
+qos prefetch=2
+consume queue={p}-stream count=5 timeout=4 args=x-stream-offset:str:first as=c8 => count=2 bodies=s0,s1
+ackAll from=$c8 => count=2
+qos prefetch=10
+# Properties and headers are kept.
+publish exchange= key={p}-stream body={"order":1} contentType=application/json props=correlationId:corr-1,messageId:mid-1 headers=tenant:str:acme => confirmed=true
+consume queue={p}-stream count=1 timeout=15 args=x-stream-offset:long:5 as=c9 => count=1 body={"order":1} contentType=application/json prop_correlationId=corr-1 prop_messageId=mid-1 header_tenant=acme header_x-stream-offset=5
+ackAll from=$c9 => count=1
+# A stream bound to an exchange receives like any queue, next to a common queue.
+declareExchange name={p}-stream-ex type=fanout durable=true
+declareQueue name={p}-stream-side durable=true
+bindQueue queue={p}-stream exchange={p}-stream-ex
+bindQueue queue={p}-stream-side exchange={p}-stream-ex
+publish exchange={p}-stream-ex key=any body=routed => confirmed=true
+consume queue={p}-stream count=1 timeout=15 args=x-stream-offset:long:6 as=c10 => count=1 body=routed exchange={p}-stream-ex
+ackAll from=$c10 => count=1
+get queue={p}-stream-side noAck=true => body=routed
+deleteExchange name={p}-stream-ex
+deleteQueue queue={p}-stream-side
+# What a stream queue refuses.
+declareQueue name={p}-stream-transient args=x-queue-type:str:stream => error=406 closed=channel
+declareQueue name={p}-stream-auto durable=true autoDelete=true args=x-queue-type:str:stream => error=406 closed=channel
+declareQueue name={p}-stream durable=true => error=406 closed=channel
+consume queue={p}-stream count=1 timeout=3 args=x-stream-offset:str:first => error=406 closed=channel
+qos prefetch=10
+get queue={p}-stream => error=540 closed=connection
+qos prefetch=10
+consume queue={p}-stream count=1 timeout=3 noAck=true => error=540 closed=connection
+deleteQueue queue={p}-stream

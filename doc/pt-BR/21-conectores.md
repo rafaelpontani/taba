@@ -3,7 +3,7 @@ título: Conectores
 resumo: As bibliotecas de cliente do Taba — o contrato comum (as nove operações, repetição, erros, corpo), o estado real de cada linguagem (Rust, C#, Java, Python, Node.js, Go, PHP e Ruby prontos; duas planejadas), como usar e como escrever um novo.
 tipo: referência
 status: parcial
-verificado-em: 2026-11-18 @ 351d6d5
+verificado-em: 2026-12-05
 fontes: [connectors/README.md, connectors/rust/client, connectors/rust/cli, connectors/csharp, connectors/java, connectors/node, connectors/python, connectors/go, connectors/php, connectors/ruby, .github/scripts/package-connectors.sh, connectors/omb, connectors/contract, examples/csharp-console]
 ---
 
@@ -144,6 +144,8 @@ for message in client.consume("pedidos", &options)? {
 
 Com a feature `serde`: `publish_object` e `consume_typed::<T>` (long polling, corpo já deserializado, **apaga se o handler devolve `Ok`**, renova a invisibilidade enquanto roda). Sem `serde`: `consume_with`. Testes: `cd connectors/rust && cargo test --workspace --all-features`.
 
+**Streams** ([53-streams.md](53-streams.md)), no módulo `taba_client::stream`: `create_stream` e `add_partitions`; `publish_record`/`publish_records` (um `Record` com chave, cabeçalhos e partição; `Acks::Quorum`, `Leader` ou `None`); `idempotent_producer` (pede ao servidor um id de produtor e numera os lotes por partição) e `publish_batch_bytes`, que enviam o RecordBatch v2 do Kafka codificado pelo próprio conector (`encode_batch`, CRC-32C e `murmur2`, então `partition_of(chave, n)` dá a mesma partição que o cliente Java do Kafka); `read_partition` (uma partição a partir de um `offset`, `earliest`, `latest` ou um instante); `consume_group`, `commit`/`commit_batch`, `reset_offsets`, `leave_group` e `partitions` (donos, offsets e o atraso de cada grupo).
+
 ## C# (`Taba.Client`)
 
 - **Alvos:** `net461` (.NET Framework 4.6.1 a 4.8), `net5.0`, `net6.0`, `net8.0` e, com SDK ≥ 10, `net10.0`. **C# 7.3** nos alvos todos. **Sem dependências** (`HttpClient`, `Task`); JSON mínimo próprio.
@@ -167,6 +169,7 @@ using (var client = new TabaClient(config))
 
 - **`ConsumeAsync<T>(topic, handler)`:** long polling de 20 s, uma mensagem por vez, 120 s de invisibilidade, corpo deserializado, **ack só se o handler terminar sem exceção**, renovação automática da invisibilidade (a cada um terço).
 - **`SubscribeAsync`:** o laço inteiro.
+- **Streams** ([53-streams.md](53-streams.md)): `TabaClient` também implementa `ITabaStreamClient` (uma interface separada, para não quebrar uma implementação própria de `ITabaClient`): `CreateStreamAsync`, `AddPartitionsAsync`, `PublishRecordAsync`/`PublishRecordsAsync` (`StreamRecord`, `StreamAcks`), `CreateIdempotentProducerAsync` (um `IdempotentProducer` que envia RecordBatch v2 por partição; `RecordBatch.Encode`, `Crc32C`, `Murmur2` e `PartitionOf` são públicos), `ReadPartitionAsync`, `ConsumeGroupAsync`, `CommitAsync`, `ResetOffsetsAsync`, `LeaveGroupAsync` e `PartitionsAsync`, cada um com seu gêmeo síncrono.
 - **Injeção de dependência:** `builder.Services.AddTabaClient("Taba")` lê `BaseUrl`, `Token`… da seção do `appsettings.json` e registra `ITabaClient` como *singleton*.
 - **Testes:** `cd connectors/csharp && dotnet test Taba.Client.Tests` (NUnit; os de integração só rodam com `TABA_URL`). `connectors/csharp/scripts/integration.sh` sobe o Compose, cria tokens e filas e roda tudo. Além dele, todo conector (este também) roda os **testes de contrato**: `connectors/csharp/contract/run.sh`, ou `connectors/contract/run.sh` para os oito ([testes de contrato](#os-testes-de-contrato)).
 - **Exemplo:** [`examples/csharp-console/`](../../examples/csharp-console/): cria um tópico, publica, consome com long polling e confirma; lê o endereço e o token raiz de variáveis de ambiente.
@@ -261,6 +264,8 @@ client.ConsumeWith(ctx, "pedidos", &taba.ConsumeOptions{WaitTime: taba.Int(20)},
 
 Testes: `cd connectors/go && go test -race .` (o `testing` padrão e o `httptest`).
 
+Streams: `TopicRequest`, `TopicUpdate` e `Topic` levam `Partitions` e `MaxBytes` (o que o recurso Terraform `taba_stream` precisa); publicar e ler registros de um stream ainda não estão no conector Go ([53-streams.md](53-streams.md#limites-e-o-que-ainda-não-foi-feito)).
+
 ## PHP (`taba/client`, namespace `Taba`)
 
 - **PHP 5.6 ou superior**, só `ext-curl` e `ext-json`; o mesmo código roda na 5.6 e na 8.x. TLS 1.2 e a verificação do certificado ficam sempre ligados. Autoload pelo Composer (`classmap`) ou por `src/autoload.php`.
@@ -337,6 +342,7 @@ C e C++ estão **adiados, sem data** (D68.4): este é o desenho guardado para qu
 O mesmo cenário roda contra um Taba real por **todos os conectores** (C#, Java, Node.js, Python, Rust, Go, PHP e Ruby), cada um com um *driver* pequeno escrito na sua própria linguagem que usa só a API pública ([connectors/contract/README.md](https://github.com/rafaelpontani/taba/blob/main/connectors/contract/README.md) tem a linguagem do cenário e as operações). `connectors/contract/run.sh` sobe **um nó Taba** no Docker (o perfil de um nó) e roda, um depois do outro, o driver de cada conector **no contêiner da menor versão que ele suporta** (Node 18, Python 3.9, JDK 11, .NET 8, Rust estável, Go 1.7, PHP 5.6, Ruby 2.1); cada conector também roda sozinho (`connectors/<linguagem>/contract/run.sh`).
 
 - **`scenarios/core.scn`**, em todos os conectores: tópicos (e seus `404`, `409` e `400`), publicar, consumir, `changeVisibility` e `ack`, e o mesmo em lote (`publishBatch`, `settleBatch`: um resultado por item, um item ruim e um recibo velho falhando sozinhos, a ordem de um grupo FIFO); texto com acento, JSON e bytes voltando byte a byte; FIFO (duplicata e ordem); distribuidor; consumo com handler (apagada, falha, mantida e **renovação da invisibilidade** enquanto um handler lento segura a mensagem); `subscribe`; um long polling **cancelado** de fora (no Rust não, que é síncrono: a linha sai como `SKIP`; e o handler `slow`, que precisa da **renovação**, também é `SKIP` no PHP, que não tem threads); um token errado e uma conexão recusada.
+- **`scenarios/stream.scn`**, em Rust e C# (os conectores que têm streams): criar um stream (e `partitions=0` recusado), registros com chave, cabeçalhos, partição e `acks` (`none` responde `202`), um cabeçalho reservado recusado, um lote JSON, `partitionOf` igual à partição que o servidor escolheu, leituras simples (`416` fora do log, `400` sem a partição), o produtor idempotente (um lote enviado de novo é duplicata, um buraco é `409`) e um grupo de consumidores (confirmação, `resetOffsets`, um recibo de lease encerrada recusado, `autoCommit`, `leaveGroup` e os offsets confirmados em `partitions`).
 - **`scenarios/cross-*.scn`**, os oito juntos: cada conector publica em um distribuidor e cada um lê a própria fila, achando o que os oito enviaram, exatamente.
 - **Não cobre**: o `503` e as repetições com um nó caindo, e o comportamento do cluster (um nó só não mostra): ficam com o `docker/validate.sh` e os testes unitários de cada conector. O job `connector-contract` do `ci.yml` roda em todo pull request para `release`.
 
@@ -347,5 +353,5 @@ D68 (confirmar as versões-base das linguagens ainda por fazer: C e C++), D70.1 
 ## Fontes e provas
 
 - `connectors/rust/client/src` (`client`, `http`, `json`, `base64`, `transport`, `testing`), `connectors/rust/client/README.md`, `connectors/csharp/Taba.Client*`, `connectors/csharp/Taba.Client.Tests`, `connectors/java/src`, `connectors/node/src`, `connectors/python/taba`, `connectors/go`, `connectors/php/src`, `connectors/ruby/lib`, `examples/csharp-console`, `connectors/README.md`.
-- Casos de uso: UC-CNT (43 casos, nível `K`; conectores; 042 e 043: declarar um tópico); veja [26a](26a-casos-de-uso-implementados.md) e [26b](26b-casos-de-uso-planejados.md). Testes: `connectors/rust/client/**/tests.rs`, `connectors/csharp/Taba.Client.Tests`, `connectors/java/src/test`, `connectors/node/test`, `connectors/python/tests`, `connectors/go/*_test.go`, `connectors/php/tests`, `connectors/ruby/test`, `connectors/omb/src/test`; testes de contrato: `connectors/contract` (`run.sh`, `scenarios/`) e os drivers em `connectors/{csharp,java,node,python,rust,go,php,ruby}/contract`.
+- Casos de uso: UC-CNT (48 casos, nível `K`; conectores; 042 e 043: declarar um tópico; 045 a 048: streams); veja [26a](26a-casos-de-uso-implementados.md) e [26b](26b-casos-de-uso-planejados.md). Testes: `connectors/rust/client/**/tests.rs`, `connectors/csharp/Taba.Client.Tests`, `connectors/java/src/test`, `connectors/node/test`, `connectors/python/tests`, `connectors/go/*_test.go`, `connectors/php/tests`, `connectors/ruby/test`, `connectors/omb/src/test`; testes de contrato: `connectors/contract` (`run.sh`, `scenarios/`) e os drivers em `connectors/{csharp,java,node,python,rust,go,php,ruby}/contract`.
 - Histórico: `19-conectores.md`, `19a-conectores-linguagens.md`.

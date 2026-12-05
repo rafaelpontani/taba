@@ -87,7 +87,7 @@ func TestNoResourceHasAutonaming(t *testing.T) {
 			}
 		}
 	}
-	for _, key := range []string{"taba_queue", "taba_distributor", "taba_token"} {
+	for _, key := range []string{"taba_queue", "taba_distributor", "taba_stream", "taba_token"} {
 		tok := prov.Resources[key].Tok
 		if _, ok := loadSchema(t).Resources[string(tok)]; !ok {
 			t.Fatalf("%s missing from the schema", tok)
@@ -153,11 +153,11 @@ func TestSensitiveFieldsAreSecrets(t *testing.T) {
 }
 
 // UC: UC-IAC-029
-// A queue or distributor is replaced by deleting first: the name is the id, so creating the new one first would fail
+// A queue, distributor or stream is replaced by deleting first: the name is the id, so creating the new one first would fail
 // with topic.already-exists. A token (the id is the server's) is created first.
 func TestReplacementOrder(t *testing.T) {
 	prov := Provider()
-	for key, want := range map[string]bool{"taba_queue": true, "taba_distributor": true, "taba_token": false} {
+	for key, want := range map[string]bool{"taba_queue": true, "taba_distributor": true, "taba_stream": true, "taba_token": false} {
 		if got := prov.Resources[key].DeleteBeforeReplace; got != want {
 			t.Errorf("%s DeleteBeforeReplace = %v, want %v", key, got, want)
 		}

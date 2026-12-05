@@ -589,11 +589,14 @@ pub struct LongPoll<'a> {
     counters: &'a NodeCounters,
     /// `Some(true)`: ended delivering; `Some(false)`: ended empty; `None`: was dropped.
     pub delivered: Option<bool>,
+    /// The wait ended because its `waitTime` ran out, not because something woke it.
+    expired: bool,
 }
 
 impl crate::engine::stream::Waiting for LongPoll<'_> {
-    fn finish(mut self: Box<Self>, delivered: bool) {
+    fn finish(mut self: Box<Self>, delivered: bool, expired: bool) {
         self.delivered = Some(delivered);
+        self.expired = expired;
     }
 }
 
@@ -649,6 +652,7 @@ impl<'a> LongPoll<'a> {
         Self {
             counters,
             delivered: None,
+            expired: false,
         }
     }
 }
@@ -664,6 +668,9 @@ impl Drop for LongPoll<'_> {
             None => &self.counters.longpoll_disconnected,
         };
         NodeCounters::add(counter, 1);
+        if self.expired {
+            NodeCounters::add(&self.counters.longpoll_expired, 1);
+        }
     }
 }
 
@@ -1910,6 +1917,7 @@ impl Messages {
             ));
         }
         let request = CreateTopic {
+            stream: Default::default(),
             name: topic.to_owned(),
             kind: Kind::Queue,
             tags: (!query.tags.is_empty()).then(|| query.tags.clone()),
@@ -2679,6 +2687,7 @@ impl Messages {
             longpoll_delivered: load(&c.longpoll_delivered),
             longpoll_empty: load(&c.longpoll_empty),
             longpoll_disconnected: load(&c.longpoll_disconnected),
+            longpoll_expired: load(&c.longpoll_expired),
             fair_wait: c.fair_wait(),
         }
     }

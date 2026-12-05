@@ -118,6 +118,7 @@ contract_main() {
     setup) contract_run_driver "$lang" "ct-x-$id" cross-setup.scn ;;
     publish) contract_run_driver "$lang" "ct-x-$id" cross-publish.scn ;;
     drain) contract_run_driver "$lang" "ct-x-$id" cross-drain.scn ;;
-    *) contract_die "unknown phase: $phase (core, setup, publish, drain)" ;;
+    stream) contract_run_driver "$lang" "ct-s-$lang-$id" stream.scn ;;
+    *) contract_die "unknown phase: $phase (core, setup, publish, drain, stream)" ;;
   esac
 }

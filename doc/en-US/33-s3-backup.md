@@ -3,8 +3,8 @@ title: Optional S3 backup
 summary: How Taba keeps a serious-failure backup in an S3 (or SeaweedFS, MinIO) bucket without ever waiting for it — what goes to the bucket, who writes, how the node restores, how to force the backup and stop and start the cluster, the configuration, the limits and the simulated scenarios.
 type: explanation
 status: stable
-verified-on: 2026-11-04 @ ad87b34
-sources: [crates/taba-node/src/storage/backup, crates/taba-node/src/cluster/backup, crates/taba-node/src/engine/messages/backup.rs, crates/taba-node/src/http/backup.rs, crates/taba-node/src/cluster/protocol/backup.rs, crates/taba-node/src/cluster/drain/mod.rs, crates/taba-node/src/cluster/vote/mod.rs, crates/taba-node/src/cluster/service/mod.rs, crates/taba-node/src/config/mod.rs, crates/taba-node/tests/backup.rs, docker-compose.yml, examples/backup-s3]
+verified-on: 2026-12-05 @ ac45aee
+sources: [crates/taba-node/src/storage/backup, crates/taba-node/src/cluster/backup, crates/taba-node/src/engine/messages/backup.rs, crates/taba-node/src/http/backup.rs, crates/taba-node/src/cluster/protocol/backup.rs, crates/taba-node/src/cluster/drain/mod.rs, crates/taba-node/src/cluster/vote/mod.rs, crates/taba-node/src/cluster/service/mod.rs, crates/taba-node/src/config/mod.rs, crates/taba-node/src/engine/log/tier.rs, crates/taba-node/tests/backup.rs, docker-compose.yml, examples/backup-s3]
 ---
 
 # Optional S3 backup
@@ -13,7 +13,7 @@ sources: [crates/taba-node/src/storage/backup, crates/taba-node/src/cluster/back
 
 Taba keeps everything in **memory and SQLite** and guarantees the message through **replication** between nodes ([11-durability.md](11-durability.md)). That does not cover the **loss of all nodes** (general outage, total stop, a datacenter disaster): in production every restart is a new node, with an empty disk. The **S3 backup** covers exactly that.
 
-> **S3 is only a backup for total or serious failure** (cluster below the quorum). SQLite and memory remain the primary storage. **S3 never enters the path of publishing, consumption or synchronization**: nothing waits for it.
+> **S3 is only a backup for total or serious failure** (cluster below the quorum). SQLite and memory remain the primary storage. **S3 never enters the path of publishing, consumption or synchronization**: nothing waits for it. The exceptions are the [streams](53-streams.md#s3-backup-and-tiered-storage): a read of offsets that only the bucket has (tiered storage, or segments that left a full disk) comes from S3, and a node about to lead a partition looks at the bucket first (not when S3 is known to be down).
 
 ## Principles
 
@@ -52,6 +52,8 @@ Taba keeps everything in **memory and SQLite** and guarantees the message throug
 The `topicId` in the path prevents the messages of a **deleted** topic from resurrecting in a new topic with the same name. The segment name starts with the `id` of the first message (a GUID v7 embeds the instant): the names sort by time.
 
 > ⚠️ The bucket holds the **salted hash** of the tokens (never the secret), like `_node.db`. Protect the bucket as you protect the data folder.
+
+**Streams** go as pieces of each partition's log, sent by the partition's primary up to the confirmed end, plus one object with the groups' committed offsets per partition (`streams/<topic>/<topicId>/<partition>/…`): how they are sent, kept, read back and restored is in [53-streams.md](53-streams.md#s3-backup-and-tiered-storage). The rest of this document is about the queues.
 
 ## Messages: from commit to segment
 
@@ -132,6 +134,7 @@ With the backup on, the last step of a node's restoration is the **S3 scan** ([3
 ## Full disk: eviction
 
 - Above `backup.disk.evict-above` (85%) the node deletes the **body file** (`.body`) of messages that already have a reference in the bucket, until use falls to `backup.disk.evict-to` (70%). The **row** in `_topic.db` stays, so the "file first, row after" order of [08-storage.md](08-storage.md) still holds.
+- **Streams** free whole closed segments whose records the bucket has, after the queues’ bodies; a compacted stream keeps its disk ([53-streams.md](53-streams.md#s3-backup-and-tiered-storage)). The eviction reads the usage again at each check, so it stops at the target.
 - Only what is on **disk** is freed: a message only in memory frees nothing.
 - **During flush and drain**, on reaching `backup.disk.pause-at` (90%), the move from memory to disk **pauses** until eviction frees space, at most for `backup.drain.timeout`; after the deadline, the node follows the usual behavior (failure for a full disk). If S3 is down, nothing is freed.
 - On read, the missing file becomes an S3 lookup by `Range` on the segment; without S3, or without the message there, the current behavior applies (a vanished body is a loss). The read waits for S3 holding the topic lock: it is the rare full-disk case, and only that topic waits.
