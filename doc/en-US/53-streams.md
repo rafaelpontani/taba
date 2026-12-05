@@ -54,7 +54,7 @@ The same route as a queue, `POST /topics/{topic}/messages`:
 
 **Idempotent producers** (D298): `POST /topics/{topic}/producers` gives a `producerId`; the connector numbers its batches per partition (`baseSequence` in the batch header). A batch sent again is written once and answered `200` with `"duplicate": true` and the same offsets; a gap is `409 stream.out-of-order-sequence`. It needs `acks=quorum`. The last five batches of each producer are kept per partition and rebuilt from the end of the log when a node takes the partition over.
 
-A **distributor** reaches streams by its prefixes and by exact targets that name a stream (D301): each matching stream gets one record, in the partition of the `groupId`, with `acks=quorum`. The streams count in `topics.distributor.max-targets`.
+A **distributor** reaches streams by its prefixes and by exact targets that name a stream (D301): each matching stream gets one record, in the partition of the `groupId`, with `acks=quorum`. The streams count in `topics.distributor.max-targets`. In a batch publication, the records of each partition go in one batch, in the order of the messages.
 
 ## Reading by partition
 
@@ -69,7 +69,7 @@ A **distributor** reaches streams by its prefixes and by exact targets that name
 - **Members**: every request registers the member on the primary of partition 0 of the stream; a member that has not asked for `stream.lease.timeout` is gone. The live members, sorted, divide the partitions by position: member `i` of `n` reads every partition `p` with `p % n == i`.
 - **Leases** (D293): the member asks each of its partitions' primaries; the primary lends the partition to it until `stream.lease.timeout`, with a **generation** that goes into the `receiptToken` of every record delivered. A partition that left the member's share is given back at its next request. There is no central coordinator.
 - **Position**: the primary keeps a cursor per lease (what was delivered) and the **committed offset** per group. A new lease starts from the committed offset, else from `autoOffsetReset` (`earliest`, `latest` by default).
-- **Commit** (D297, D309): the ack routes of the queue, `DELETE /topics/{topic}/messages/{id}?receiptToken=…` and `POST /topics/{topic}/messages/ack`, move the group past that record **and every one before it** in its partition. An ack with the token of a lease that ended is `409 message.stale-receipt`. `autoCommit=true` commits what each read delivered.
+- **Commit** (D297, D309): the ack routes of the queue, `DELETE /topics/{topic}/messages/{id}?receiptToken=…` and `POST /topics/{topic}/messages/ack`, move the group past that record **and every one before it** in its partition. An ack with the token of a lease that ended is `409 message.stale-receipt`. `autoCommit=true` commits, on each read, what the member's previous reads delivered (at least once, as in Kafka): what the last read delivered stays uncommitted until the next read with `autoCommit`.
 - `PUT /topics/{topic}/offsets` (`manage`) moves a group to `earliest`, `latest`, an instant or an offset per partition, also backwards, and ends its leases. `DELETE /topics/{topic}/leases/{consumerId}?consumerGroup=…` makes a member leave at once.
 
 The committed offsets are written to `groups.json` in the partition folder every `stream.commit.interval` and go to the replicas with each fetch. A group with no lease and no commit for `stream.group.retention` is forgotten; a replica keeps the groups its primary still reports, so a new primary starts a whole retention for them.

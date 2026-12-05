@@ -431,6 +431,90 @@ async fn a_distributor_puts_a_copy_in_a_stream_target() {
     assert_eq!(bodies(&queue), vec![json!({"order":7})]);
 }
 
+async fn target(node: &TestNode, distributor: &str, destination: &str) {
+    let response = node
+        .client
+        .post(node.client_url(&format!("/topics/{distributor}/targets")))
+        .json(&json!({ "queue": destination }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200, "{}", response.text().await.unwrap());
+}
+
+async fn publish_in_batch(node: &TestNode, topic: &str, bodies: &[i64]) -> Vec<Value> {
+    let messages: Vec<Value> = bodies.iter().map(|b| json!({ "body": b })).collect();
+    let response = node
+        .client
+        .post(node.client_url(&format!("/topics/{topic}/messages/batch")))
+        .json(&json!({ "messages": messages }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let outcome: Value = response.json().await.unwrap();
+    outcome["results"].as_array().unwrap().clone()
+}
+
+/// UC: UC-LOG-024
+#[tokio::test]
+async fn a_batch_on_a_distributor_puts_its_copies_in_a_stream_target_in_order() {
+    let node = TestNode::single().await;
+    stream(&node, "audit", 1).await;
+    for definition in [
+        json!({ "name": "orders", "type": "queue" }),
+        json!({ "name": "fanout", "type": "distributor" }),
+        json!({ "name": "only-stream", "type": "distributor" }),
+    ] {
+        assert_eq!(create(&node, definition).await.status(), 201);
+    }
+    target(&node, "fanout", "orders").await;
+    target(&node, "fanout", "audit").await;
+    target(&node, "only-stream", "audit").await;
+
+    for result in publish_in_batch(&node, "fanout", &[1, 2, 3]).await {
+        assert_eq!(result["status"], 200, "{result}");
+        assert_eq!(result["matched"], 2, "{result}");
+    }
+    for result in publish_in_batch(&node, "only-stream", &[4, 5]).await {
+        assert_eq!(result["matched"], 1, "{result}");
+    }
+
+    assert_eq!(
+        bodies(&read(&node, "audit", "?offset=0").await),
+        vec![json!(1), json!(2), json!(3), json!(4), json!(5)]
+    );
+    let queue = read(&node, "orders", "?maxMessages=10").await;
+    assert_eq!(bodies(&queue).len(), 3);
+}
+
+/// A distributor with a prefix that reaches one queue and an explicit target to another: a batch reaches both, as the
+/// single publication does.
+/// UC: UC-LOG-024
+#[tokio::test]
+async fn a_batch_on_a_distributor_reaches_the_targets_besides_its_only_prefix_queue() {
+    let node = TestNode::single().await;
+    for definition in [
+        json!({ "name": "ev-first", "type": "queue" }),
+        json!({ "name": "second", "type": "queue" }),
+        json!({ "name": "both", "type": "distributor", "prefixes": ["ev-"] }),
+    ] {
+        assert_eq!(create(&node, definition).await.status(), 201);
+    }
+    target(&node, "both", "second").await;
+
+    for result in publish_in_batch(&node, "both", &[1, 2]).await {
+        assert_eq!(result["matched"], 2, "{result}");
+    }
+    for queue in ["ev-first", "second"] {
+        assert_eq!(
+            bodies(&read(&node, queue, "?maxMessages=10").await).len(),
+            2,
+            "{queue}"
+        );
+    }
+}
+
 /// UC: UC-LOG-025
 #[tokio::test]
 async fn an_idempotent_producer_s_repeated_batch_is_a_duplicate() {

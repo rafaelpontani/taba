@@ -108,7 +108,7 @@ O tipo stream ([53-streams.md](53-streams.md), D287 a D309). As fases 1 a 5 est�
 | 7 — Gateway Kafka ✅ | O protocolo do Kafka numa porta do nó, com o contrato de seis linguagens rodado contra o Kafka 3.9 e 4.1 e contra o Taba; produzir num distribuidor continua aberto (D303, PRB-147) | — |
 | 8 — Streams do RabbitMQ ✅ | `x-queue-type: stream` no gateway AMQP (D302, D326), com o `streams.scn` no contrato das seis linguagens | PRB-148 |
 | 9 — Backup em S3 e camadas ✅ | Os streams no backup, o armazenamento em camadas e a compactação por chave (D327 a D330) | PRB-149, PRB-150, PRB-151, PRB-152 |
-| 10 — Benchmark final ⬜ | O OMB contra o gateway Kafka e contra o Kafka; os outros seis conectores | PRB-131, PRB-135, PRB-136, PRB-137 |
+| 10 — Benchmark final 🟡 | ✅ O OMB contra o gateway Kafka e contra o Kafka, com um e três nós ([38-benchmarks.md](38-benchmarks.md)). ⬜ O driver OMB do Taba em modo stream e as operações de stream nos outros seis conectores | PRB-131, PRB-135, PRB-136, PRB-137, PRB-155 |
 
 ## Fora do escopo (por enquanto)
 

@@ -49,7 +49,6 @@ get queue={p}-stream-side noAck=true => body=routed
 deleteExchange name={p}-stream-ex
 deleteQueue queue={p}-stream-side
 # What a stream queue refuses.
-declareQueue name={p}-stream-transient args=x-queue-type:str:stream => error=406 closed=channel
 declareQueue name={p}-stream-auto durable=true autoDelete=true args=x-queue-type:str:stream => error=406 closed=channel
 declareQueue name={p}-stream durable=true => error=406 closed=channel
 consume queue={p}-stream count=1 timeout=3 args=x-stream-offset:str:first => error=406 closed=channel

@@ -11,8 +11,6 @@ publishRecord topic={p}-s body={"n":1} partition=0 headers=source:web => status=
 publishRecord topic={p}-s body={"n":2} partition=0 acks=leader => status=201 partition=0 offset=1
 publishRecord topic={p}-s body={"n":3} partition=0 headers=taba.x:1 => error=validation.failed status=400
 publishRecords topic={p}-s texts=a,b partition=1 => count=2 statuses=201,201
-partitionOf key=order-42 partitions=3 as=k
-publishRecord topic={p}-s body={"order":42} groupId=order-42 => partition=$k.partition
 publishRecord topic={p}-s body={"late":true} partition=2 acks=none => status=202 partition=2
 
 # --- read by partition and offset; a plain read moves nothing (UC-CNT-047) -------------------------------------
@@ -21,6 +19,9 @@ readPartition topic={p}-s partition=0 offset=1 max=10 => count=1 bodies={"n":2} 
 readPartition topic={p}-s partition=1 from=earliest max=10 => count=2 bodies=a,b
 readPartition topic={p}-s partition=0 offset=99 => error=stream.offset-out-of-range status=416
 readPartition topic={p}-s offset=0 => error=validation.required status=400
+# After the reads: the partition of a key is any of the three.
+partitionOf key=order-42 partitions=3 as=k
+publishRecord topic={p}-s body={"order":42} groupId=order-42 => partition=$k.partition
 
 # --- the idempotent producer: RecordBatch bytes, a batch sent again is written once (UC-CNT-046) -----------------
 createStream name={p}-b partitions=2
@@ -42,7 +43,8 @@ partitions topic={p}-g group=billing => count=2 committed~:1
 resetOffsets topic={p}-g group=billing to=earliest => offsets=0:0,1:0
 ack topic={p}-g id=$g1.id receipt=$g1.receiptToken => error=message.stale-receipt status=409
 consumeGroup topic={p}-g group=billing member=w1 max=10 wait=2 autoCommit=true => count=2
-consumeGroup topic={p}-g group=billing member=w1 max=10 wait=0 => count=0
+# autoCommit commits what the read before it delivered.
+consumeGroup topic={p}-g group=billing member=w1 max=10 wait=0 autoCommit=true => count=0
 leaveGroup topic={p}-g group=billing member=w1
 partitions topic={p}-g group=billing => count=2 committed=0:1,1:1
 

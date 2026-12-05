@@ -658,44 +658,99 @@ pub async fn distribute(
     distributor: &TopicView,
     request: &PublishRequest,
 ) -> Vec<Value> {
-    let streams = state
-        .topics
-        .distribution_streams(&distributor.definition, &request.routing);
+    distribute_many(state, distributor, &[request])
+        .await
+        .pop()
+        .unwrap_or_default()
+}
+
+/// The copies of many publications on a distributor: the records of each stream partition go in one batch, in the
+/// order of the publications, to each partition's primary at the same time. One list of deliveries per publication.
+pub async fn distribute_many(
+    state: &AppState,
+    distributor: &TopicView,
+    requests: &[&PublishRequest],
+) -> Vec<Vec<Value>> {
+    /// The records of one partition and, for each, the publication and the place of its delivery.
+    struct Lane {
+        view: TopicView,
+        places: Vec<(usize, usize)>,
+        records: Vec<JsonRecord>,
+    }
     let now = state.clock.now_millis() as i64;
-    let calls = streams.into_iter().map(|view| async move {
-        let name = view.definition.name.clone();
-        let outcome = async {
-            if request.delay_secs.is_some() {
-                return Err(not_applicable("delaySeconds"));
+    let mut deliveries: Vec<Vec<Value>> = Vec::with_capacity(requests.len());
+    let mut lanes: BTreeMap<(String, u32), Lane> = BTreeMap::new();
+    for (i, request) in requests.iter().enumerate() {
+        let streams = state
+            .topics
+            .distribution_streams(&distributor.definition, &request.routing);
+        let mut own = Vec::with_capacity(streams.len());
+        for view in streams {
+            let drafted = (|| {
+                if request.delay_secs.is_some() {
+                    return Err(not_applicable("delaySeconds"));
+                }
+                let record = JsonRecord {
+                    body: request.body.to_vec(),
+                    content_type: request.content_type.clone(),
+                    group_id: request.group_id.clone(),
+                    headers: Vec::new(),
+                    tombstone: false,
+                };
+                check_record(&record, limit_of(&view, state))?;
+                let partition = state.streams.choose_partition(
+                    partitions_of(&view),
+                    None,
+                    record.group_id.as_deref().map(str::as_bytes),
+                )?;
+                Ok((partition, record))
+            })();
+            match drafted {
+                Ok((partition, record)) => {
+                    let lane = lanes
+                        .entry((view.definition.name.clone(), partition))
+                        .or_insert_with(|| Lane {
+                            view,
+                            places: Vec::new(),
+                            records: Vec::new(),
+                        });
+                    lane.places.push((i, own.len()));
+                    lane.records.push(record);
+                    own.push(Value::Null);
+                }
+                Err(e) => own.push(failed_copy(&view.definition.name, &e)),
             }
-            let record = JsonRecord {
-                body: request.body.to_vec(),
-                content_type: request.content_type.clone(),
-                group_id: request.group_id.clone(),
-                headers: Vec::new(),
-                tombstone: false,
-            };
-            check_record(&record, limit_of(&view, state))?;
-            let partition = state.streams.choose_partition(
-                partitions_of(&view),
-                None,
-                record.group_id.as_deref().map(str::as_bytes),
-            )?;
-            let produced = produce(state, &view, partition, encode_json_records(&[record], now), Acks::Quorum).await?;
-            let offset = produced.offsets.first().map_or(0, |(b, _)| *b);
-            Ok(json!({
-                "topic": name,
-                "id": crate::core::id::record_id(u64::try_from(now).unwrap_or(0), partition, offset),
-                "partition": partition,
-                "offset": offset,
-            }))
         }
-        .await;
-        outcome.unwrap_or_else(|e: TabaError| {
-            json!({ "topic": view.definition.name, "error": { "code": e.code.as_str(), "message": e.message } })
-        })
-    });
-    futures_util::future::join_all(calls).await
+        deliveries.push(own);
+    }
+    let calls = lanes
+        .into_iter()
+        .map(|((name, partition), lane)| async move {
+            let batch = encode_json_records(&lane.records, now);
+            let outcome = produce(state, &lane.view, partition, batch, Acks::Quorum).await;
+            (name, partition, lane.places, outcome)
+        });
+    for (name, partition, places, outcome) in futures_util::future::join_all(calls).await {
+        for (k, (i, place)) in places.into_iter().enumerate() {
+            deliveries[i][place] = match &outcome {
+                Ok(produced) => {
+                    let offset = produced.offsets.first().map_or(0, |(b, _)| *b) + k as u64;
+                    json!({
+                        "topic": name,
+                        "id": crate::core::id::record_id(u64::try_from(now).unwrap_or(0), partition, offset),
+                        "partition": partition,
+                        "offset": offset,
+                    })
+                }
+                Err(e) => failed_copy(&name, e),
+            };
+        }
+    }
+    deliveries
+}
+
+fn failed_copy(topic: &str, e: &TabaError) -> Value {
+    json!({ "topic": topic, "error": { "code": e.code.as_str(), "message": e.message } })
 }
 
 /// How many streams a distributor publication reaches (they count in `topics.distributor.max-targets`).

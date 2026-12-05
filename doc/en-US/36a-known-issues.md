@@ -13,6 +13,21 @@ sources: [.github/workflows/release.yml, .github/workflows/codeql.yml, crates/ta
 
 This file holds the sections of the issues that are **open** (`Open` or `Reopened`). Their index, where each file is and the pattern of a section are in [36-known-issues.md](36-known-issues.md); the fixed ones are in [36f-known-issues.md](36f-known-issues.md).
 
+## KI-047: The first produce of the Go driver on Kafka 3.9 right after creating a topic
+
+**Status:** Open · **Found on:** 2026-12-05 · **Fixed on:** —
+
+- **Test:** `connectors/gateway-contract-broker/run.sh --protocol kafka --target reference --version 3.9 go` (Kafka gateway contract, reference target: Apache Kafka, without Taba), variant `go-current` (franz-go 1.20.5).
+- **Symptom:** 31 of 41 lines passed. `produce-fetch.scn:3` and `groups.scn:4`, the first produce after a `createTopic`, failed with `record failed after being retried too many times`; the other 8 failures follow from it (the lost record shifts offsets and values). The same driver on Kafka 4.1, in the same run, passed all 41.
+- **Cause:** not identified. The reading that fits, not confirmed: the broker has not published the leader of the new partition yet, and the 10 retries (`RecordRetries(10)`) run out before it does.
+- **Next step:** on the next failure, turn the franz-go log on in the driver to see the error of each attempt; if it is the leader not published yet, the driver's `createTopic` will wait for the metadata to show the leader of every partition.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-05 | Failed in a full local run of the reference target; 3 runs in a row of only the Go driver on Kafka 3.9 passed (41/41). |
+
 ## KI-042: The verification of a release and CodeQL stopped by the API rate limit of the repository
 
 **Status:** Open · **Found on:** 2026-12-03 · **Fixed on:** —

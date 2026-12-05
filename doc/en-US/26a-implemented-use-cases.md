@@ -10904,6 +10904,18 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ---
 
+### UC-BNC-008
+
+**Case:** The benchmark runs on another machine: `bench/run.sh --target ssh --host user@ip` (or `BENCH_HOST` in `bench/remote.env`), a Linux host with Docker reached by an SSH key
+**Then:** `bench/remote.sh` copies to the host only what the run needs, with LF line endings, and starts `bench/run.sh` there in its own session; the log is followed and `Ctrl+C` only stops following; at the end the folder of the run, its log and its exit code come back to `bench/results/`; `status` says which run is going or how it ended; a missing host, a remote option without `--target ssh`, an unknown target and a run the host does not have are refused ([38-benchmarks.md](38-benchmarks.md#on-another-machine-over-ssh))
+**Level:** U
+**Tests:**
+  - `bench/remote.test.mjs::--target ssh copies the code to the host with LF line endings and runs the plan there`
+  - `bench/remote.test.mjs::a remote run is started in the background, followed, and its log and exit code come back`
+  - `bench/remote.test.mjs::the remote run refuses a missing host, a remote flag without --target ssh and a missing run`
+
+---
+
 ## GTW: Gateway for the AWS SDKs
 
 ### UC-GTW-001
@@ -11842,10 +11854,12 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ### UC-LOG-024
 
-**Case:** A distributor with a stream as an exact target puts one record in it, next to the copies in its queues  
+**Case:** A distributor with a stream as an exact target puts one record in it, next to the copies in its queues, in a single publication and in a batch (in order); a batch also reaches the exact targets of a distributor that has one queue by prefix  
 **Level:** I  
 **Tests:**
   - `tests/stream_topic.rs::a_distributor_puts_a_copy_in_a_stream_target`
+  - `tests/stream_topic.rs::a_batch_on_a_distributor_puts_its_copies_in_a_stream_target_in_order`
+  - `tests/stream_topic.rs::a_batch_on_a_distributor_reaches_the_targets_besides_its_only_prefix_queue`
 
 ### UC-LOG-025
 

@@ -166,7 +166,7 @@ function expand(value, variables) {
   return out + decodeURIComponent(value.slice(last));
 }
 
-const EXPECT = /^([A-Za-z0-9_.]+)(>=|<=|!=|=|~)(.*)$/;
+const EXPECT = /^([A-Za-z0-9_.-]+)(>=|<=|!=|=|~)(.*)$/;
 
 function parseLine(text, variables) {
   const arrow = text.indexOf(' => ');

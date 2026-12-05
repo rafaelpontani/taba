@@ -168,7 +168,7 @@ def expand(value, variables, decode=True):
     return "".join(out)
 
 
-_EXPECT = re.compile(r"^([A-Za-z0-9_.]+)(>=|<=|!=|=|~)(.*)$")
+_EXPECT = re.compile(r"^([A-Za-z0-9_.-]+)(>=|<=|!=|=|~)(.*)$")
 
 
 def parse_line(text, variables):

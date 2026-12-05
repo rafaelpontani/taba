@@ -32,6 +32,7 @@ A section is **never deleted**; it moves between the two files, and its row move
 
 | Code | Issue | Status | Found on |
 |---|---|---|---|
+| KI-047 | [The first produce of the Go driver on Kafka 3.9 right after creating a topic](36a-known-issues.md#ki-047-the-first-produce-of-the-go-driver-on-kafka-39-right-after-creating-a-topic) | Open | 2026-12-05 |
 | KI-042 | [The verification of a release and CodeQL stopped by the API rate limit of the repository](36a-known-issues.md#ki-042-the-verification-of-a-release-and-codeql-stopped-by-the-api-rate-limit-of-the-repository) | Open | 2026-12-03 |
 | KI-038 | [The check of the Pulumi SDKs that stops with no message in CI](36a-known-issues.md#ki-038-the-check-of-the-pulumi-sdks-that-stops-with-no-message-in-ci) | Open | 2026-11-26 |
 | KI-034 | [A restarted node in the table together with the old one in an overloaded hunt](36a-known-issues.md#ki-034-a-restarted-node-in-the-table-together-with-the-old-one-in-an-overloaded-hunt) | Open | 2026-11-10 |

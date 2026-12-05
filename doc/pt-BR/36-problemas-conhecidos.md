@@ -32,6 +32,7 @@ Uma seção **nunca é apagada**; ela muda de arquivo, e a linha dela vai junto 
 
 | Código | Problema | Status | Achado em |
 |---|---|---|---|
+| KI-047 | [A primeira produção do driver Go no Kafka 3.9 logo depois de criar um tópico](36a-problemas-conhecidos.md#ki-047-a-primeira-produção-do-driver-go-no-kafka-39-logo-depois-de-criar-um-tópico) | Aberto | 2026-12-05 |
 | KI-042 | [A verificação de um release e o CodeQL parados pelo limite de API do repositório](36a-problemas-conhecidos.md#ki-042-a-verificação-de-um-release-e-o-codeql-parados-pelo-limite-de-api-do-repositório) | Aberto | 2026-12-03 |
 | KI-038 | [A verificação dos SDKs do Pulumi que para sem mensagem no CI](36a-problemas-conhecidos.md#ki-038-a-verificação-dos-sdks-do-pulumi-que-para-sem-mensagem-no-ci) | Aberto | 2026-11-26 |
 | KI-034 | [Um nó reiniciado na tabela junto com o antigo numa caça sobrecarregada](36a-problemas-conhecidos.md#ki-034-um-nó-reiniciado-na-tabela-junto-com-o-antigo-numa-caça-sobrecarregada) | Aberto | 2026-11-10 |

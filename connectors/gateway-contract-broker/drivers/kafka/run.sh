@@ -11,7 +11,7 @@ lang="$1"; variant="$2"; shift 2
 inside="/repo/connectors/gateway-contract-broker/drivers/kafka/$lang/build-and-run.sh"
 
 PYTHON_IMAGE="python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
-GO_IMAGE="golang:1.25@sha256:699337d620559a59b4a2bb298ad59611e535d2ee755a34cf2d2a98f37578dc80"
+GO_IMAGE="golang:1.26@sha256:dd1390438221f8eeb6ac8d2c298a22a55a7212a09d2e66bee100f6103e036d62"
 JAVA_IMAGE="maven:3.9-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584"
 DOTNET_IMAGE="mcr.microsoft.com/dotnet/sdk:8.0@sha256:1b955f179b02df4f0eb5fadedaa898cbe44d620a64aab52eec72c8e91d1355b5"
 # Debian, not Alpine: rdkafka-sys builds librdkafka with its configure script and the GNU tools.

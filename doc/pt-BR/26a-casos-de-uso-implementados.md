@@ -10904,6 +10904,18 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ---
 
+### UC-BNC-008
+
+**Caso:** O benchmark roda em outra máquina: `bench/run.sh --target ssh --host usuario@ip` (ou `BENCH_HOST` em `bench/remote.env`), um host Linux com Docker acessado por chave SSH
+**Então:** o `bench/remote.sh` copia para o host só o que a rodada precisa, com fim de linha LF, e inicia ali o `bench/run.sh` numa sessão própria; o log é acompanhado e `Ctrl+C` só para de acompanhar; no fim, a pasta da rodada, o log e o código de saída voltam para `bench/results/`; o `status` diz qual rodada está em andamento ou como terminou; host ausente, opção remota sem `--target ssh`, destino desconhecido e rodada que o host não tem são recusados ([38-benchmarks.md](38-benchmarks.md#em-outra-máquina-por-ssh))
+**Nível:** U
+**Testes:**
+  - `bench/remote.test.mjs::--target ssh copies the code to the host with LF line endings and runs the plan there`
+  - `bench/remote.test.mjs::a remote run is started in the background, followed, and its log and exit code come back`
+  - `bench/remote.test.mjs::the remote run refuses a missing host, a remote flag without --target ssh and a missing run`
+
+---
+
 ## GTW: Gateway para os SDKs da AWS
 
 ### UC-GTW-001
@@ -11842,10 +11854,12 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ### UC-LOG-024
 
-**Caso:** Um distribuidor com um stream como alvo exato põe um registro nele, ao lado das cópias nas filas  
+**Caso:** Um distribuidor com um stream como alvo exato põe um registro nele, ao lado das cópias nas filas, na publicação unitária e em lote (em ordem); um lote também alcança os destinos explícitos de um distribuidor com uma fila por prefixo  
 **Nível:** I  
 **Testes:**
   - `tests/stream_topic.rs::a_distributor_puts_a_copy_in_a_stream_target`
+  - `tests/stream_topic.rs::a_batch_on_a_distributor_puts_its_copies_in_a_stream_target_in_order`
+  - `tests/stream_topic.rs::a_batch_on_a_distributor_reaches_the_targets_besides_its_only_prefix_queue`
 
 ### UC-LOG-025
 

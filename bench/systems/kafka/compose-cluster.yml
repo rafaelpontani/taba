@@ -1,0 +1,51 @@
+# Kafka cluster: three brokers in KRaft combined mode, replication factor 3 and min.insync.replicas=2 (the driver
+# files of the cluster). Each broker has the same CPU and memory limits as a node of the other systems (BENCH_CPUS and
+# BENCH_MEMORY are per node). The client connects straight to the brokers, as in production.
+x-node: &node
+  image: apache/kafka:3.8.0
+  cpus: ${BENCH_CPUS}
+  mem_limit: ${BENCH_MEMORY}
+  env_file: env-${BENCH_DURABILITY}
+  healthcheck:
+    test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+    interval: 3s
+    timeout: 10s
+    retries: 60
+
+x-env: &env
+  CLUSTER_ID: 5L6g3nShT-eMCtK--X86sw
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@node-0:9093,2@node-1:9093,3@node-2:9093
+  KAFKA_DEFAULT_REPLICATION_FACTOR: "3"
+  KAFKA_MIN_INSYNC_REPLICAS: "2"
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "3"
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "3"
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "2"
+  # A node of the cluster has half the memory of a single broker, so the heap is smaller too.
+  KAFKA_HEAP_OPTS: -Xms768m -Xmx768m
+
+services:
+  node-0:
+    <<: *node
+    hostname: node-0
+    environment:
+      <<: *env
+      KAFKA_NODE_ID: "1"
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://node-0:9092
+  node-1:
+    <<: *node
+    hostname: node-1
+    environment:
+      <<: *env
+      KAFKA_NODE_ID: "2"
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://node-1:9092
+  node-2:
+    <<: *node
+    hostname: node-2
+    environment:
+      <<: *env
+      KAFKA_NODE_ID: "3"
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://node-2:9092

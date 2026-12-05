@@ -199,11 +199,7 @@ async fn publish(
             .distribution_queues(&view.definition, &request.routing)
             .len();
         if (queues + to_streams) as u64 > max {
-            return Err(TabaError::new(
-                ErrorCode::DistributorTooManyTargets,
-                format!("The publication matches more than {max} queues and streams."),
-            )
-            .into());
+            return Err(too_many_targets(max).into());
         }
     }
     let stream_request = (to_streams > 0).then(|| request.clone());
@@ -245,6 +241,14 @@ async fn publish(
         }))
         .into_response(),
     })
+}
+
+/// A publication on a distributor that matches more than `topics.distributor.max-targets` queues and streams.
+fn too_many_targets(max: u64) -> TabaError {
+    TabaError::new(
+        ErrorCode::DistributorTooManyTargets,
+        format!("The publication matches more than {max} queues and streams."),
+    )
 }
 
 /// The routing a publication carries to the targets of a distributor (doc 16), checked.

@@ -13,12 +13,14 @@ export { barChart, lineChart };
 
 export const BANNER = '> **Resultado local, não representativo.** Compara os sistemas entre si, nesta máquina e nesta rodada; não é número absoluto e não vale para outro hardware.';
 
-const NAME = /^([a-z0-9]+)(?:-x(\d+))?-(default|fsync)-(.+)-(\d+)\.json$/;
+const NAME = /^([a-z0-9]+(?:-[a-z0-9]+)*?)(?:-x(\d+))?-(default|fsync)-(.+)-(\d+)\.json$/;
 
 // Notas de cada sistema: o que a comparação não esconde.
 export const SYSTEM_NOTES = {
   taba: 'Taba: um nó com fator de replicação 1, ou três nós com fator 3 atrás de um HAProxy (1 núcleo, contado nos recursos do Taba); o corpo no servidor tem 8 bytes a mais que o payload (a hora de publicação); uma requisição HTTP/1.1 por chamada, com lote de leitura de até 500 mensagens.',
-  kafka: 'Kafka: KRaft, um nó, fator 1, `acks=all`; o produtor agrupa mensagens (`linger.ms=1`).',
+  kafka: 'Kafka: KRaft, um nó com fator 1, ou três nós com fator 3 e `min.insync.replicas=2`; `acks=all`; o produtor agrupa mensagens (`linger.ms=1`).',
+  'taba-kafka': 'Taba (Kafka): o gateway Kafka sobre tópicos stream, medido pelo mesmo driver do Kafka; um nó com fator 1, ou três nós com fator 3 atrás de um HAProxy (1 núcleo, contado nos recursos). O `fsync` do stream é periódico (10 ms), não por mensagem como no Kafka.',
+  'taba-amqp': 'Taba (AMQP): o gateway AMQP 0-9-1, medido pelo driver do RabbitMQ.',
   redpanda: 'Redpanda: um nó, fator 1, medido pelo driver do Kafka; `default` liga o write caching do tópico, `fsync` o desliga.',
   rabbitmq: 'RabbitMQ: fila de quórum e mensagem persistente (já faz fsync por confirmação, então `default` e `fsync` são iguais); no cluster, um membro da fila em cada nó e o cliente conectado direto nos nós.',
   nats: 'NATS JetStream: fluxo em arquivo; `fsync` usa `sync_interval: always`; no cluster, fluxo com 3 réplicas e o cliente conectado direto nos nós.',
@@ -253,7 +255,7 @@ export function timelineSeries(present, bySystem, labels = {}) {
   });
 }
 
-const ORDER = ['taba', 'rabbitmq', 'nats', 'kafka', 'redpanda'];
+const ORDER = ['taba', 'taba-kafka', 'taba-amqp', 'rabbitmq', 'nats', 'kafka', 'redpanda'];
 
 // A ordem das chaves: por número de nós, depois a ordem fixa dos sistemas.
 export function sortKeys(keys) {

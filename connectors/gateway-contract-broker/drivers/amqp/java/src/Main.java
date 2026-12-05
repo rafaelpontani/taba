@@ -200,7 +200,7 @@ public class Main {
     // ---- the scenario language -------------------------------------------------------------------------------------------
 
     static final Pattern VARIABLE = Pattern.compile("\\{p\\}|\\{lang\\}|\\{prev\\}|\\$([A-Za-z0-9_]+)\\.([A-Za-z0-9_]+)");
-    static final Pattern EXPECT = Pattern.compile("^([A-Za-z0-9_.]+)(>=|<=|!=|=|~)(.*)$");
+    static final Pattern EXPECT = Pattern.compile("^([A-Za-z0-9_.-]+)(>=|<=|!=|=|~)(.*)$");
 
     static String unquote(String s) {
         try {

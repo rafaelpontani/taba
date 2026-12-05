@@ -53,7 +53,7 @@ public static class Program
     // ---- the scenario language -------------------------------------------------------------------------------------------
 
     static readonly Regex Variable = new Regex(@"\{p\}|\{lang\}|\{prev\}|\$([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)");
-    static readonly Regex Expect = new Regex(@"^([A-Za-z0-9_.]+)(>=|<=|!=|=|~)(.*)$");
+    static readonly Regex Expect = new Regex(@"^([A-Za-z0-9_.-]+)(>=|<=|!=|=|~)(.*)$");
 
     static string Unquote(string s) => Uri.UnescapeDataString(s);
 

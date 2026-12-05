@@ -244,7 +244,7 @@ func expand(value string, vars map[string]result) string {
 	return out.String()
 }
 
-var expectRe = regexp.MustCompile(`^([A-Za-z0-9_.]+)(>=|<=|!=|=|~)(.*)$`)
+var expectRe = regexp.MustCompile(`^([A-Za-z0-9_.-]+)(>=|<=|!=|=|~)(.*)$`)
 
 type expectation struct{ key, op, want string }
 
