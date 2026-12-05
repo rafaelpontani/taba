@@ -305,8 +305,10 @@ pub fn first_offset_at(batches: &[u8], timestamp: i64) -> i64 {
             continue;
         }
         for record in Records::of_batch(batch).flatten() {
-            if header.base_timestamp + record.timestamp_delta >= timestamp {
-                return header.base_offset + i64::from(record.offset_delta);
+            if header.record_timestamp(record.timestamp_delta) >= timestamp {
+                return header
+                    .base_offset
+                    .saturating_add(i64::from(record.offset_delta));
             }
         }
     }

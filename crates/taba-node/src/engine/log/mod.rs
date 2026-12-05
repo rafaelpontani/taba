@@ -287,7 +287,7 @@ pub fn decode_records(
             out.push(StreamRecord {
                 partition,
                 offset,
-                timestamp: header.base_timestamp + record.timestamp_delta,
+                timestamp: header.record_timestamp(record.timestamp_delta),
                 key: record.key.map(<[u8]>::to_vec),
                 tombstone: record.value.is_none(),
                 value: record.value.map(<[u8]>::to_vec).unwrap_or_default(),

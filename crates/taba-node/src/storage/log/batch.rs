@@ -109,6 +109,12 @@ impl BatchHeader {
         self.base_offset + i64::from(self.last_offset_delta)
     }
 
+    /// The timestamp of a record of this batch. The producer chose both parts, so a sum that does not fit stays at
+    /// the limit.
+    pub fn record_timestamp(&self, delta: i64) -> i64 {
+        self.base_timestamp.saturating_add(delta)
+    }
+
     /// Records in the batch, as the offsets count them.
     pub fn offset_count(&self) -> u64 {
         u64::try_from(self.last_offset_delta).unwrap_or(0) + 1

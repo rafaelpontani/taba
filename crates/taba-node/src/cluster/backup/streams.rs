@@ -446,7 +446,7 @@ impl Backup {
             }
             for record in Records::of_batch(bytes) {
                 let record = record.map_err(|_| TabaError::internal())?;
-                if header.base_timestamp + record.timestamp_delta >= timestamp {
+                if header.record_timestamp(record.timestamp_delta) >= timestamp {
                     return Ok(Some(header.base_offset as u64 + record.offset_delta as u64));
                 }
             }

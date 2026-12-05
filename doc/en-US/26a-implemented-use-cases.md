@@ -12180,6 +12180,7 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Level:** I  
 **Tests:**
   - `src/gateway/kafka/apis/tests.rs::list_offsets_by_time_finds_the_first_record_at_or_after_it`
+  - `src/gateway/kafka/apis/tests.rs::a_timestamp_that_overflows_in_a_batch_does_not_panic_the_scan`
   - `tests/gateway_kafka.rs::a_batch_produced_is_fetched_back_as_written_and_listed_by_offset`
 
 ### UC-GTW-045

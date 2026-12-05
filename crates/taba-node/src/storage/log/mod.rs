@@ -697,7 +697,7 @@ impl PartitionLog {
                 }
                 for record in batch::Records::of_batch(bytes) {
                     let record = record?;
-                    if header.base_timestamp + record.timestamp_delta >= timestamp {
+                    if header.record_timestamp(record.timestamp_delta) >= timestamp {
                         return Ok(Some(header.base_offset as u64 + record.offset_delta as u64));
                     }
                 }

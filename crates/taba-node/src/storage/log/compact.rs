@@ -238,7 +238,7 @@ impl PartitionLog {
                     let mut removed = 0u64;
                     let changed = batch::retain(bytes, &header, |record| {
                         let offset = header.base_offset as u64 + record.offset_delta as u64;
-                        let timestamp = header.base_timestamp + record.timestamp_delta;
+                        let timestamp = header.record_timestamp(record.timestamp_delta);
                         pass.keep(offset, timestamp, record)
                     })?;
                     match changed {
