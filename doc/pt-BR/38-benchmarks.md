@@ -17,7 +17,7 @@ O resultado de uma máquina **nunca é número absoluto**. Ele compara os sistem
 
 ## O que a comparação mede
 
-O Taba é um broker de mensagens, não uma plataforma de streaming ([01-visao-geral.md](01-visao-geral.md#o-que-é)): ele confirma, reentrega, manda para dead-letter e expira cada mensagem no broker, e o objetivo é fazer isso com poucos recursos. Por isso os sistemas da rodada têm dois papéis (D195):
+A meta de desempenho do Taba é a de um broker de mensagens, para as suas filas ([01-visao-geral.md](01-visao-geral.md#o-que-é)): confirmar, reentregar, mandar para dead-letter e expirar cada mensagem no broker com poucos recursos. Por isso os sistemas da rodada têm dois papéis (D195):
 
 | Papel | Sistemas | O que responde |
 |---|---|---|

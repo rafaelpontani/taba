@@ -17,7 +17,7 @@ A result from one machine is **never an absolute number**. It compares the syste
 
 ## What the comparison measures
 
-Taba is a message broker, not a streaming platform ([01-overview.md](01-overview.md#what-it-is)): it acks, redelivers, dead-letters and expires each message in the broker, and its goal is to do that with few resources. So the systems in the run play two roles (D195):
+The performance goal of Taba is that of a message broker, for its queues ([01-overview.md](01-overview.md#what-it-is)): to ack, redeliver, dead-letter and expire each message in the broker with few resources. So the systems in the run play two roles (D195):
 
 | Role | Systems | What it answers |
 |---|---|---|

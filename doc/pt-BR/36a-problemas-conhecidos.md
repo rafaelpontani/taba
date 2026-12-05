@@ -13,6 +13,21 @@ fontes: [.github/workflows/release.yml, .github/workflows/codeql.yml, crates/tab
 
 Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto`). O índice deles, onde fica cada arquivo e o padrão de uma seção estão no [36-problemas-conhecidos.md](36-problemas-conhecidos.md); os corrigidos estão no [36f-problemas-conhecidos.md](36f-problemas-conhecidos.md).
 
+## KI-048: Uma cópia que não fica sabendo de uma entrega numa fila comum
+
+**Status:** Aberto · **Achado em:** 2026-12-05 · **Corrigido em:** —
+
+- **Teste:** `batch.rs` › `on_a_plain_queue_the_owner_delivers_alone_and_the_other_nodes_learn_of_the_delivery_after` (UC-ENT-032).
+- **Sintoma:** `waited 60 s for: every copy knows the delivery`; os três nós seguem vivos, com as varreduras no log.
+- **Causa:** não identificada. A leitura que encaixa, sem confirmação: o aviso de entrega que o dono manda depois (D199) chega a uma réplica antes do commit da publicação (o quórum é de 2 em 3), é descartado e nada o reenvia. Se for isso, a réplica que assumisse a mensagem a entregaria de novo (o que "ao menos uma vez" permite).
+- **Próximo passo:** rodar `docker/hang-hunt.sh batch on_a_plain_queue` e registrar, em cada nó, a chegada do commit e do aviso de entrega.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-05 | Falhou numa execução completa de `cargo test -p taba-node` no Windows e em 1 de 5 execuções seguidas do arquivo `batch` (nas outras 4, os 10 testes passaram em 3 s). |
+
 ## KI-047: A primeira produção do driver Go no Kafka 3.9 logo depois de criar um tópico
 
 **Status:** Aberto · **Achado em:** 2026-12-05 · **Corrigido em:** —
