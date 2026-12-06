@@ -4,7 +4,7 @@ summary: "The local comparative benchmark (bench/run.sh): the OpenMessaging Benc
 type: guide
 status: partial
 verified-on: 2026-12-06 @ 05972ae
-sources: [bench/cluster-trend.sh, bench/profile.sh, bench/profile.awk, bench/run.sh, bench/remote.sh, bench/remote.env.example, bench/lib.sh, bench/report.mjs, bench/charts.mjs, doc/diagrams/scripts/generate-bench.mjs, bench/Dockerfile.runner, bench/run.test.mjs, bench/remote.test.mjs, bench/report.test.mjs, bench/test.sh, connectors/omb/OMB_VERSION]
+sources: [bench/cluster-trend.sh, bench/profile.sh, bench/profile.awk, bench/run.sh, bench/remote.sh, bench/remote.env.example, bench/lib.sh, bench/report.mjs, bench/charts.mjs, doc/diagrams/scripts/generate-bench.mjs, doc/diagrams/scripts/generate-perf.mjs, bench/Dockerfile.runner, bench/run.test.mjs, bench/remote.test.mjs, bench/report.test.mjs, bench/test.sh, connectors/omb/OMB_VERSION]
 ---
 
 # Benchmarks
@@ -175,6 +175,8 @@ Peak memory is the highest sum of the server containers over the whole cell, war
 On one node Kafka has 29 % more maximum throughput, using 2.7 times the CPU of Taba. On three nodes Taba has more maximum throughput and keeps up with the keyed workload, but **its latency at 10,000 msg/s and in the fan-out is several times Kafka's** ([PRB-156](31-pending-items.md)). The `fsync` column was not measured. The CPU of three three-node cells of Taba was not sampled ([PRB-157](31-pending-items.md)).
 
 The data are `doc/diagrams/data/bench-results-kafka.json` (the `summary.json` of the folder) and the charts come from them with `node doc/diagrams/scripts/generate-bench.mjs --set=kafka`. In the three-node cells of Taba without the CPU and memory sampled ([PRB-157](31-pending-items.md)), the bars of messages per core and of memory are missing.
+
+The Performance section of the README (`bench-overview.svg`) puts the one-node numbers of Taba and Kafka from this run beside RabbitMQ's from the [AMQP gateway run](#through-the-amqp-gateway), as the home of the site does: `node doc/diagrams/scripts/generate-perf.mjs` draws it, and its numbers are kept equal to the home's.
 
 ![Maximum throughput](../diagrams/img/en-US/bench-kafka-throughput.svg)
 
