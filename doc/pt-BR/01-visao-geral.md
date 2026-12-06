@@ -3,7 +3,7 @@ título: Visão geral
 resumo: O que é o Taba, para quem serve, o que ele não é, e a lista de objetivos e requisitos com o estado de cada um.
 tipo: explicação
 status: estável
-verificado-em: 2026-11-02 @ c3a1dbc
+verificado-em: 2026-12-05
 fontes: [README.md, Cargo.toml, crates/taba-node/src/lib.rs, docker-compose.yml, connectors/]
 ---
 
@@ -13,16 +13,17 @@ fontes: [README.md, Cargo.toml, crates/taba-node/src/lib.rs, docker-compose.yml,
 
 ## O que é
 
-O **Taba** é um sistema de mensageria: aplicações **publicam** mensagens em **tópicos** e outras aplicações as **consomem**, de forma assíncrona. Ele reúne em uma só API HTTP dois padrões que, numa nuvem, costumam ser dois serviços:
+O **Taba** é um sistema de mensageria: aplicações **publicam** mensagens em **tópicos** e outras aplicações as **consomem**, de forma assíncrona. Ele reúne em uma só API HTTP padrões que costumam ser serviços separados:
 
 - **Fila** (como o Amazon SQS): cada mensagem é entregue a **um** consumidor, e volta a ficar disponível se ele não a confirmar a tempo.
 - **Distribuição** (como o Amazon SNS): cada publicação é **copiada** para todas as filas cujo nome começa com um dos prefixos do tópico distribuidor.
+- **Stream** (como o Kafka): um log particionado em que o registro fica depois de lido e cada leitor guarda o seu offset ([53-streams.md](53-streams.md)).
 
 O nome vem de **T**ópicos **A**ssíncronos **B**alanceados e **A**utogeridos. Em tupi, *taba* é a aldeia: cada nó é uma oca, o cluster é a aldeia.
 
 Cada nó é **o mesmo programa** (o binário `taba`, escrito em Rust), empacotado numa única imagem Docker. Um cluster são três ou mais nós iguais, sem coordenador, sem banco externo e sem broker à parte. Para testar, um nó basta (o perfil de um nó).
 
-**O objetivo é a eficiência.** O Taba é uma suíte de soluções de mensageria (filas, filas FIFO, distribuição) que faz o trabalho de um broker de mensagens com poucos recursos: pouca CPU e memória por mensagem, nenhuma dependência externa e um cluster que se gerencia sozinho (escala, manutenção, falhas), para que operá-lo custe pouco tempo. Ele é da classe dos **brokers de mensagens** (RabbitMQ, NATS JetStream, SQS), que confirmam, reentregam, mandam para dead-letter e expiram cada mensagem no broker. Não é uma **plataforma de streaming** (Kafka, Redpanda, Pulsar): essas são logs de acréscimo, muito rápidas para gravar e reler bytes, que deixam para a aplicação o trabalho em volta de cada mensagem. Por isso o benchmark mede a meta do Taba contra brokers da mesma classe e mantém as plataformas de streaming como a referência de um log puro ([38-benchmarks.md](38-benchmarks.md#o-que-a-comparação-mede), D195).
+**O objetivo é a eficiência.** O Taba é uma suíte de soluções de mensageria (filas, filas FIFO, distribuição) que faz o trabalho de um broker de mensagens com poucos recursos: pouca CPU e memória por mensagem, nenhuma dependência externa e um cluster que se gerencia sozinho (escala, manutenção, falhas), para que operá-lo custe pouco tempo. Ele é da classe dos **brokers de mensagens** (RabbitMQ, NATS JetStream, SQS), que confirmam, reentregam, mandam para dead-letter e expiram cada mensagem no broker. Os streams dele são o outro padrão, o log de acréscimo de uma **plataforma de streaming** (Kafka, Redpanda, Pulsar), que deixa para a aplicação o trabalho em volta de cada registro; eles vieram depois das filas e não mudam o que uma fila faz. Por isso o benchmark mede a meta do Taba contra brokers da mesma classe e mantém as plataformas de streaming como a referência de um log puro ([38-benchmarks.md](38-benchmarks.md#o-que-a-comparação-mede), D195).
 
 ![Contexto: quem usa o Taba](../diagrams/img/pt-BR/c4-level0-context.svg)
 
@@ -40,8 +41,8 @@ Cada nó é **o mesmo programa** (o binário `taba`, escrito em Rust), empacotad
 
 | Não é | Consequência |
 |---|---|
-| Um substituto de todo protocolo | Gateways opcionais falam SQS, SNS e AMQP 0-9-1 (um perfil dele: filas de trabalho, `fanout`, roteamento por chave, dead-letter, TTL; [39-gateway.md](39-gateway.md)); não fala MQTT nem o protocolo do Kafka |
-| Uma plataforma de streaming | Não relê o histórico: depois do ack a mensagem some (na FIFO, só o corpo; ver [09-topicos.md](09-topicos.md)). Em troca, o trabalho por mensagem (ack, reentrega, dead-letter, ordem por grupo, `ttl`) é feito pelo broker, não pela aplicação |
+| Um substituto de todo protocolo | Gateways opcionais falam SQS, SNS e AMQP 0-9-1 (um perfil dele: filas de trabalho, `fanout`, roteamento por chave, dead-letter, TTL, filas stream) e Kafka ([39-gateway.md](39-gateway.md)); não fala MQTT |
+| Uma plataforma de processamento de streams | Uma fila não relê o histórico: depois do ack a mensagem some (na FIFO, só o corpo; ver [09-topicos.md](09-topicos.md)). Um stream guarda e relê os registros ([53-streams.md](53-streams.md)), sem transações, compressão nem processamento no servidor |
 | Multi-região | Um cluster vive numa só rede |
 | Uma interface web | Há API, linha de comando com uma interface de terminal em tela cheia ([20b-cli-ui.md](20b-cli-ui.md)) e telemetria; não há painel web |
 | Autenticação avançada | Há tokens simples com permissões e prefixos; não há OAuth/OIDC |

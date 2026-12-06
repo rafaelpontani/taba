@@ -1,7 +1,7 @@
 {
     "name": "pulumi-taba",
     "version": "${VERSION}",
-    "description": "Queues, distributors and access tokens of the Taba messaging system.",
+    "description": "Queues, distributors, streams and access tokens of the Taba messaging system.",
     "keywords": [
         "pulumi",
         "taba",

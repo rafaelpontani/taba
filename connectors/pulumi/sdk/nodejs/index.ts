@@ -38,6 +38,11 @@ export type Queue = import("./queue").Queue;
 export const Queue: typeof import("./queue").Queue = null as any;
 utilities.lazyLoad(exports, ["Queue"], () => require("./queue"));
 
+export { StreamArgs, StreamState } from "./stream";
+export type Stream = import("./stream").Stream;
+export const Stream: typeof import("./stream").Stream = null as any;
+utilities.lazyLoad(exports, ["Stream"], () => require("./stream"));
+
 export { TokenArgs, TokenState } from "./token";
 export type Token = import("./token").Token;
 export const Token: typeof import("./token").Token = null as any;
@@ -61,6 +66,8 @@ const _module = {
                 return new Distributor(name, <any>undefined, { urn })
             case "taba:index/queue:Queue":
                 return new Queue(name, <any>undefined, { urn })
+            case "taba:index/stream:Stream":
+                return new Stream(name, <any>undefined, { urn })
             case "taba:index/token:Token":
                 return new Token(name, <any>undefined, { urn })
             default:
@@ -70,6 +77,7 @@ const _module = {
 };
 pulumi.runtime.registerResourceModule("taba", "index/distributor", _module)
 pulumi.runtime.registerResourceModule("taba", "index/queue", _module)
+pulumi.runtime.registerResourceModule("taba", "index/stream", _module)
 pulumi.runtime.registerResourceModule("taba", "index/token", _module)
 pulumi.runtime.registerResourcePackage("taba", {
     version: utilities.getVersion(),

@@ -3,7 +3,7 @@ title: Pulumi provider
 summary: "The Taba provider for Pulumi (`taba`), in `connectors/pulumi`: the Terraform provider bridged to TypeScript/JavaScript, Python, .NET and Go; the packages and how the plugin is installed, the provider configuration, the resources and their names in the SDKs, why nothing is named automatically, `preview`, drift and `import`, `forceDestroy`, the optional `createOrUpdate`, how a replacement and the rotation of a token work in Pulumi, `protect` and `retainOnDelete`, the token secret in the state, how the SDKs are generated and tested, and how it is published."
 type: guide
 status: partial
-verified-on: 2026-11-18 @ 351d6d5
+verified-on: 2026-12-05
 sources: [connectors/pulumi/provider/resources.go, connectors/pulumi/provider/docs_edits.go, connectors/pulumi/provider/resources_test.go, connectors/pulumi/provider/cmd/pulumi-resource-taba/main.go, connectors/pulumi/provider/cmd/pulumi-tfgen-taba/main.go, connectors/pulumi/provider/cmd/pulumi-resource-taba/schema.json, connectors/pulumi/scripts/generate.sh, connectors/pulumi/scripts/test.sh, connectors/pulumi/scripts/package.sh, connectors/pulumi/scripts/readme.sh, connectors/pulumi/README.md, connectors/pulumi/scripts/verify-release.sh, connectors/pulumi/scripts/mirror.sh, connectors/pulumi/examples/scenarios.sh, connectors/terraform/shim/shim.go, .github/workflows/release.yml, .github/workflows/build-connector-pulumi.yml]
 ---
 
@@ -163,6 +163,7 @@ pulumi config set --secret taba:token "$ROOT_TOKEN"
 |---|---|---|
 | `taba_queue` | `taba:index/queue:Queue` | `Queue` |
 | `taba_distributor` | `taba:index/distributor:Distributor` | `Distributor` |
+| `taba_stream` | `taba:index/stream:Stream` | `Stream` |
 | `taba_token` | `taba:index/token:Token` | `Token` |
 | data sources `taba_topic`, `taba_topics`, `taba_token`, `taba_tokens` | `taba:index/getTopic:getTopic` and its three siblings | `getTopic`, `getTopics`, `getToken`, `getTokens` (and the `...Output` forms) |
 
@@ -175,7 +176,7 @@ A function (`taba.getTopic({ name: "orders" })`) reads a queue or token created 
 
 ## No automatic names
 
-Pulumi gives a resource a physical name with a random suffix (`orders-1a2b3c4`) when the provider allows it ("autonaming"). Taba does not allow it, and **`name` is required** in `Queue`, `Distributor` and `Token` (D222): the name of a queue is a contract with the applications that publish and consume, and it is how `createOrUpdate` finds a queue that already exists, which a suffix would make impossible. The Pulumi name of the resource (`"orders"` in `new taba.Queue("orders", ...)`) is only the identity inside the program, and can differ from `name`.
+Pulumi gives a resource a physical name with a random suffix (`orders-1a2b3c4`) when the provider allows it ("autonaming"). Taba does not allow it, and **`name` is required** in `Queue`, `Distributor`, `Stream` and `Token` (D222): the name of a queue is a contract with the applications that publish and consume, and it is how `createOrUpdate` finds a queue that already exists, which a suffix would make impossible. The Pulumi name of the resource (`"orders"` in `new taba.Queue("orders", ...)`) is only the identity inside the program, and can differ from `name`.
 
 ## Preview, drift and import
 

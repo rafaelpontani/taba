@@ -12,6 +12,7 @@ import go from '../../pages/logos/go.svg'
 import php from '../../pages/logos/php.svg'
 import ruby from '../../pages/logos/ruby.svg'
 import curl from '../../pages/logos/curl.svg'
+import apachekafka from '../../pages/logos/apachekafka.svg'
 import rabbitmq from '../../pages/logos/rabbitmq.svg'
 import queue from '../../pages/logos/queue.svg'
 import tabaCli from '../../pages/logos/taba-cli.svg'
@@ -39,6 +40,7 @@ const logos = computed(() => {
     { src: php, short: 'PHP', name: 'PHP', why: client, to: 'languages' },
     { src: ruby, short: 'Ruby', name: 'Ruby', why: client, to: 'languages' },
     { src: curl, short: 'curl', name: 'HTTP / curl', why: pt.value ? 'a API é HTTP puro' : 'the API is plain HTTP', to: 'languages' },
+    { src: apachekafka, short: 'Kafka', name: pt.value ? 'Apache Kafka (tópicos stream)' : 'Apache Kafka (stream topics)', why: compatible, to: 'compatible' },
     { src: rabbitmq, short: 'RabbitMQ', name: 'RabbitMQ (AMQP 0-9-1)', why: compatible, to: 'compatible' },
     { src: queue, short: 'SQS / SNS', name: pt.value ? 'Amazon SQS e SNS' : 'Amazon SQS and SNS', why: compatible, to: 'compatible' },
     { src: tabaCli, short: 'taba-cli', name: 'taba-cli', why: pt.value ? 'interface no terminal' : 'terminal interface', to: 'taba-cli' },

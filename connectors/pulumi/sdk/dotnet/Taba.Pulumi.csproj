@@ -4,7 +4,7 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <Authors>rafaelpontani</Authors>
     <Company>rafaelpontani</Company>
-    <Description>Queues, distributors and access tokens of the Taba messaging system.</Description>
+    <Description>Queues, distributors, streams and access tokens of the Taba messaging system.</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/rafaelpontani/taba</PackageProjectUrl>
     <RepositoryUrl>https://github.com/rafaelpontani/pulumi-taba</RepositoryUrl>

@@ -3,7 +3,7 @@ title: Configuration
 summary: How to configure the node (YAML file and TABA_* variables), the precedence, and the complete table of parameters with the effective default and what each one does.
 type: reference
 status: stable
-verified-on: 2026-12-02 @ f13faa3
+verified-on: 2026-12-05 @ ac45aee
 sources: [crates/taba-node/src/config/params/mod.rs, crates/taba-node/src/config/mod.rs, crates/taba-node/src/config/source/mod.rs]
 ---
 
@@ -313,6 +313,27 @@ The SQS and the SNS protocols are served on **one port**, and each is **off by d
 | `gateway.sns.enabled` | `TABA_GATEWAY_SNS_ENABLED` | **false** | Turns on the SNS protocol and, with it, the port of the gateway. It is independent of SQS, but the queues a topic publishes to are SQS queues of the gateway (or Taba queues). |
 | `gateway.aws.credentials-file` | `TABA_GATEWAY_AWS_CREDENTIALS_FILE` | no value | JSON file with the access keys of the applications: `{"<accessKeyId>": {"secret": "...", "token": "tb_..."}}`. The same file serves the SQS and the SNS gateways. The gateway checks the SigV4 signature with the `secret` and acts with the permissions and prefixes of the Taba `token`. It is read again every `auth.reload-interval`; a file that cannot be read when the node starts stops the start. With the Taba authentication off, no file is needed and no signature is checked. |
 
+## Streams
+
+The `stream` topics ([53-streams.md](53-streams.md)): the partitions' logs, their replication by fetch and the consumer groups.
+
+| Key | Variable | Default | What it does |
+|---|---|---|---|
+| `stream.partitions.default` | `TABA_STREAM_PARTITIONS_DEFAULT` | **1** | Partitions of a stream created without `partitions`, from 1 to 1000. |
+| `stream.segment.max-bytes` | `TABA_STREAM_SEGMENT_MAX_BYTES` | **256MB** | A partition's segment closes at this size (from 4KB to 2GB). |
+| `stream.segment.max-age` | `TABA_STREAM_SEGMENT_MAX_AGE` | **7d** | A segment also closes when its first write is this old, so the retention by `ttl` can remove it. |
+| `stream.index.interval-bytes` | `TABA_STREAM_INDEX_INTERVAL_BYTES` | **4KB** | Bytes of a segment between two entries of its indexes. |
+| `stream.retention.interval` | `TABA_STREAM_RETENTION_INTERVAL` | **5m** | How often `ttl` and `maxBytes` remove the old segments of every partition. |
+| `stream.flush.interval` | `TABA_STREAM_FLUSH_INTERVAL` | no value | `fsync` of every partition at this interval. Without it, only when a segment closes and on the drain: the durability comes from the replicas. |
+| `stream.fetch.max-bytes` | `TABA_STREAM_FETCH_MAX_BYTES` | **1MB** | Bytes per partition that a read and a replica's fetch bring. |
+| `stream.fetch.wait` | `TABA_STREAM_FETCH_WAIT` | **500ms** | How long a primary holds a replica's fetch when nothing is new. |
+| `stream.replica.lag-max` | `TABA_STREAM_REPLICA_LAG_MAX` | **30s** | A replica whose last fetch is older than this does not count in the quorum. |
+| `stream.lease.timeout` | `TABA_STREAM_LEASE_TIMEOUT` | **30s** | How long a member of a consumer group keeps its partitions (and stays a member) without a `GET`. |
+| `stream.commit.interval` | `TABA_STREAM_COMMIT_INTERVAL` | **1s** | How often the primary writes the groups' committed offsets to disk. |
+| `stream.group.retention` | `TABA_STREAM_GROUP_RETENTION` | **7d** | A group with no member, no lease and no commit for this long is forgotten. |
+| `stream.compaction.interval` | `TABA_STREAM_COMPACTION_INTERVAL` | **5m** | How often each node compacts its copy of the compacted streams ([53](53-streams.md#compaction)). Above zero. |
+| `stream.compaction.tombstone-retention` | `TABA_STREAM_COMPACTION_TOMBSTONE_RETENTION` | **24h** | How long a tombstone stays before a later pass removes it. |
+
 ## AMQP 0-9-1 gateway
 
 The AMQP 0-9-1 protocol of RabbitMQ clients, on its **own port**, **off by default**. The password of a connection is a Taba token. How it works and what is supported: [39-gateway.md](39-gateway.md#amqp-0-9-1).
@@ -331,6 +352,25 @@ The AMQP 0-9-1 protocol of RabbitMQ clients, on its **own port**, **off by defau
 | `gateway.amqp.prefetch-max` | `TABA_GATEWAY_AMQP_PREFETCH_MAX` | **1000** | The credit of a consumer whose `basic.qos` is `0` (unlimited) or above it. Above 0. |
 | `gateway.amqp.max-inflight` | `TABA_GATEWAY_AMQP_MAX_INFLIGHT` | **10000** | The most unacknowledged messages one connection holds, over all its channels. |
 | `gateway.amqp.consumer-timeout` | `TABA_GATEWAY_AMQP_CONSUMER_TIMEOUT` | **30m** | How long a delivery may stay unacknowledged; then the channel closes with `406` and the message goes back (RabbitMQ's `consumer_timeout`). |
+
+## Kafka gateway
+
+The Kafka protocol, on its **own port**, **off by default**, over the stream topics ([53-streams.md](53-streams.md)). With the authentication on, a client authenticates with SASL/PLAIN and a Taba token as the password. How it works and what is supported: [39-gateway.md](39-gateway.md#kafka).
+
+| Key | Variable | Default | What it does |
+|---|---|---|---|
+| `gateway.kafka.enabled` | `TABA_GATEWAY_KAFKA_ENABLED` | **false** | Turns on the Kafka gateway and opens its port. |
+| `gateway.kafka.port` | `TABA_GATEWAY_KAFKA_PORT` | **9092** | The Kafka port. It must differ from the other ports of the node (checked when the gateway is on). |
+| `gateway.kafka.advertised-address` | `TABA_GATEWAY_KAFKA_ADVERTISED_ADDRESS` | no value | `host:port` every node gives in `Metadata` as the one broker, where the clients connect after the bootstrap: the load balancer in front of the nodes. Without it, the address the port was bound to (`localhost` when it is `0.0.0.0`), which only works for one node reached directly. |
+| `gateway.kafka.tls-port` | `TABA_GATEWAY_KAFKA_TLS_PORT` | **9093** | The port of Kafka over TLS, opened only with the certificate and the key below. |
+| `gateway.kafka.tls.advertised-address` | `TABA_GATEWAY_KAFKA_TLS_ADVERTISED_ADDRESS` | no value | The advertised address of the TLS port, as above. |
+| `gateway.kafka.tls.cert-file` | `TABA_GATEWAY_KAFKA_TLS_CERT_FILE` | no value | PEM certificate (with its chain) of the TLS port. Set together with the key; read when the node starts. The recommended place for TLS is still the load balancer. |
+| `gateway.kafka.tls.key-file` | `TABA_GATEWAY_KAFKA_TLS_KEY_FILE` | no value | PEM private key of that certificate. |
+| `gateway.kafka.max-connections` | `TABA_GATEWAY_KAFKA_MAX_CONNECTIONS` | **10000** | The most Kafka connections a node holds; one more is closed. Above 0. |
+| `gateway.kafka.accept-rate` | `TABA_GATEWAY_KAFKA_ACCEPT_RATE` | **200** | New connections per second a node accepts; a burst above it is closed. |
+| `gateway.kafka.max-request-bytes` | `TABA_GATEWAY_KAFKA_MAX_REQUEST_BYTES` | **100MB** | The largest request read (Kafka's `socket.request.max.bytes`), from 1MB to 2GB; a larger one closes the connection. |
+| `gateway.kafka.max-inflight` | `TABA_GATEWAY_KAFKA_MAX_INFLIGHT` | **16** | Requests of one connection handled at the same time; the answers still go in the order of the requests. Above 0. |
+| `gateway.kafka.auto-create-topics` | `TABA_GATEWAY_KAFKA_AUTO_CREATE_TOPICS` | **false** | Whether a `Metadata` request that allows it creates a missing topic as a stream (Kafka's `auto.create.topics.enable`, whose default there is `true`). |
 
 ## Fixed limits (not configuration)
 

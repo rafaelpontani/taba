@@ -9,8 +9,9 @@ use std::collections::HashMap;
 
 use axum::Json;
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Response};
 use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -22,6 +23,7 @@ use crate::core::content::{self, ContentType, DEFAULT_CONTENT_TYPE};
 use crate::core::error::{ErrorCode, ErrorDetail, ErrorResponse, TabaError};
 use crate::core::time;
 use crate::engine::messages::{PublishRequest, Published, VisibilityUpdated};
+use crate::engine::topics::TopicView;
 use crate::http::common::ApiError;
 use crate::http::openapi::{AuthErrors, ClusterUnavailable, RateLimited};
 use crate::http::{AppState, json};
@@ -378,10 +380,14 @@ fn lanes<I>(
 pub(super) async fn publish_batch(
     State(state): State<AppState>,
     Path(topic): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
     headers: HeaderMap,
     body: Body,
-) -> Result<Json<BatchResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     annotate(&state, &topic, "send");
+    if let Some(view) = crate::http::streams::stream_of(&state, &topic) {
+        return crate::http::streams::publish_batch(&state, view, &params, &headers, body).await;
+    }
     // The topic is checked (`404`) before reading the body.
     let limit = state.messages.publish_limit(&topic)?;
     let request: PublishBatch =
@@ -393,33 +399,42 @@ pub(super) async fn publish_batch(
         .definition
         .queue()
         .is_some_and(|q| q.fifo);
-    let items: Vec<Result<PublishRequest, TabaError>> = request
+    let mut items: Vec<Result<PublishRequest, TabaError>> = request
         .messages
         .into_iter()
         .map(|item| item.into_request(limit))
         .collect();
+    // The streams a distributor reaches take their copies after the queues, as in the single publication.
+    let distributor = state
+        .topics
+        .get(&topic)
+        .ok()
+        .filter(|view| view.definition.prefixes().is_some());
+    let to_streams = match &distributor {
+        Some(view) => stream_copies(&state, view, &mut items),
+        None => Vec::new(),
+    };
     let total = items.len();
     let results = match &state.replicated {
         Some(cluster) => {
             // The node alone for every item: the whole batch in one step of the engine (D191).
             if let Some(published) = cluster.publish_many(&topic, &items).await {
-                return Ok(Json(BatchResponse {
-                    results: published.into_iter().map(ItemResult::published).collect(),
-                }));
-            }
-            let lanes = lanes(items, fifo, |item| {
-                item.as_ref().ok().and_then(|r| r.group_id.clone())
-            });
-            run_lanes(lanes, total, |item: Result<PublishRequest, TabaError>| {
-                let (cluster, topic) = (cluster.clone(), topic.clone());
-                async move {
-                    match item {
-                        Ok(request) => cluster.publish(&topic, request).await,
-                        Err(error) => Err(error),
+                published
+            } else {
+                let lanes = lanes(items, fifo, |item| {
+                    item.as_ref().ok().and_then(|r| r.group_id.clone())
+                });
+                run_lanes(lanes, total, |item: Result<PublishRequest, TabaError>| {
+                    let (cluster, topic) = (cluster.clone(), topic.clone());
+                    async move {
+                        match item {
+                            Ok(request) => cluster.publish(&topic, request).await,
+                            Err(error) => Err(error),
+                        }
                     }
-                }
-            })
-            .await
+                })
+                .await
+            }
         }
         None => {
             blocking(&state, move |messages| {
@@ -431,9 +446,65 @@ pub(super) async fn publish_batch(
             .await?
         }
     };
-    Ok(Json(BatchResponse {
-        results: results.into_iter().map(ItemResult::published).collect(),
-    }))
+    // Only the publications the distributor accepted are copied.
+    let accepted: Vec<(usize, &PublishRequest)> = to_streams
+        .iter()
+        .filter(|(i, _)| matches!(results.get(*i), Some(Ok(Published::Distributor { .. }))))
+        .map(|(i, request)| (*i, request))
+        .collect();
+    let mut copies: HashMap<usize, Vec<Value>> = match &distributor {
+        Some(view) if !accepted.is_empty() => {
+            let requests: Vec<&PublishRequest> = accepted.iter().map(|(_, r)| *r).collect();
+            let made = crate::http::streams::distribute_many(&state, view, &requests).await;
+            accepted.iter().map(|(i, _)| *i).zip(made).collect()
+        }
+        _ => HashMap::new(),
+    };
+    let results = results
+        .into_iter()
+        .enumerate()
+        .map(|(i, published)| {
+            let mut result = ItemResult::published(published);
+            if let Some(made) = copies.remove(&i)
+                && let Some(deliveries) = &mut result.deliveries
+            {
+                deliveries.extend(made);
+                result.matched = Some(deliveries.len());
+            }
+            result
+        })
+        .collect();
+    Ok(Json(BatchResponse { results }).into_response())
+}
+
+/// The publications of a batch on a distributor that also reach streams, by their place in the batch. One that matches
+/// more than `topics.distributor.max-targets` queues and streams fails alone, as its single call does.
+fn stream_copies(
+    state: &AppState,
+    distributor: &TopicView,
+    items: &mut [Result<PublishRequest, TabaError>],
+) -> Vec<(usize, PublishRequest)> {
+    let max = state.messages.distributor_max_targets();
+    let mut copies = Vec::new();
+    for (i, item) in items.iter_mut().enumerate() {
+        let Ok(request) = item else { continue };
+        let streams = crate::http::streams::distribution_count(state, distributor, request);
+        if streams == 0 {
+            continue;
+        }
+        if let Some(max) = max {
+            let queues = state
+                .topics
+                .distribution_queues(&distributor.definition, &request.routing)
+                .len();
+            if (queues + streams) as u64 > max {
+                *item = Err(super::too_many_targets(max));
+                continue;
+            }
+        }
+        copies.push((i, request.clone()));
+    }
+    copies
 }
 
 /// Acks up to `api.batch.max-messages` messages in one request, each as `DELETE /topics/{topic}/messages/{id}`: by
@@ -462,8 +533,11 @@ pub(super) async fn ack_batch(
     Path(topic): Path<String>,
     headers: HeaderMap,
     body: Body,
-) -> Result<Json<BatchResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     annotate(&state, &topic, "settle");
+    if let Some(view) = crate::http::streams::stream_of(&state, &topic) {
+        return crate::http::streams::ack_batch(&state, view, &headers, body).await;
+    }
     state.messages.queue_view(&topic)?;
     let request: AckBatch =
         read_items(&state, &headers, body, |r: &AckBatch| r.messages.len()).await?;
@@ -483,7 +557,7 @@ pub(super) async fn ack_batch(
                     .zip(pairs)
                     .map(|(acked, (id, _))| ItemResult::acked(acked, id))
                     .collect();
-                return Ok(Json(BatchResponse { results }));
+                return Ok(Json(BatchResponse { results }).into_response());
             }
             let lanes = lanes(request.messages, false, |_| None);
             run_lanes(lanes, total, |item: AckItem| {
@@ -511,7 +585,7 @@ pub(super) async fn ack_batch(
             .await?
         }
     };
-    Ok(Json(BatchResponse { results }))
+    Ok(Json(BatchResponse { results }).into_response())
 }
 
 /// Sends up to `api.batch.max-messages` delivered messages to the queue's dead-letter now, each with the

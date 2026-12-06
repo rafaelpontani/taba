@@ -125,6 +125,30 @@ pub fn collect(state: &AppState) {
     collect_storage(state, &observation);
     registry.set(&NODE_DRAIN_PENDING, &[], observation.memory_messages as f64);
     collect_topics(state);
+    collect_streams(state);
+}
+
+/// The stream partitions this node leads: the log end, the confirmed end and each group's lag (doc 53).
+fn collect_streams(state: &AppState) {
+    let registry = &state.telemetry.registry;
+    for led in state.streams.led_partitions() {
+        let partition = led.partition.to_string();
+        let labels = [
+            ("messaging.destination.name", led.topic.as_str()),
+            ("messaging.destination.partition.id", partition.as_str()),
+        ];
+        registry.set(&STREAM_PARTITION_END, &labels, led.end as f64);
+        registry.set(&STREAM_PARTITION_COMMITTED, &labels, led.committed as f64);
+        for (group, offset) in &led.groups {
+            let mut with = labels.to_vec();
+            with.push(("messaging.consumer.group.name", group.as_str()));
+            registry.set(
+                &STREAM_GROUP_LAG,
+                &with,
+                led.committed.saturating_sub(*offset) as f64,
+            );
+        }
+    }
 }
 
 fn collect_process(state: &AppState) {

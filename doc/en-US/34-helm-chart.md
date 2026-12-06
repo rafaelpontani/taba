@@ -38,6 +38,7 @@ Prerequisites: Kubernetes 1.27+, a default `StorageClass` (one volume per node) 
 | `Ingress` | Optional (`ingress.enabled`) |
 | `Service` `<release>-gateway` | Optional (`gateway.sqs.enabled` or `gateway.sns.enabled`): the gateway port (9324, SQS and SNS), the endpoint of the applications that use the AWS SDK ([39-gateway.md](39-gateway.md)) |
 | `Service` `<release>-amqp` | Optional (`gateway.amqp.enabled`): the AMQP port (5672, and 5671 with `gateway.amqp.tls.secretName`), with its own type, annotations and source ranges ([39-gateway.md](39-gateway.md#amqp-0-9-1)) |
+| `Service` `<release>-kafka` | Optional (`gateway.kafka.enabled`): the Kafka port (9092, and 9093 with `gateway.kafka.tls.secretName`), with its own type, annotations and source ranges; the address every pod advertises as the one broker ([39-gateway.md](39-gateway.md#kafka)) |
 
 | SeaweedFS (`StatefulSet`, `Service`, `Secret`, bucket Job) | Optional (`seaweedfs.enabled`) |
 | Prometheus or Telegraf (`Deployment`, `ConfigMap`, RBAC) or `ServiceMonitor` | Optional (`collector.type`) |
@@ -184,6 +185,30 @@ gateway:
 - The chart sets `gateway.amqp.enabled`, `gateway.amqp.port` and, with `tls.secretName`, `gateway.amqp.tls-port`, `gateway.amqp.tls.cert-file` and `gateway.amqp.tls.key-file` by environment variable, and mounts the Secret at `/etc/taba/amqp-tls`. The password of a connection is a Taba token; there is no credentials Secret.
 - The Service `<release>-amqp` points to the same pods as the API (D250); it is not a separate instance. The `NetworkPolicy` lets the AMQP ports in from `networkPolicy.apiFrom`. TLS at the load balancer is the recommendation; a renewed certificate on the node needs a rolling restart (PRB-117).
 - `deploy/helm/taba/ci/gateway-amqp.yaml` is the rendering checked by `00-static.sh`.
+
+### Kafka gateway (doc 39)
+
+```yaml
+gateway:
+  kafka:
+    enabled: true                     # off by default; opens the port on the pods and creates the Service <release>-kafka
+    port: 9092                        # gateway.kafka.port
+    advertisedAddress: ""             # empty = <release>-kafka.<namespace>.svc:9092; with a LoadBalancer, its external host:port
+    autoCreateTopics: false           # gateway.kafka.auto-create-topics
+    service:
+      type: LoadBalancer              # its own, not the API's: TCP does not go through the Ingress
+      annotations: {}
+      loadBalancerClass: ""
+      loadBalancerSourceRanges: []
+    tls:
+      secretName: taba-kafka-tls      # optional: a kubernetes.io/tls Secret turns on TLS on the node
+      port: 9093                      # gateway.kafka.tls-port
+      advertisedAddress: ""           # empty = the Service on the TLS port
+```
+
+- The chart sets `gateway.kafka.enabled`, `gateway.kafka.port`, `gateway.kafka.advertised-address`, `gateway.kafka.auto-create-topics` and, with `tls.secretName`, the TLS keys by environment variable, and mounts the Secret at `/etc/taba/kafka-tls`. A Kafka client authenticates with SASL/PLAIN and a Taba token as the password; there is no credentials Secret.
+- **Every pod advertises one broker**, the Service: a Kafka client connects to the bootstrap address and then to the advertised one, so a client outside the cluster needs `advertisedAddress` set to the address it reaches (the `LoadBalancer`'s). The Service points to the same pods as the API; the `NetworkPolicy` lets the Kafka ports in from `networkPolicy.apiFrom`.
+- `deploy/helm/taba/ci/gateway-kafka.yaml` is the rendering checked by `00-static.sh`.
 
 ### S3 backup (doc 33)
 

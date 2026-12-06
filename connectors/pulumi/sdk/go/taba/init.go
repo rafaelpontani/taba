@@ -25,6 +25,8 @@ func (m *module) Construct(ctx *pulumi.Context, name, typ, urn string) (r pulumi
 		r = &Distributor{}
 	case "taba:index/queue:Queue":
 		r = &Queue{}
+	case "taba:index/stream:Stream":
+		r = &Stream{}
 	case "taba:index/token:Token":
 		r = &Token{}
 	default:
@@ -66,6 +68,11 @@ func init() {
 	pulumi.RegisterResourceModule(
 		"taba",
 		"index/queue",
+		&module{version},
+	)
+	pulumi.RegisterResourceModule(
+		"taba",
+		"index/stream",
 		&module{version},
 	)
 	pulumi.RegisterResourceModule(

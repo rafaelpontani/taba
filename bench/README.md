@@ -16,6 +16,26 @@ bench/run.sh --dry-run                         # prints the plan and the estimat
 bench/run.sh --report-only bench/results/<folder>
 ```
 
+## On another machine, over SSH
+
+The same run on another machine (a spare computer, a server, a cloud VM made by hand): a Linux host with `bash`,
+`tar`, `setsid` and Docker with Compose v2 that the SSH user runs without `sudo`, reached by an SSH key.
+
+```
+cp bench/remote.env.example bench/remote.env    # set BENCH_HOST=user@ip (git ignores remote.env)
+bench/remote.sh check                           # is the host ready? cores, memory, disk
+bench/run.sh --target ssh --dry-run --profile standard
+bench/run.sh --target ssh --profile standard    # --host user@ip overrides the file
+bench/remote.sh status                          # which run, which step, how many cells failed
+bench/remote.sh attach                          # follow the log again
+bench/remote.sh fetch [run-id]                  # bring the results to bench/results/<run-id>
+bench/remote.sh stop                            # stop the run and remove its containers
+```
+
+The code (with your uncommitted changes) goes to `~/taba-bench/src` on the host, and the run keeps going there if the
+connection drops: `Ctrl+C` only stops following the log. Details in
+[doc/en-US/38-benchmarks.md](../doc/en-US/38-benchmarks.md#on-another-machine-over-ssh).
+
 A result from a local machine is **never an absolute number**: it compares the systems with each other, on this
 machine, in this run. Every report says so in its first line.
 
@@ -32,12 +52,13 @@ machine, in this run. Every report says so in its first line.
   memory at rest; the report draws them over time with the messages published and consumed.
 - The order of the systems rotates between rounds.
 - The same OMB, the same runner image and the same payload files for all of them. Taba is measured by the driver of
-  `connectors/omb`; Kafka and Redpanda by the OMB Kafka driver; RabbitMQ and NATS JetStream by their own.
+  `connectors/omb`; Kafka, Redpanda and Taba through its Kafka gateway (`taba-kafka`) by the OMB Kafka driver; RabbitMQ and NATS JetStream by their own.
 - Two durability levels (`--durability default|fsync|both`), written next to each result:
 
 | System | `default` | `fsync` |
 |---|---|---|
 | Taba | `storage.db.synchronous=NORMAL`, replica in memory | `synchronous=FULL` and `memory.limit=64MB` (overflow to disk) |
+| Taba (Kafka gateway) | `acks=all`, no periodic fsync | `stream.flush.interval=10ms`, not comparable with Kafka's |
 | Kafka | `acks=all`, no fsync per message | `flush.messages=1` |
 | Redpanda | `acks=all`, topic write caching on | write caching off |
 | RabbitMQ | quorum queue, persistent messages | the same (a quorum queue already fsyncs per confirmation) |

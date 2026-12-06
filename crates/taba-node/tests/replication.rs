@@ -287,20 +287,14 @@ async fn a_get_on_any_node_delivers_what_the_other_nodes_own() {
     }
 
     // A single node serves the `GET`: what it does not own comes from a `take` to the others.
-    let mut got: Vec<Value> = Vec::new();
-    for _ in 0..40 {
-        let more = consume(
+    let got: Vec<Value> = common::cluster::eventually_collect("the nine deliveries", 9, || {
+        consume(
             cluster.node(2),
             "orders",
             "maxMessages=10&visibilityTimeout=60",
         )
-        .await;
-        got.extend(more);
-        if got.len() >= 9 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    })
+    .await;
     let mut ids: Vec<String> = got
         .iter()
         .map(|m| m["id"].as_str().unwrap().to_owned())
@@ -353,19 +347,14 @@ async fn an_ack_on_any_node_removes_the_message_everywhere_and_a_stale_token_is_
     create_queue(cluster.node(1), "orders").await;
     let id = publish(cluster.node(1), "orders", json!({"x": 1})).await;
 
-    let mut got = Vec::new();
-    for _ in 0..40 {
-        got = consume(
+    let got = common::cluster::eventually_collect("a delivery", 1, || {
+        consume(
             cluster.node(1),
             "orders",
             "maxMessages=1&visibilityTimeout=60",
         )
-        .await;
-        if !got.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    })
+    .await;
     assert_eq!(got.len(), 1);
     let token = got[0]["receiptToken"].as_str().unwrap().to_owned();
 
@@ -545,19 +534,14 @@ async fn an_ack_that_cannot_reach_the_primary_fails_and_the_message_stays() {
     let cluster = TestCluster::start_with(3, NO_VOTE).await;
     create_queue(cluster.node(1), "orders").await;
     let id = publish(cluster.node(1), "orders", json!({"x": 1})).await;
-    let mut got = Vec::new();
-    for _ in 0..40 {
-        got = consume(
+    let got = common::cluster::eventually_collect("a delivery", 1, || {
+        consume(
             cluster.node(1),
             "orders",
             "maxMessages=1&visibilityTimeout=60",
         )
-        .await;
-        if !got.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    })
+    .await;
     let token = got[0]["receiptToken"].as_str().unwrap().to_owned();
     let primary = cluster
         .node(1)
@@ -612,19 +596,14 @@ async fn the_visibility_can_be_changed_and_an_expired_one_is_redelivered_without
     let cluster = TestCluster::start(3).await;
     create_queue(cluster.node(1), "orders").await;
     let id = publish(cluster.node(2), "orders", json!({"x": 1})).await;
-    let mut got = Vec::new();
-    for _ in 0..40 {
-        got = consume(
+    let got = common::cluster::eventually_collect("a delivery", 1, || {
+        consume(
             cluster.node(3),
             "orders",
             "maxMessages=1&visibilityTimeout=60",
         )
-        .await;
-        if !got.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    })
+    .await;
     let token = got[0]["receiptToken"].as_str().unwrap().to_owned();
 
     // The `PUT` through another node extends the deadline on all the copies, without changing the counter.
@@ -654,19 +633,14 @@ async fn the_visibility_can_be_changed_and_an_expired_one_is_redelivered_without
 
     // After the deadline the message comes back on its own, through the owner, and the next delivery raises the counter.
     cluster.clock.advance(Duration::from_secs(601));
-    let mut again = Vec::new();
-    for _ in 0..40 {
-        again = consume(
+    let again = common::cluster::eventually_collect("a delivery", 1, || {
+        consume(
             cluster.node(2),
             "orders",
             "maxMessages=1&visibilityTimeout=60",
         )
-        .await;
-        if !again.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    })
+    .await;
     assert_eq!(again.len(), 1);
     assert_eq!(again[0]["id"], id);
     assert_eq!(again[0]["deliveryCount"], 2);
@@ -721,14 +695,10 @@ async fn a_delayed_message_is_invisible_on_every_copy_until_the_delay_passes() {
     }
 
     cluster.clock.advance(Duration::from_secs(61));
-    let mut got = Vec::new();
-    for _ in 0..40 {
-        got = consume(cluster.node(3), "orders", "maxMessages=1").await;
-        if !got.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let got = common::cluster::eventually_collect("a delivery", 1, || {
+        consume(cluster.node(3), "orders", "maxMessages=1")
+    })
+    .await;
     assert_eq!(got.len(), 1);
     assert_eq!(got[0]["id"], id);
     assert_eq!(got[0]["deliveryCount"], 1);
@@ -799,14 +769,10 @@ async fn delay_seconds_is_checked_on_the_api_before_anything_is_stored() {
     assert_eq!(results[0]["status"], 201);
     assert_eq!(results[1]["status"], 201);
     // Only the item without a delay is there to be delivered.
-    let mut got = Vec::new();
-    for _ in 0..40 {
-        got = consume(cluster.node(1), "orders", "maxMessages=10").await;
-        if !got.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let got = common::cluster::eventually_collect("a delivery", 1, || {
+        consume(cluster.node(1), "orders", "maxMessages=10")
+    })
+    .await;
     assert_eq!(got.len(), 1);
     assert_eq!(got[0]["body"], json!({"n": 2}));
     cluster.shutdown().await;
@@ -828,19 +794,14 @@ async fn a_message_that_spent_its_deliveries_moves_to_the_dead_letter_on_every_n
     let id = publish(cluster.node(1), "orders", json!({"x": 1})).await;
 
     for round in 1..=2 {
-        let mut got = Vec::new();
-        for _ in 0..40 {
-            got = consume(
+        let got = common::cluster::eventually_collect("a delivery", 1, || {
+            consume(
                 cluster.node(2),
                 "orders",
                 "maxMessages=1&visibilityTimeout=60",
             )
-            .await;
-            if !got.is_empty() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+        })
+        .await;
         assert_eq!(got.len(), 1, "entrega {round}");
         assert_eq!(got[0]["deliveryCount"], round);
         cluster.clock.advance(Duration::from_secs(61));
@@ -860,14 +821,10 @@ async fn a_message_that_spent_its_deliveries_moves_to_the_dead_letter_on_every_n
         })
         .await;
     }
-    let mut in_dead_letter = Vec::new();
-    for _ in 0..40 {
-        in_dead_letter = consume(cluster.node(3), "orders-dead-letter", "maxMessages=1").await;
-        if !in_dead_letter.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let in_dead_letter = common::cluster::eventually_collect("a delivery", 1, || {
+        consume(cluster.node(3), "orders-dead-letter", "maxMessages=1")
+    })
+    .await;
     assert_eq!(in_dead_letter.len(), 1);
     assert_eq!(in_dead_letter[0]["id"], id);
     assert_eq!(in_dead_letter[0]["deadLetterReason"], "max-deliveries");
@@ -885,7 +842,7 @@ async fn a_long_poll_on_one_node_is_woken_by_a_message_that_arrives_at_another()
         let client = cluster.node(2).client.clone();
         let url = cluster
             .node(2)
-            .client_url("/topics/orders/messages?waitTime=10&maxMessages=1&visibilityTimeout=60");
+            .client_url("/topics/orders/messages?waitTime=20&maxMessages=1&visibilityTimeout=60");
         tokio::spawn(async move { client.get(url).send().await.unwrap().json::<Value>().await })
     };
     // Node 2's interest reaches the others by signal, only once.
@@ -893,12 +850,13 @@ async fn a_long_poll_on_one_node_is_woken_by_a_message_that_arrives_at_another()
     eventually("the listener signal", move || calls.count("channel") >= 2).await;
     let id = publish(cluster.node(1), "orders", json!({"x": 1})).await;
 
-    let body = tokio::time::timeout(Duration::from_secs(5), waiter)
-        .await
-        .expect("the long polling should wake up")
-        .unwrap()
-        .unwrap();
+    let body = waiter.await.unwrap().unwrap();
     assert_eq!(body["messages"][0]["id"], id);
+    assert_eq!(
+        cluster.node(2).long_polls_expired(),
+        0,
+        "the message woke it"
+    );
     cluster.shutdown().await;
 }
 
@@ -1027,14 +985,10 @@ fn host(number: usize) -> String {
 
 /// Delivers the message through the `GET` on the given node and returns the `receiptToken`.
 async fn deliver_at(node: &TestNode) -> String {
-    let mut got = Vec::new();
-    for _ in 0..80 {
-        got = consume(node, "orders", "maxMessages=1&visibilityTimeout=300").await;
-        if !got.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let got = common::cluster::eventually_collect("a delivery", 1, || {
+        consume(node, "orders", "maxMessages=1&visibilityTimeout=300")
+    })
+    .await;
     assert_eq!(got.len(), 1);
     got[0]["receiptToken"].as_str().unwrap().to_owned()
 }
@@ -1303,21 +1257,15 @@ async fn a_lost_ready_signal_is_corrected_by_the_periodic_repeat() {
     for number in 1..=3 {
         cluster.network.lose_kind(&host(number), "channel", 0);
     }
-    let mut got: Vec<Value> = Vec::new();
-    for _ in 0..200 {
-        got.extend(
+    let got: Vec<Value> =
+        common::cluster::eventually_collect("the repeated state", published.len(), || {
             consume(
                 cluster.node(2),
                 "orders",
                 "maxMessages=10&visibilityTimeout=300",
             )
-            .await,
-        );
-        if got.len() >= published.len() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+        })
+        .await;
     assert_eq!(
         got.len(),
         published.len(),
@@ -1340,19 +1288,14 @@ async fn an_ack_the_replicas_applied_reaches_the_owner_even_if_another_operation
     let cluster = TestCluster::start_with(3, NO_VOTE).await;
     create_queue(cluster.node(1), "orders").await;
     let id = publish(cluster.node(1), "orders", json!({"x": 1})).await;
-    let mut got = Vec::new();
-    for _ in 0..40 {
-        got = consume(
+    let got = common::cluster::eventually_collect("a delivery", 1, || {
+        consume(
             cluster.node(1),
             "orders",
             "maxMessages=1&visibilityTimeout=600",
         )
-        .await;
-        if !got.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    })
+    .await;
     let token = got[0]["receiptToken"].as_str().unwrap().to_owned();
     let owner_id = cluster
         .node(1)
@@ -1478,14 +1421,15 @@ async fn an_ack_that_reaches_the_copies_before_the_publication_waits_for_them_in
                     .status()
             })
         };
-        let mut got = Vec::new();
-        for _ in 0..400 {
-            got = consume(node, "orders", "maxMessages=1&visibilityTimeout=60").await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(common::cluster::WAIT);
+        let got = loop {
+            let got = consume(node, "orders", "maxMessages=1&visibilityTimeout=60").await;
             if !got.is_empty() {
-                break;
+                break got;
             }
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
+            assert!(tokio::time::Instant::now() < deadline, "never delivered");
+            tokio::task::yield_now().await;
+        };
         assert_eq!(got.len(), 1);
         if !publishing.is_finished() {
             in_the_window += 1;
@@ -1530,19 +1474,14 @@ async fn a_wall_clock_jump_does_not_expire_an_ack_waiting_for_its_commit() {
         .unwrap();
     assert_eq!(created.status(), 201);
     let id = publish(cluster.node(1), "orders", json!({"x": 1})).await;
-    let mut got = Vec::new();
-    for _ in 0..40 {
-        got = consume(
+    let got = common::cluster::eventually_collect("a delivery", 1, || {
+        consume(
             cluster.node(1),
             "orders",
             "maxMessages=1&visibilityTimeout=5",
         )
-        .await;
-        if !got.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    })
+    .await;
     assert_eq!(got.len(), 1, "the only delivery");
     let token = got[0]["receiptToken"].as_str().unwrap().to_owned();
 

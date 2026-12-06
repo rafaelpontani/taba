@@ -34,6 +34,7 @@
 ## Functional specification
 
 - [09 Topics](09-topics.md): queue, distributor, volatile (managing node, autoCreate), FIFO (groups, deduplication, quorum), dead-letter
+- [53 Stream topics](53-streams.md): the partitioned log in the style of Kafka (partitions, murmur2 keys, RecordBatch v2 on disk, acks, idempotent producers, reading by offset, consumer groups with partition leases and cumulative acks, replication by fetch, confirmed end, takeover, drain, retention, metrics)
 - [10 Publishing](10-publishing.md): register + commit, quorum with the primary, rollback before the decision, failures
 - [11 Durability](11-durability.md): guarantees per failure scenario, limits (a total stop loses everything), retention
 - [12 Delivery](12-delivery.md): invisibility, receiptToken, delivery owner, long polling, node channel, ttl, maxDeliveries, fair delivery

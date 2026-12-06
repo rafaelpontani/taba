@@ -87,6 +87,8 @@ pub struct NodeCounters {
     pub longpoll_delivered: AtomicU64,
     pub longpoll_empty: AtomicU64,
     pub longpoll_disconnected: AtomicU64,
+    /// Long polls that ended by their deadline (not a metric: it tells a wake from a timeout apart).
+    pub longpoll_expired: AtomicU64,
     fair_wait: Mutex<Vec<Histogram>>,
 }
 
@@ -106,6 +108,7 @@ impl NodeCounters {
             longpoll_delivered: AtomicU64::new(0),
             longpoll_empty: AtomicU64::new(0),
             longpoll_disconnected: AtomicU64::new(0),
+            longpoll_expired: AtomicU64::new(0),
             fair_wait: Mutex::new((0..BANDS).map(|_| Histogram::new(WAIT_BOUNDS)).collect()),
         }
     }
@@ -155,6 +158,7 @@ pub struct NodeObservation {
     pub longpoll_delivered: u64,
     pub longpoll_empty: u64,
     pub longpoll_disconnected: u64,
+    pub longpoll_expired: u64,
     pub fair_wait: Vec<Histogram>,
 }
 

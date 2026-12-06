@@ -23,6 +23,9 @@ test('a mediana e os nomes dos arquivos', () => {
   assert.equal(median([4, 1, 2, 3]), 2.5);
   assert.deepEqual(parseName('taba-default-simple-1kb-2.json'), { system: 'taba', nodes: 1, durability: 'default', workload: 'simple-1kb', round: 2 });
   assert.deepEqual(parseName('rabbitmq-x3-fsync-failover-1kb-1.json'), { system: 'rabbitmq', nodes: 3, durability: 'fsync', workload: 'failover-1kb', round: 1 });
+  // A system with a hyphen in its folder name keeps it.
+  assert.deepEqual(parseName('taba-kafka-default-simple-1kb-1.json'), { system: 'taba-kafka', nodes: 1, durability: 'default', workload: 'simple-1kb', round: 1 });
+  assert.deepEqual(parseName('taba-amqp-x3-fsync-keyed-1kb-2.json'), { system: 'taba-amqp', nodes: 3, durability: 'fsync', workload: 'keyed-1kb', round: 2 });
   assert.equal(parseName('machine.json'), null);
 });
 

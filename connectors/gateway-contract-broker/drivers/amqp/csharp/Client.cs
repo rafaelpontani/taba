@@ -72,7 +72,7 @@ public interface IAmqp
     Task UnbindExchange(string destination, string source, string key);
     Task<PublishOutcome> Publish(string exchange, string key, bool mandatory, Props props, byte[] body);
     Task<Message> Get(string queue, bool noAck);
-    Task<List<Message>> Collect(string queue, int count, TimeSpan timeout, bool noAck);
+    Task<List<Message>> Collect(string queue, int count, TimeSpan timeout, bool noAck, IDictionary<string, object> args);
     Task Ack(ulong tag, bool multiple);
     Task Nack(ulong tag, bool multiple, bool requeue);
     Task Reject(ulong tag, bool requeue);
@@ -241,7 +241,7 @@ public sealed class Amqp : IAmqp
         return m;
     });
 
-    public async Task<List<Message>> Collect(string queue, int count, TimeSpan timeout, bool noAck)
+    public async Task<List<Message>> Collect(string queue, int count, TimeSpan timeout, bool noAck, IDictionary<string, object> args)
     {
         var c = ch;
         var got = new List<Message>();
@@ -255,7 +255,8 @@ public sealed class Amqp : IAmqp
             signal.Release();
             return Task.CompletedTask;
         };
-        var tag = await Run(() => c.BasicConsumeAsync(queue, noAck, consumer));
+        var tag = await Run(() => c.BasicConsumeAsync(queue, noAck, "", false, false,
+            args == null || args.Count == 0 ? null : new Dictionary<string, object>(args), consumer));
         var deadline = DateTime.UtcNow + timeout;
         while (true)
         {
@@ -430,7 +431,7 @@ public sealed class Amqp : IAmqp
         m.Headers = p.Headers == null ? null : new Dictionary<string, object>(p.Headers);
     }
 
-    public Task<List<Message>> Collect(string queue, int count, TimeSpan timeout, bool noAck)
+    public Task<List<Message>> Collect(string queue, int count, TimeSpan timeout, bool noAck, IDictionary<string, object> args)
     {
         var c = ch;
         var got = new List<Message>();
@@ -443,7 +444,7 @@ public sealed class Amqp : IAmqp
             lock (got) got.Add(m);
             signal.Release();
         };
-        var tag = Run(() => c.BasicConsume(queue, noAck, consumer)).Result;
+        var tag = Run(() => c.BasicConsume(queue, noAck, "", false, false, args == null || args.Count == 0 ? null : args, consumer)).Result;
         var deadline = DateTime.UtcNow + timeout;
         while (true)
         {

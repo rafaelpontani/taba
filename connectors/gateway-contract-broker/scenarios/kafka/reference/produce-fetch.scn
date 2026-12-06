@@ -1,0 +1,15 @@
+# Produce and fetch by partition and offset (no group): keys, headers, UTF-8 values, the offsets of each partition.
+createTopic name={p}-pf partitions=2
+produce topic={p}-pf partition=0 key=k1 value=one => offset=0
+produce topic={p}-pf partition=0 key=k2 value=two headers=h1:a,h2:b => offset=1
+produce topic={p}-pf partition=0 value=caf%C3%A9-%E2%9C%93 => offset=2
+produce topic={p}-pf partition=1 value=other => offset=0
+listOffset topic={p}-pf partition=0 at=earliest => offset=0
+listOffset topic={p}-pf partition=0 at=latest => offset=3
+listOffset topic={p}-pf partition=1 at=latest => offset=1
+# keys: `-` is a record with no key.
+fetch topic={p}-pf partition=0 offset=0 count=3 => values=one,two,caf%C3%A9-%E2%9C%93 keys=k1,k2,-
+# headers: the headers of the last record read.
+fetch topic={p}-pf partition=0 offset=1 count=1 => values=two keys=k2 headers=h1:a,h2:b
+fetch topic={p}-pf partition=1 offset=0 count=1 => values=other
+deleteTopic name={p}-pf

@@ -200,7 +200,7 @@ public class Main {
     // ---- the scenario language -------------------------------------------------------------------------------------------
 
     static final Pattern VARIABLE = Pattern.compile("\\{p\\}|\\{lang\\}|\\{prev\\}|\\$([A-Za-z0-9_]+)\\.([A-Za-z0-9_]+)");
-    static final Pattern EXPECT = Pattern.compile("^([A-Za-z0-9_.]+)(>=|<=|!=|=|~)(.*)$");
+    static final Pattern EXPECT = Pattern.compile("^([A-Za-z0-9_.-]+)(>=|<=|!=|=|~)(.*)$");
 
     static String unquote(String s) {
         try {
@@ -490,10 +490,10 @@ public class Main {
 
     /** Consumes until `count` deliveries arrive or `timeout` seconds pass; the consumer is cancelled at the end and the
      *  deliveries stay unacknowledged (RabbitMQ does not requeue what a cancelled consumer holds). */
-    static List<Delivery> collect(String queue, int count, double timeout, boolean noAck) throws Exception {
+    static List<Delivery> collect(String queue, int count, double timeout, boolean noAck, Map<String, Object> args) throws Exception {
         Channel c = channel();
         LinkedBlockingQueue<Delivery> inbox = new LinkedBlockingQueue<>();
-        String tag = amqp(() -> c.basicConsume(queue, noAck, new DefaultConsumer(c) {
+        String tag = amqp(() -> c.basicConsume(queue, noAck, args, new DefaultConsumer(c) {
             @Override
             public void handleDelivery(String consumerTag, Envelope envelope, AMQP.BasicProperties properties, byte[] body) {
                 inbox.add(new Delivery(envelope, properties, body));
@@ -670,14 +670,15 @@ public class Main {
                 return r;
             }
             case "consume":
-                return consumed(collect(p.get("queue"), Integer.parseInt(p.get("count")), Double.parseDouble(p.get("timeout")), flag(p, "noAck")));
+                return consumed(collect(p.get("queue"), Integer.parseInt(p.get("count")), Double.parseDouble(p.get("timeout")), flag(p, "noAck"),
+                        fieldTable(items(raw.get("args"), vars))));
             case "drainAll": {
                 int want = Integer.parseInt(p.get("count"));
                 long deadline = System.nanoTime() + (long) (Double.parseDouble(p.get("timeout")) * 1e9);
                 List<Delivery> got = new ArrayList<>();
                 while (got.size() < want && System.nanoTime() < deadline) {
                     double left = (deadline - System.nanoTime()) / 1e9;
-                    List<Delivery> batch = collect(p.get("queue"), want - got.size(), Math.min(1.0, Math.max(0.1, left)), false);
+                    List<Delivery> batch = collect(p.get("queue"), want - got.size(), Math.min(1.0, Math.max(0.1, left)), false, null);
                     for (Delivery d : batch) {
                         amqp(() -> {
                             ch.basicAck(d.env.getDeliveryTag(), false);

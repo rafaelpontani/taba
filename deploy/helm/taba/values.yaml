@@ -226,6 +226,26 @@ gateway:
     tls:
       secretName: ""
       port: 5671         # gateway.amqp.tls-port; só abre com o Secret
+  # Kafka gateway (doc 39): Kafka clients produce to and consume from the streams (doc 53), with SASL/PLAIN and a Taba
+  # token as the password. Long-lived TCP, outside the Ingress: its own Service (<release>-kafka) on the same pods. Every
+  # pod says it is the one broker at the advertised address, so that address must reach the Service.
+  kafka:
+    enabled: false
+    port: 9092           # gateway.kafka.port; the same on the Service <release>-kafka
+    # gateway.kafka.advertised-address: empty = the Service inside the cluster (<release>-kafka.<namespace>.svc:<port>).
+    # With a LoadBalancer, the external host:port the clients reach.
+    advertisedAddress: ""
+    autoCreateTopics: false  # gateway.kafka.auto-create-topics
+    service:
+      type: ClusterIP    # LoadBalancer to expose it outside the cluster without the API or SQS/SNS
+      annotations: {}
+      loadBalancerClass: ""
+      loadBalancerSourceRanges: []
+    # TLS on the node itself (optional; terminating at the balancer is the recommended way). A kubernetes.io/tls Secret.
+    tls:
+      secretName: ""
+      port: 9093         # gateway.kafka.tls-port; opens only with the Secret
+      advertisedAddress: ""  # gateway.kafka.tls.advertised-address; empty = the Service, on the TLS port
 
 ingress:                 # somente a API (8080). Cluster e operações nunca passam por aqui.
   enabled: false

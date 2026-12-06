@@ -354,6 +354,7 @@ async fn each_node_expires_its_own_replicas_by_ttl() {
     let c = clustered();
     c.h.topics
         .create(CreateTopic {
+            stream: Default::default(),
             ttl: Some(60),
             ..queue("orders")
         })
@@ -466,6 +467,7 @@ async fn the_owner_queues_the_dead_letter_move_once_and_can_try_again_after_a_fa
     let mut c = clustered();
     c.h.topics
         .create(CreateTopic {
+            stream: Default::default(),
             max_deliveries: Some(1),
             ..queue("orders")
         })
@@ -536,6 +538,7 @@ async fn a_commit_that_arrives_after_its_invisibility_does_not_deliver_past_the_
     let mut c = clustered();
     c.h.topics
         .create(CreateTopic {
+            stream: Default::default(),
             max_deliveries: Some(2),
             ..queue("orders")
         })

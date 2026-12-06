@@ -56,6 +56,32 @@
               }
             }
           }
+        },
+        "kafka": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "advertisedAddress": { "type": "string", "pattern": "^$|^.+:[0-9]{1,5}$" },
+            "autoCreateTopics": { "type": "boolean" },
+            "service": {
+              "type": "object",
+              "properties": {
+                "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+                "annotations": { "type": "object" },
+                "loadBalancerClass": { "type": "string" },
+                "loadBalancerSourceRanges": { "type": "array", "items": { "type": "string" } }
+              }
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "secretName": { "type": "string" },
+                "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                "advertisedAddress": { "type": "string", "pattern": "^$|^.+:[0-9]{1,5}$" }
+              }
+            }
+          }
         }
       }
     },

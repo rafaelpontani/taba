@@ -20,7 +20,7 @@ use base64::engine::general_purpose::STANDARD;
 use futures_util::StreamExt;
 use futures_util::stream::FuturesOrdered;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufWriter, ReadHalf, WriteHalf};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::time::Instant;
 
 use super::codec::{
@@ -28,7 +28,9 @@ use super::codec::{
     Field, Frame, Method, PROTOCOL_HEADER, Properties, Table, Writer, out,
 };
 use super::message::{self, Stored};
-use super::resources::{Api, Destination, Names, Outgoing, QueueInfo, Wire, queue_spec};
+use super::resources::{
+    Api, Destination, Names, Outgoing, QueueInfo, Wire, max_age_secs, queue_spec,
+};
 use super::{Amqp, AmqpError, code};
 use crate::core::content::{BodyKind, ContentType};
 use crate::engine::messages::Delivered;
@@ -52,6 +54,12 @@ const BATCH_MAX: usize = 100;
 const BATCH_BYTES: usize = 4 << 20;
 /// The most batch calls of one connection in flight: while they are, the next batch keeps growing.
 const BATCHES_IN_FLIGHT: usize = 8;
+/// The numbers of the stream consumers' subscriptions start here, far above the stream session's (STR-10).
+const STREAM_SUB_BASE: u64 = 1 << 48;
+/// How long one read of a stream consumer waits for new records, in seconds (the client API's longest wait).
+const STREAM_WAIT_SECS: u64 = 20;
+/// The most records one read of a stream consumer asks for.
+const STREAM_READ_MAX: usize = 1000;
 
 /// A batch of publications in flight: the call to the client API and what each answer needs (the confirm, the return).
 /// The output is how many publications the batch held and their answers (none if its task was lost).
@@ -302,6 +310,217 @@ struct Consumer {
     subs: Vec<u64>,
     topics: Vec<String>,
     no_ack: bool,
+    /// The reader of a stream queue's consumer (STR-10); `None` for a queue.
+    stream: Option<StreamReader>,
+}
+
+/// The reader of a stream consumer (STR-10): its own task reads partition 0 of the stream from an offset with the client
+/// API and sends the records to the connection. The channel's prefetch is its credit (`Conn::stream_credit`), which
+/// `ack`, `nack` and `reject` give back (nothing is settled: in a stream the position belongs to the application).
+/// Dropping it stops the task.
+struct StreamReader {
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for StreamReader {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Where a stream consumer starts (`x-stream-offset`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum StreamStart {
+    First,
+    /// The last record (RabbitMQ: the start of the last chunk).
+    Last,
+    /// What is published from now on (RabbitMQ's default).
+    Next,
+    Offset(u64),
+    /// The first record at or after this instant, in milliseconds.
+    At(u64),
+}
+
+/// `x-stream-offset` of a `basic.consume`: `first`, `last`, `next`, an offset, a timestamp, or an interval back from
+/// now (`1h`, `30m`...).
+fn stream_start(args: &Table, now_ms: u64) -> Result<StreamStart, AmqpError> {
+    let invalid = || {
+        AmqpError::channel(
+            code::PRECONDITION_FAILED,
+            "PRECONDITION_FAILED - x-stream-offset: first, last, next, an offset, a timestamp or an interval (doc 39)",
+        )
+    };
+    if args.contains_key("x-stream-filter") {
+        return Err(AmqpError::channel(
+            code::PRECONDITION_FAILED,
+            "PRECONDITION_FAILED - x-stream-filter: Taba does not filter a stream (doc 39)",
+        ));
+    }
+    match args.get("x-stream-offset") {
+        None => Ok(StreamStart::Next),
+        Some(Field::Timestamp(secs)) => Ok(StreamStart::At(secs.saturating_mul(1000))),
+        Some(field) => {
+            if let Some(n) = field.as_i64() {
+                return Ok(StreamStart::Offset(u64::try_from(n).unwrap_or(0)));
+            }
+            match field.as_str().ok_or_else(invalid)? {
+                "first" => Ok(StreamStart::First),
+                "last" => Ok(StreamStart::Last),
+                "next" => Ok(StreamStart::Next),
+                interval => max_age_secs(interval)
+                    .map(|secs| StreamStart::At(now_ms.saturating_sub(secs.saturating_mul(1000))))
+                    .ok_or_else(invalid),
+            }
+        }
+    }
+}
+
+/// Records a stream consumer's reader brought for subscription `sub`; `None` when the stream is gone.
+struct StreamRecords {
+    sub: u64,
+    topic: String,
+    records: Option<Vec<StreamWire>>,
+}
+
+/// A record of `GET /topics/{topic}/messages?partition=0` on a stream.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StreamWire {
+    id: String,
+    body: Box<serde_json::value::RawValue>,
+    content_type: String,
+    body_encoding: Option<String>,
+    published_at: String,
+    offset: u64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StreamPage {
+    messages: Vec<StreamWire>,
+    next_offset: u64,
+}
+
+/// A delivery of a stream consumer: no receipt, nothing to settle (STR-10).
+fn from_stream(item: &InFlight) -> bool {
+    item.receipt.is_empty()
+}
+
+/// The start and the end of partition 0 of a stream, from the headers of an empty read.
+async fn stream_bounds(amqp: &Amqp, caller: &Caller, topic: &str) -> Option<(u64, u64)> {
+    let reply = amqp
+        .backend
+        .json(
+            caller,
+            axum::http::Method::GET,
+            &format!("/topics/{topic}/messages?partition=0&from=latest&maxMessages=1&waitTime=0"),
+            None,
+        )
+        .await
+        .ok()
+        .filter(|r| r.is_success())?;
+    let header = |name: &str| {
+        reply
+            .headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok())
+    };
+    Some((header("taba-start-offset")?, header("taba-end-offset")?))
+}
+
+/// The reader of a stream consumer: reads with the credit it has, waits on the client API for new records, and starts
+/// again from the next offset. An offset outside the log starts at its nearest end, as RabbitMQ does.
+async fn read_stream(
+    amqp: Arc<Amqp>,
+    caller: Caller,
+    topic: String,
+    start: StreamStart,
+    credit: Arc<Semaphore>,
+    sub: u64,
+    tx: mpsc::Sender<StreamRecords>,
+) {
+    let mut start = start;
+    if start == StreamStart::Last {
+        start = match stream_bounds(&amqp, &caller, &topic).await {
+            Some((first, end)) if end > first => StreamStart::Offset(end - 1),
+            Some((_, end)) => StreamStart::Offset(end),
+            None => StreamStart::Next,
+        };
+    }
+    loop {
+        let Ok(permit) = credit.acquire().await else {
+            return;
+        };
+        permit.forget();
+        let mut asked = 1;
+        while asked < STREAM_READ_MAX {
+            let Ok(permit) = credit.try_acquire() else {
+                break;
+            };
+            permit.forget();
+            asked += 1;
+        }
+        let position = match &start {
+            StreamStart::First => "from=earliest".to_owned(),
+            StreamStart::Next | StreamStart::Last => "from=latest".to_owned(),
+            StreamStart::Offset(n) => format!("offset={n}"),
+            StreamStart::At(ms) => format!("from={}", crate::core::time::format_ms(*ms)),
+        };
+        let path = format!(
+            "/topics/{topic}/messages?partition=0&{position}&maxMessages={asked}&waitTime={STREAM_WAIT_SECS}"
+        );
+        let reply = amqp
+            .backend
+            .json(&caller, axum::http::Method::GET, &path, None)
+            .await;
+        let page = match reply {
+            Ok(reply) if reply.is_success() => {
+                serde_json::from_slice::<StreamPage>(&reply.body).ok()
+            }
+            Ok(reply) if reply.status == 404 => {
+                let _ = tx
+                    .send(StreamRecords {
+                        sub,
+                        topic,
+                        records: None,
+                    })
+                    .await;
+                return;
+            }
+            Ok(reply) if reply.failure().code == "stream.offset-out-of-range" => {
+                credit.add_permits(asked);
+                if let (StreamStart::Offset(wanted), Some((first, end))) =
+                    (&start, stream_bounds(&amqp, &caller, &topic).await)
+                {
+                    start = StreamStart::Offset((*wanted).clamp(first, end));
+                    continue;
+                }
+                None
+            }
+            _ => None,
+        };
+        let Some(page) = page else {
+            // The node could not answer now (a primary moving, a drain): try again in a moment.
+            credit.add_permits(asked);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            continue;
+        };
+        credit.add_permits(asked.saturating_sub(page.messages.len()));
+        start = StreamStart::Offset(page.next_offset);
+        if !page.messages.is_empty()
+            && tx
+                .send(StreamRecords {
+                    sub,
+                    topic: topic.clone(),
+                    records: Some(page.messages),
+                })
+                .await
+                .is_err()
+        {
+            return;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -327,24 +546,48 @@ struct Incoming {
     published_ms: u64,
     dead_letter_reason: Option<String>,
     dead_lettered_ms: Option<u64>,
+    /// The offset of a stream record (the `x-stream-offset` header of its delivery).
+    stream_offset: Option<u64>,
+}
+
+/// The bytes of a body as the client API gives it: JSON as it is, a text as a string, anything else in base64.
+fn wire_body(raw: &str, encoding: Option<&str>, content_type: &str) -> Vec<u8> {
+    if encoding == Some("base64") {
+        serde_json::from_str::<String>(raw)
+            .ok()
+            .and_then(|s| STANDARD.decode(s).ok())
+            .unwrap_or_default()
+    } else {
+        match ContentType::parse(content_type).map(|c| c.kind()) {
+            Ok(BodyKind::Json) => raw.as_bytes().to_vec(),
+            _ => serde_json::from_str::<String>(raw)
+                .map(String::into_bytes)
+                .unwrap_or_else(|_| raw.as_bytes().to_vec()),
+        }
+    }
 }
 
 impl Incoming {
+    fn from_stream(topic: &str, w: StreamWire) -> Self {
+        let body = wire_body(w.body.get(), w.body_encoding.as_deref(), &w.content_type);
+        Self {
+            topic: topic.to_owned(),
+            id: w.id,
+            receipt: String::new(),
+            stored: Stored {
+                body,
+                content_type: w.content_type,
+            },
+            delivery_count: 1,
+            published_ms: crate::core::time::parse_ms(&w.published_at).unwrap_or(0),
+            dead_letter_reason: None,
+            dead_lettered_ms: None,
+            stream_offset: Some(w.offset),
+        }
+    }
+
     fn from_wire(topic: &str, w: Wire) -> Self {
-        let raw = w.body.get();
-        let body = if w.body_encoding.as_deref() == Some("base64") {
-            serde_json::from_str::<String>(raw)
-                .ok()
-                .and_then(|s| STANDARD.decode(s).ok())
-                .unwrap_or_default()
-        } else {
-            match ContentType::parse(&w.content_type).map(|c| c.kind()) {
-                Ok(BodyKind::Json) => raw.as_bytes().to_vec(),
-                _ => serde_json::from_str::<String>(raw)
-                    .map(String::into_bytes)
-                    .unwrap_or_else(|_| raw.as_bytes().to_vec()),
-            }
-        };
+        let body = wire_body(w.body.get(), w.body_encoding.as_deref(), &w.content_type);
         Self {
             topic: topic.to_owned(),
             id: w.id,
@@ -360,6 +603,7 @@ impl Incoming {
                 .dead_lettered_at
                 .as_deref()
                 .and_then(crate::core::time::parse_ms),
+            stream_offset: None,
         }
     }
 
@@ -382,6 +626,7 @@ impl Incoming {
             published_ms: d.published_ms,
             dead_letter_reason: d.dead_letter_reason,
             dead_lettered_ms: d.dead_lettered_ms,
+            stream_offset: None,
         }
     }
 }
@@ -422,6 +667,11 @@ struct Conn {
     settling: Vec<tokio::task::JoinHandle<()>>,
     /// The exchanges this connection already found, by AMQP name → distributor: one call per publication.
     exchanges: HashMap<String, String>,
+    /// What the readers of the stream consumers bring, and the credit of each (STR-10).
+    stream_tx: mpsc::Sender<StreamRecords>,
+    stream_rx: mpsc::Receiver<StreamRecords>,
+    stream_credit: HashMap<u64, Arc<Semaphore>>,
+    next_stream_sub: u64,
     last_read: Instant,
     peer: SocketAddr,
 }
@@ -452,6 +702,7 @@ pub async fn run(
     let names = Names {
         dead_letter_suffix: amqp.settings.dead_letter_suffix.clone(),
     };
+    let (stream_tx, stream_rx) = mpsc::channel(16);
     let mut conn = Conn {
         amqp,
         caller,
@@ -475,6 +726,10 @@ pub async fn run(
         acks: Vec::new(),
         settling: Vec::new(),
         exchanges: HashMap::new(),
+        stream_tx,
+        stream_rx,
+        stream_credit: HashMap::new(),
+        next_stream_sub: STREAM_SUB_BASE,
         last_read: Instant::now(),
         peer,
     };
@@ -626,6 +881,10 @@ impl Conn {
                     self.on_outcome(outcome).await;
                     Flow::Continue
                 }
+                Some(records) = self.stream_rx.recv() => {
+                    self.on_stream_records(records).await;
+                    Flow::Continue
+                }
                 _ = beat.tick() => self.on_beat().await,
                 _ = renew.tick() => self.on_renew().await,
                 _ = revalidate.tick() => self.on_revalidate().await,
@@ -707,7 +966,7 @@ impl Conn {
             {
                 late.push(*id);
             } else {
-                items.extend(ch.deliveries.iter().cloned());
+                items.extend(ch.deliveries.iter().filter(|d| !from_stream(d)).cloned());
             }
         }
         let vis = self.visibility_secs();
@@ -899,10 +1158,13 @@ impl Conn {
         for sub in &consumer.subs {
             self.session.cancel(*sub);
             self.subs.remove(sub);
+            self.stream_credit.remove(sub);
         }
         if let Some(topic) = consumer.topics.first() {
             self.amqp.count_consumer(topic, -1);
         }
+        // A stream consumer's reader stops here.
+        drop(consumer.stream);
     }
 
     /// Cancels the consumers of the channel and gives back what it had in flight.
@@ -923,7 +1185,7 @@ impl Conn {
         let _ = settle(
             &self.amqp.backend,
             &self.caller,
-            items.iter(),
+            items.iter().filter(|d| !from_stream(d)),
             Settle::Release,
         )
         .await;
@@ -1187,9 +1449,10 @@ impl Conn {
                 consumer_tag,
                 no_ack,
                 no_wait,
+                arguments,
                 ..
             } => {
-                self.consume(ch, &queue, consumer_tag, no_ack, no_wait)
+                self.consume(ch, &queue, consumer_tag, no_ack, no_wait, &arguments)
                     .await?;
             }
             Method::BasicCancel {
@@ -1324,8 +1587,12 @@ impl Conn {
             c.last_queue = Some(name.clone());
         }
         if !no_wait {
-            let topics = self.topics_of(&info);
-            let ready = self.api().ready(&topics).await;
+            let ready = if info.stream {
+                0
+            } else {
+                let topics = self.topics_of(&info);
+                self.api().ready(&topics).await
+            };
             let consumers = self.amqp.consumers_of(&info.topic);
             send_method(
                 &mut self.out,
@@ -1344,6 +1611,7 @@ impl Conn {
         tag: String,
         no_ack: bool,
         no_wait: bool,
+        arguments: &Table,
     ) -> Result<(), AmqpError> {
         if queue == "amq.rabbitmq.reply-to" {
             return Err(AmqpError::connection(
@@ -1375,6 +1643,11 @@ impl Conn {
             ));
         }
         let prefetch = self.channels.get(&ch).map_or(0, |c| c.prefetch);
+        if info.stream {
+            return self
+                .consume_stream(ch, name, info, tag, (no_ack, no_wait), prefetch, arguments)
+                .await;
+        }
         let credit = if no_ack {
             self.window(0)
         } else {
@@ -1398,6 +1671,7 @@ impl Conn {
                     subs,
                     topics,
                     no_ack,
+                    stream: None,
                 },
             );
         }
@@ -1407,9 +1681,128 @@ impl Conn {
         Ok(())
     }
 
+    /// `basic.consume` on a stream queue (STR-10): manual acknowledgement and a prefetch are required, as in RabbitMQ;
+    /// the reader starts at `x-stream-offset`.
+    #[allow(clippy::too_many_arguments)]
+    async fn consume_stream(
+        &mut self,
+        ch: u16,
+        name: String,
+        info: QueueInfo,
+        tag: String,
+        (no_ack, no_wait): (bool, bool),
+        prefetch: u16,
+        arguments: &Table,
+    ) -> Result<(), AmqpError> {
+        if no_ack {
+            return Err(AmqpError::connection(
+                code::NOT_IMPLEMENTED,
+                &format!(
+                    "NOT_IMPLEMENTED - automatic acknowledgement not supported by stream queues queue '{name}' in vhost '/'"
+                ),
+            ));
+        }
+        if prefetch == 0 {
+            return Err(AmqpError::channel(
+                code::PRECONDITION_FAILED,
+                &format!(
+                    "PRECONDITION_FAILED - consumer prefetch count is not set for stream queue '{name}' in vhost '/'"
+                ),
+            ));
+        }
+        if info.partitions != 1 {
+            return Err(AmqpError::channel(
+                code::PRECONDITION_FAILED,
+                &format!(
+                    "PRECONDITION_FAILED - '{name}' is a stream of {} partitions: read it with Kafka or the client API (doc 39)",
+                    info.partitions
+                ),
+            ));
+        }
+        let start = stream_start(arguments, self.amqp.source.now_millis())?;
+        self.next_stream_sub += 1;
+        let sub = self.next_stream_sub;
+        let credit = Arc::new(Semaphore::new(usize::from(prefetch)));
+        let task = tokio::spawn(read_stream(
+            self.amqp.clone(),
+            self.caller.clone(),
+            info.topic.clone(),
+            start,
+            credit.clone(),
+            sub,
+            self.stream_tx.clone(),
+        ));
+        self.subs.insert(sub, (ch, tag.clone()));
+        self.stream_credit.insert(sub, credit.clone());
+        self.amqp.count_consumer(&info.topic, 1);
+        if let Some(c) = self.channels.get_mut(&ch) {
+            c.consumers.insert(
+                tag.clone(),
+                Consumer {
+                    queue: name,
+                    subs: vec![sub],
+                    topics: vec![info.topic],
+                    no_ack: false,
+                    stream: Some(StreamReader { task }),
+                },
+            );
+        }
+        if !no_wait {
+            send_method(&mut self.out, ch, out::basic_consume_ok(&tag)).await;
+        }
+        Ok(())
+    }
+
+    /// Records from a stream consumer's reader: each one a `basic.deliver` with its `x-stream-offset`. A stream that
+    /// is gone cancels the consumer.
+    async fn on_stream_records(&mut self, batch: StreamRecords) {
+        let Some((ch, tag)) = self.subs.get(&batch.sub).cloned() else {
+            return;
+        };
+        let Some(records) = batch.records else {
+            self.drop_consumer(ch, &tag);
+            send_method(&mut self.out, ch, out::basic_cancel(&tag)).await;
+            return;
+        };
+        let Some(queue) = self
+            .channels
+            .get(&ch)
+            .filter(|c| !c.closing)
+            .and_then(|c| c.consumers.get(&tag))
+            .map(|c| c.queue.clone())
+        else {
+            return;
+        };
+        for record in records {
+            let incoming = Incoming::from_stream(&batch.topic, record);
+            if !self
+                .deliver(ch, Some((&tag, Some(batch.sub))), &queue, incoming, false)
+                .await
+            {
+                self.give_credit(batch.sub, 1);
+            }
+        }
+    }
+
+    /// Gives a consumer one delivery of credit back: to its stream reader, or to the stream session.
+    fn give_credit(&self, sub: u64, count: usize) {
+        match self.stream_credit.get(&sub) {
+            Some(credit) => credit.add_permits(count),
+            None => self.session.add_credit(sub, count),
+        }
+    }
+
     async fn get(&mut self, ch: u16, queue: &str, no_ack: bool) -> Result<(), AmqpError> {
         let name = self.queue_name(ch, queue);
         let info = self.api().queue(&name).await?;
+        if info.stream {
+            return Err(AmqpError::connection(
+                code::NOT_IMPLEMENTED,
+                &format!(
+                    "NOT_IMPLEMENTED - basic.get not supported by stream queues queue '{name}' in vhost '/'"
+                ),
+            ));
+        }
         let vis = self.visibility_secs();
         for topic in self.topics_of(&info) {
             let Some(wire) = self.api().get_one(&topic, vis).await? else {
@@ -1463,7 +1856,15 @@ impl Conn {
             subscription: consumer.and_then(|c| c.1),
         };
         let now = self.amqp.source.now_millis();
-        if message::expired(&msg.properties, incoming.published_ms, now) {
+        if let Some(offset) = incoming.stream_offset {
+            msg.properties
+                .headers
+                .get_or_insert_with(Table::new)
+                .insert(
+                    "x-stream-offset".into(),
+                    Field::I64(i64::try_from(offset).unwrap_or(i64::MAX)),
+                );
+        } else if message::expired(&msg.properties, incoming.published_ms, now) {
             // The caller gives the credit back: it was not delivered.
             self.auto_acks.push(InFlight {
                 subscription: None,
@@ -1524,7 +1925,17 @@ impl Conn {
         if self.acks.is_empty() {
             return;
         }
-        let items = std::mem::take(&mut self.acks);
+        let (streamed, items): (Vec<InFlight>, Vec<InFlight>) = std::mem::take(&mut self.acks)
+            .into_iter()
+            .partition(from_stream);
+        for item in &streamed {
+            if let Some(sub) = item.subscription {
+                self.give_credit(sub, 1);
+            }
+        }
+        if items.is_empty() {
+            return;
+        }
         let amqp = self.amqp.clone();
         let caller = self.caller.clone();
         let session = self.session.clone();
@@ -1545,7 +1956,13 @@ impl Conn {
         if self.auto_acks.is_empty() {
             return;
         }
-        let items = std::mem::take(&mut self.auto_acks);
+        let items: Vec<InFlight> = std::mem::take(&mut self.auto_acks)
+            .into_iter()
+            .filter(|d| !from_stream(d))
+            .collect();
+        if items.is_empty() {
+            return;
+        }
         let amqp = self.amqp.clone();
         let caller = self.caller.clone();
         self.settling.retain(|t| !t.is_finished());
@@ -1627,16 +2044,25 @@ impl Conn {
         if items.is_empty() {
             return;
         }
-        let _ = settle(&self.amqp.backend, &self.caller, items.iter(), how).await;
+        let _ = settle(
+            &self.amqp.backend,
+            &self.caller,
+            items.iter().filter(|d| !from_stream(d)),
+            how,
+        )
+        .await;
         for item in items {
             if let Some(sub) = item.subscription {
-                self.session.add_credit(sub, 1);
+                self.give_credit(sub, 1);
             }
         }
     }
 
     /// `nack`/`reject`: back to the queue with `requeue`; without it, to the dead-letter of an alias queue, or dropped.
     async fn reject(&mut self, items: Vec<InFlight>, requeue: bool) {
+        let (streamed, items): (Vec<InFlight>, Vec<InFlight>) =
+            items.into_iter().partition(from_stream);
+        self.settle_items(&streamed, Settle::Ack).await;
         if requeue {
             self.settle_items(&items, Settle::Release).await;
             return;

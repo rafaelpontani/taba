@@ -30,7 +30,7 @@ cd deploy/helm/tests
 
 Variables: `TABA_TEST_TAG` (tag of the `taba` and `taba-cli` images, default `rc`), `TABA_TEST_LOAD` (local images for `kind load`), `TABA_TEST_KEEP=1` (do not delete the namespace at the end), `TABA_TEST_TIMEOUT`, `TABA_TEST_NO_NETPOL=1` (CNI without NetworkPolicy), `TABA_TEST_INGRESS_URL` (UC-04 with real traffic). **A missing tool or network is `SKIP` (code 77), never `PASS`.** The exit code is 0 with no failures.
 
-The AMQP 0-9-1 gateway (`ci/gateway-amqp.yaml`: the Service `<release>-amqp`, the ports, the variables and the TLS mount) is checked only by `00-static.sh`; it has no use case with a cluster, because the broker contract suite covers the protocol ([39-gateway.md](39-gateway.md#tests)).
+The AMQP 0-9-1 gateway (`ci/gateway-amqp.yaml`: the Service `<release>-amqp`, the ports, the variables and the TLS mount) is checked only by `00-static.sh`; it has no use case with a cluster, because the broker contract suite covers the protocol ([39-gateway.md](39-gateway.md#tests)). The same holds for the Kafka gateway (`ci/gateway-kafka.yaml`: the Service `<release>-kafka`, the advertised address, the ports, the variables and the TLS mount).
 
 `00-static.sh` also covers each case without a cluster: it renders the `ci/*.yaml` files and checks the manifests (`UC-NN` prefix in the test names), besides the chart's refusals (UC-15 and UC-16).
 

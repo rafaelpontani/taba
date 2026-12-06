@@ -63,3 +63,17 @@ path = "fuzz_targets/gateway_amqp.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "stream_batch"
+path = "fuzz_targets/stream_batch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gateway_kafka"
+path = "fuzz_targets/gateway_kafka.rs"
+test = false
+doc = false
+bench = false

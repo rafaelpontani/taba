@@ -3,8 +3,8 @@ título: Benchmarks
 resumo: "O benchmark comparativo local (bench/run.sh): o OpenMessaging Benchmark contra o Taba, Kafka, Redpanda, RabbitMQ e NATS JetStream em Docker numa máquina só, quem é meta (brokers da mesma classe) e quem é referência (logs de streaming), como a comparação é mantida justa, os níveis de durabilidade, os workloads, o relatório e como incluir um sistema. Os resultados da última rodada, com os gráficos."
 tipo: guia
 status: parcial
-verificado-em: 2026-11-03 @ 3735b5f
-fontes: [bench/cluster-trend.sh, bench/profile.sh, bench/profile.awk, bench/run.sh, bench/lib.sh, bench/report.mjs, bench/charts.mjs, doc/diagrams/scripts/generate-bench.mjs, bench/Dockerfile.runner, bench/run.test.mjs, bench/report.test.mjs, bench/test.sh, connectors/omb/OMB_VERSION]
+verificado-em: 2026-12-06 @ 05972ae
+fontes: [bench/cluster-trend.sh, bench/profile.sh, bench/profile.awk, bench/run.sh, bench/remote.sh, bench/remote.env.example, bench/lib.sh, bench/report.mjs, bench/charts.mjs, doc/diagrams/scripts/generate-bench.mjs, bench/Dockerfile.runner, bench/run.test.mjs, bench/remote.test.mjs, bench/report.test.mjs, bench/test.sh, connectors/omb/OMB_VERSION]
 ---
 
 # Benchmarks
@@ -17,7 +17,7 @@ O resultado de uma máquina **nunca é número absoluto**. Ele compara os sistem
 
 ## O que a comparação mede
 
-O Taba é um broker de mensagens, não uma plataforma de streaming ([01-visao-geral.md](01-visao-geral.md#o-que-é)): ele confirma, reentrega, manda para dead-letter e expira cada mensagem no broker, e o objetivo é fazer isso com poucos recursos. Por isso os sistemas da rodada têm dois papéis (D195):
+A meta de desempenho do Taba é a de um broker de mensagens, para as suas filas ([01-visao-geral.md](01-visao-geral.md#o-que-é)): confirmar, reentregar, mandar para dead-letter e expirar cada mensagem no broker com poucos recursos. Por isso os sistemas da rodada têm dois papéis (D195):
 
 | Papel | Sistemas | O que responde |
 |---|---|---|
@@ -42,6 +42,20 @@ bench/run.sh --report-only bench/results/<pasta>
 
 `--cpus` e `--memory` sobrescrevem o limite de cada servidor. No Windows roda no Git Bash com o Docker Desktop. `Ctrl+C` remove os contêineres e os volumes.
 
+### Em outra máquina, por SSH
+
+`--target ssh` roda o mesmo benchmark em outra máquina: um computador parado, um servidor ou uma VM de nuvem criada à mão. O host precisa de Linux, `bash`, `tar`, `setsid` e Docker com Compose v2 que o usuário do SSH use sem `sudo`; o Node.js no host é opcional (sem ele, o relatório é feito na sua máquina depois que os resultados voltam). O acesso é por chave SSH: o script chama o `ssh` várias vezes ([D331](30-decisoes.md)).
+
+```bash
+cp bench/remote.env.example bench/remote.env    # BENCH_HOST=usuario@ip (o git ignora o remote.env)
+bench/remote.sh check                           # SSH, Docker, Compose, núcleos, memória e disco livre do host
+bench/run.sh --target ssh --dry-run --profile standard   # copia o código e imprime o plano feito no host
+bench/run.sh --target ssh --profile standard    # a rodada; --host usuario@ip sobrescreve o arquivo
+bench/remote.sh status | attach | fetch [id-da-rodada] | stop
+```
+
+O `bench/remote.sh` copia só o que a rodada precisa (`Cargo.toml`, `Cargo.lock`, `Dockerfile`, `.dockerignore`, `crates/`, `bench/`, `connectors/java/` e `connectors/omb/`, com as mudanças ainda sem commit e com o CRLF de um checkout do Windows trocado por LF) para `~/taba-bench/src` (`BENCH_REMOTE_DIR`), inicia ali o `bench/run.sh` numa sessão própria (`setsid nohup`) e acompanha o log. `Ctrl+C` só para de acompanhar: a rodada continua se a conexão cair, e `attach`, `status` e `fetch` a retomam. No fim, a pasta da rodada volta para `bench/results/<id-da-rodada>/` com o log (`<id-da-rodada>.log`) e o código de saída (`<id-da-rodada>.exit`); `stop` encerra a rodada e remove os contêineres dela. O commit vai como `BENCH_COMMIT` (com `-dirty` quando os arquivos copiados tinham mudanças) e o `machine.json` diz `"target": "ssh"`. O host faz a rodada inteira, então os núcleos e a memória do plano são os dele, e o resultado segue a mesma regra de um local: compara os sistemas entre si naquela máquina.
+
 ## A tendência do caminho de publicação: um nó e três nós
 
 `bench/cluster-trend.sh <núcleos por nó> <conexões por nó> <imagem>...` mede **só o Taba**, para comparar duas versões dele (antes e depois de uma mudança), com um nó (`replication.factor=1`) e com três nós (fator 3), os mesmos núcleos por nó, o `wrk` espalhado pelos nós dentro de uma rede do Docker e a configuração de produção (mTLS no cluster, o token raiz do `taba init`). Imprime, por rodada, o total de publicações por segundo, o p50 e o p99 de cada nó e as falhas (`non2xx`), e a CPU de cada nó. `BODY_BYTES`, `ROUNDS`, `SECONDS_PER_ROUND` e `NODES` mudam o tamanho da mensagem, as rodadas, a duração delas e quais tamanhos rodam. Como em todo este documento, o resultado de uma máquina só se compara com outro medido **na mesma execução**.
@@ -54,9 +68,9 @@ bench/run.sh --report-only bench/results/<pasta>
 
 - **Um sistema por vez.** O script sobe o servidor, espera ficar saudável, roda os workloads, remove o servidor **e o volume dele**, e só então sobe o próximo.
 - **Os mesmos limites.** Todo servidor recebe o mesmo `cpus` e `mem_limit` (metade dos núcleos do Docker, no máximo 4, e metade da memória, no máximo 8 GB). O OMB roda em outro contêiner com o resto, e o heap do JVM dele acompanha o limite.
-- **Um nó ou três (`--nodes 1,3`, D197).** Com três nós cada nó recebe metade do que um nó sozinho recebe (2 núcleos e 1,5 GB numa máquina de 12 núcleos e 7 GB), igual para todos os sistemas, a partir do `compose-cluster.yml` (serviços `node-0` a `node-2`): o Taba com `replication.factor=3`, TLS mútuo e o token raiz, atrás de um HAProxy de 1 núcleo contado nos seus recursos, como no Compose de produção; o RabbitMQ com uma fila de quórum que tem um membro em cada nó; o NATS JetStream com fluxos de 3 réplicas. Os clientes do RabbitMQ e do NATS conectam direto nos nós. Os três nós dividem os núcleos e o disco de uma máquina só: os números de cluster comparam os sistemas entre si, não com um cluster de verdade. Um sistema sem `compose-cluster.yml` (Kafka, Redpanda) fica com um nó.
+- **Um nó ou três (`--nodes 1,3`, D197).** Com três nós cada nó recebe metade do que um nó sozinho recebe (2 núcleos e 1,5 GB numa máquina de 12 núcleos e 7 GB), igual para todos os sistemas, a partir do `compose-cluster.yml` (serviços `node-0` a `node-2`): o Taba com `replication.factor=3`, TLS mútuo e o token raiz, atrás de um HAProxy de 1 núcleo contado nos seus recursos, como no Compose de produção; o RabbitMQ com uma fila de quórum que tem um membro em cada nó; o NATS JetStream com fluxos de 3 réplicas. Os clientes do RabbitMQ e do NATS conectam direto nos nós. Os três nós dividem os núcleos e o disco de uma máquina só: os números de cluster comparam os sistemas entre si, não com um cluster de verdade. O Kafka forma um cluster KRaft de três brokers com fator 3 e `min.insync.replicas=2`; o Taba pelo gateway Kafka (`taba-kafka`) usa o fator 3 atrás de um HAProxy. Um sistema sem `compose-cluster.yml` (Redpanda) fica com um nó.
 - **A ordem gira** entre as rodadas (A B C, depois B C A, depois C A B), para que a deriva térmica e o cache do disco não favoreçam sempre o mesmo sistema.
-- **O mesmo executor, o mesmo OMB, os mesmos arquivos de payload.** O Taba é medido pelo driver de `connectors/omb`; Kafka e Redpanda pelo driver Kafka do OMB; RabbitMQ e NATS pelos próprios. Toda imagem tem versão fixa.
+- **O mesmo executor, o mesmo OMB, os mesmos arquivos de payload.** O Taba é medido pelo driver de `connectors/omb`; Kafka, Redpanda e o Taba pelo gateway Kafka (`taba-kafka`, tópicos stream, [39-gateway.md](39-gateway.md#kafka)) pelo driver Kafka do OMB; RabbitMQ e NATS pelos próprios. Toda imagem tem versão fixa.
 - O relatório registra o commit do Taba, o commit do OMB, as imagens, os limites e a máquina (`machine.json`).
 
 ## Durabilidade
@@ -66,6 +80,7 @@ bench/run.sh --report-only bench/results/<pasta>
 | Sistema | `default` | `fsync` |
 |---|---|---|
 | Taba | `storage.db.synchronous=NORMAL`; a durabilidade vem da réplica em memória | `synchronous=FULL` e `memory.limit=64MB`, para o excesso passar pelo disco |
+| Taba pelo gateway Kafka | `acks=all`, sem fsync periódico; a durabilidade vem das réplicas | `stream.flush.interval=10ms`: um stream não tem fsync por mensagem, então esta coluna **não se compara** com a do Kafka |
 | Kafka | `acks=all`, sem fsync por mensagem | `flush.messages=1`, `flush.ms=0` |
 | Redpanda | `acks=all`, write caching do tópico ligado | write caching desligado (fsync antes do ack) |
 | RabbitMQ | fila de quórum, mensagem persistente, confirmação do publicador | igual (a fila de quórum já faz fsync por confirmação) |
@@ -137,6 +152,54 @@ Rodada de 2026-12-03, perfil `quick` (uma rodada de 2 minutos depois de 1 minuto
 
 O gateway dá a uma aplicação de RabbitMQ 1,5 vez a vazão do RabbitMQ com os mesmos recursos, o critério do plano (RMQ-21: no mínimo igual). Antes da D265 eram cerca de 2.700 msg/s: cada publicação e cada ack era uma chamada esperada no único núcleo da task da conexão. A latência pelo AMQP é a do pipeline do cliente (uma conexão com milhares de mensagens esperando o confirm), não a do nó; os limites de `gateway.amqp.*` ainda não foram medidos (PRB-121).
 
+### Pelo gateway Kafka
+
+Rodada de 2026-12-05, perfil `quick` (uma rodada de 2 minutos depois de 1 minuto de aquecimento) com os workloads `simple-1kb`, `max-rate-1kb`, `fanout-1kb`, `keyed-1kb` e `backlog-1kb`, durabilidade default, no mesmo notebook: um nó com 4 núcleos e 3 GB, três nós com 2 núcleos e 1,5 GB cada, fator 3. `taba-kafka` é o Taba pelo gateway Kafka (tópicos stream) e o Kafka é o 3.8.0 em KRaft, os dois medidos com o driver Kafka do OMB (`acks=all`). Quatro células de três nós do Kafka (todas menos `simple-1kb`) foram rodadas à parte, no mesmo dia e com o mesmo código, depois que o disco encheu. **Uma rodada curta numa máquina só: indica a ordem de grandeza, não é número absoluto.**
+
+| Célula | Taba (Kafka), um nó | Kafka, um nó | Taba (Kafka), três nós | Kafka, três nós |
+|---|---|---|---|---|
+| Taxa máxima | 141 mil msg/s, p99 753 ms | 182 mil msg/s, p99 1,3 s | 26 mil msg/s, p99 2,4 s | 16 mil msg/s, p99 6,2 s |
+| 10.000 msg/s, p50 / p99 | 1 / 3 ms | 2 / 3 ms | 121 / 586 ms | 10 / 99 ms |
+| Fan-out de 5 assinaturas, p50 / p99 | 1 / 3 ms | 2 / 20 ms | 84 / 330 ms | 24 / 91 ms |
+| 16 chaves, 10.000 msg/s, p99 | 5 ms | 5 ms | 290 ms | 702 ms (só 5,1 mil msg/s: não acompanhou) |
+| Drenagem do backlog | 102 mil msg/s | 94 mil msg/s | 66 mil msg/s | 68 mil msg/s |
+| Memória parada | 22 MB | 271 MB | 88 MB | 1.169 MB |
+| Memória máxima, 10.000 msg/s | 135 MB | 1.323 MB | 1.880 MB | 2.571 MB |
+| Memória máxima, taxa máxima | 753 MB | 2.752 MB | 2.654 MB | 2.541 MB |
+| Memória máxima, fan-out | 1.542 MB | 2.600 MB | 2.645 MB | 2.706 MB |
+| Memória máxima, 16 chaves | 2.000 MB | 2.684 MB | 3.046 MB | 3.167 MB |
+| Memória máxima, backlog | 2.406 MB | 2.701 MB | 3.154 MB | 2.604 MB |
+
+A memória máxima é o maior valor da soma dos contêineres do servidor na célula inteira, aquecimento incluído (em três nós, com o HAProxy do Taba). A diferença grande é a do Taba parado e em um nó com carga leve; com volume alto de dados ela diminui ou desaparece, porque os segmentos lidos e escritos ficam no cache de páginas, que conta na memória do contêiner e está fora do `memory.limit` ([PRB-133](31-pendencias.md)).
+
+Em um nó o Kafka tem 29 % mais vazão máxima, usando 2,7 vezes a CPU do Taba. Em três nós o Taba tem mais vazão máxima e acompanha o workload com chaves, mas **a latência a 10.000 msg/s e no fan-out é várias vezes a do Kafka** ([PRB-156](31-pendencias.md)). A coluna `fsync` não foi medida. A CPU de três células de três nós do Taba não foi amostrada ([PRB-157](31-pendencias.md)).
+
+Os dados são `doc/diagrams/data/bench-results-kafka.json` (o `summary.json` da pasta) e os gráficos saem deles com `node doc/diagrams/scripts/generate-bench.mjs --set=kafka`. Nas células de três nós do Taba sem a CPU e a memória amostradas ([PRB-157](31-pendencias.md)), as barras de mensagens por núcleo e de memória faltam.
+
+![Vazão máxima](../diagrams/img/pt-BR/bench-kafka-throughput.svg)
+
+![Latência ponta a ponta a 10.000 msg/s](../diagrams/img/pt-BR/bench-kafka-latency.svg)
+
+![Latência no fan-out para 5 assinaturas](../diagrams/img/pt-BR/bench-kafka-fanout.svg)
+
+![Mensagens por núcleo de CPU](../diagrams/img/pt-BR/bench-kafka-efficiency.svg)
+
+![Memória do servidor](../diagrams/img/pt-BR/bench-kafka-memory.svg)
+
+![Ordem por chave, 16 chaves](../diagrams/img/pt-BR/bench-kafka-keyed.svg)
+
+![Leitura de um backlog de 1 GB](../diagrams/img/pt-BR/bench-kafka-backlog.svg)
+
+![Mensagens por segundo ao longo do tempo, um nó](../diagrams/img/pt-BR/bench-kafka-timeline-1.svg)
+
+![Mensagens por segundo ao longo do tempo, três nós](../diagrams/img/pt-BR/bench-kafka-timeline-3.svg)
+
+![Mensagens processadas ao longo do tempo, um nó](../diagrams/img/pt-BR/bench-kafka-processed-1.svg)
+
+![Mensagens processadas ao longo do tempo, três nós](../diagrams/img/pt-BR/bench-kafka-processed-3.svg)
+
+Uma rodada de três nós precisa de uns 60 GB livres no disco: as três réplicas ficam no mesmo disco e o volume só é apagado depois de todos os workloads do sistema. Com menos, rode um workload por vez (`--workloads`).
+
 ## O que a comparação não esconde
 
 - **`taba-amqp` é o Taba pelo gateway AMQP 0-9-1**, medido com o mesmo driver do OMB que o RabbitMQ (`driver-rabbitmq`, filas quorum, o token raiz como senha; [39-gateway.md](39-gateway.md#amqp-0-9-1)). Responde o que uma aplicação de RabbitMQ ganha ao passar para o Taba sem mudar o código; o `taba` (o conector HTTP) é o teto com que ele é comparado.
@@ -152,10 +215,10 @@ Um sistema é uma pasta, `bench/systems/<nome>/`, com `compose.yml` (um serviço
 
 ## Testes
 
-`node --test bench/run.test.mjs bench/report.test.mjs` não precisa de Docker: confere o plano e as recusas, a forma de cada pasta de sistema e de cada workload, e o relatório sobre os resultados de exemplo de `bench/testdata/`. O `bench/test.sh` roda o perfil `smoke` contra o Taba, de ponta a ponta. O job `bench` do CI roda o `--dry-run` e os testes em Node.js; benchmark não roda nos runners do GitHub, que não dão número útil.
+`node --test bench/run.test.mjs bench/remote.test.mjs bench/report.test.mjs` não precisa de Docker: confere o plano e as recusas, a rodada remota (com `bench/testdata/fake-ssh.sh` no lugar do `ssh`), a forma de cada pasta de sistema e de cada workload, e o relatório sobre os resultados de exemplo de `bench/testdata/`. O `bench/test.sh` roda o perfil `smoke` contra o Taba, de ponta a ponta. O job `bench` do CI roda o `--dry-run` e os testes em Node.js; benchmark não roda nos runners do GitHub, que não dão número útil.
 
 ## Fontes e provas
 
 - `bench/run.sh`, `bench/lib.sh` (o plano, os limites, o rodízio, as células), `bench/Dockerfile.runner` (o OMB com todos os drivers e o driver do Taba), `bench/systems/`, `bench/workloads/`, `bench/profile-*`, `bench/report.mjs`.
-- Casos de uso `UC-BNC-001` a `UC-BNC-005` em [26a](26a-casos-de-uso-implementados.md) e [26b](26b-casos-de-uso-planejados.md); testes em `bench/run.test.mjs`, `bench/report.test.mjs` e `bench/test.sh`.
-- Decisões [D185](30-decisoes.md) e [D195](30-decisoes.md) (meta e referência).
+- Casos de uso `UC-BNC-001` a `UC-BNC-008` em [26a](26a-casos-de-uso-implementados.md) e [26b](26b-casos-de-uso-planejados.md); testes em `bench/run.test.mjs`, `bench/remote.test.mjs`, `bench/report.test.mjs` e `bench/test.sh`.
+- Decisões [D185](30-decisoes.md) e [D195](30-decisoes.md) (meta e referência), [D331](30-decisoes.md) (a rodada por SSH).

@@ -466,7 +466,7 @@ async fn long_polling_is_counted_while_waiting_and_by_outcome() {
 
     let waiting = {
         let client = node.client.clone();
-        let url = node.client_url("/topics/orders/messages?waitTime=5");
+        let url = node.client_url("/topics/orders/messages?waitTime=20");
         tokio::spawn(async move { client.get(url).send().await.unwrap() })
     };
     node.until_long_polls(1).await;

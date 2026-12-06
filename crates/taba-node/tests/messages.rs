@@ -428,17 +428,16 @@ async fn long_polling_returns_as_soon_as_a_message_is_published() {
     let url = node.client_url("/topics/orders/messages?waitTime=20&maxMessages=5");
     let client = node.client.clone();
     let waiter = tokio::spawn(async move {
-        let started = std::time::Instant::now();
         let body: Value = client.get(url).send().await.unwrap().json().await.unwrap();
-        (body, started.elapsed())
+        body
     });
     node.until_long_polls(1).await;
     assert!(!waiter.is_finished());
     publish(&node, "orders", "1").await;
 
-    let (body, elapsed) = waiter.await.unwrap();
+    let body = waiter.await.unwrap();
     assert_eq!(body["messages"].as_array().unwrap().len(), 1);
-    assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
+    assert_eq!(node.long_polls_expired(), 0, "woken by the publication");
     node.shutdown().await;
 }
 
@@ -447,9 +446,8 @@ async fn long_polling_returns_as_soon_as_a_message_is_published() {
 async fn long_polling_ends_with_an_empty_list_when_nothing_arrives() {
     let node = TestNode::single().await;
     queue(&node, "orders").await;
-    let started = std::time::Instant::now();
     assert!(consume(&node, "orders", "?waitTime=1").await.is_empty());
-    assert!(started.elapsed() >= Duration::from_millis(900));
+    assert_eq!(node.long_polls_expired(), 1, "it ended by its `waitTime`");
     node.shutdown().await;
 }
 
@@ -735,13 +733,13 @@ async fn a_message_past_its_ttl_cannot_be_acked_or_extended() {
     node.clock.advance(Duration::from_secs(61));
 
     // The sweeper deletes the expired message (it runs every second); until then it is still there.
-    for _ in 0..400 {
-        let response = set_visibility(&node, &m, json!({ "visibilityTimeout": 5 })).await;
-        if response.status() == 404 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    common::cluster::eventually_async("the sweeper to delete the expired message", || async {
+        set_visibility(&node, &m, json!({ "visibilityTimeout": 5 }))
+            .await
+            .status()
+            == 404
+    })
+    .await;
     let response = set_visibility(&node, &m, json!({ "visibilityTimeout": 5 })).await;
     assert_eq!(error_code(response, 404).await, "message.not-found");
     let response = ack(&node, &m).await;
@@ -863,14 +861,10 @@ async fn limited_queue(node: &TestNode, name: &str, max_deliveries: u32) {
 
 /// Reads from a dead-letter: in the cluster the move is asynchronous, so it waits for the message to get there.
 async fn consume_from(node: &TestNode, topic: &str, query: &str) -> Vec<Value> {
-    for _ in 0..400 {
-        let found = consume(node, topic, query).await;
-        if !found.is_empty() {
-            return found;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    Vec::new()
+    common::cluster::eventually_collect("the message in the dead-letter", 1, || {
+        consume(node, topic, query)
+    })
+    .await
 }
 
 /// UC: UC-RET-008, UC-RET-009
@@ -1046,18 +1040,13 @@ async fn the_background_sweeper_moves_it_even_if_nobody_touches_the_source_queue
     one_delivered(&node, 10).await;
     node.clock.advance(Duration::from_secs(10));
 
-    let started = std::time::Instant::now();
-    let dead = consume_from(&node, "orders-dead-letter", "?waitTime=10").await;
+    let dead = consume_from(&node, "orders-dead-letter", "?waitTime=20").await;
     assert_eq!(
         dead.len(),
         1,
         "the background task's sweep moved the message"
     );
-    assert!(
-        started.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        started.elapsed()
-    );
+    assert_eq!(node.long_polls_expired(), 0, "the move woke the `GET`");
     node.shutdown().await;
 }
 
@@ -1272,16 +1261,14 @@ async fn the_folders_of_the_previous_lives_have_no_cap_of_their_own() {
         node.shutdown().await;
     }
     let node = start().await.unwrap();
-    let mut seen = std::collections::BTreeSet::new();
-    for _ in 0..400 {
-        for message in consume(&node, "orders", "?maxMessages=10&visibilityTimeout=600").await {
-            seen.insert(message["id"].as_str().unwrap().to_owned());
-        }
-        if seen.len() >= expected.len() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let seen: std::collections::BTreeSet<String> =
+        common::cluster::eventually_collect("every message again", expected.len(), || {
+            consume(&node, "orders", "?maxMessages=10&visibilityTimeout=600")
+        })
+        .await
+        .iter()
+        .map(|message| message["id"].as_str().unwrap().to_owned())
+        .collect();
     expected.sort_unstable();
     assert_eq!(seen.into_iter().collect::<Vec<_>>(), expected);
     assert_eq!(
@@ -1308,7 +1295,7 @@ async fn the_dead_letter_receives_the_body_file_of_a_message_on_disk() {
     one_delivered(&node, 10).await;
     node.clock.advance(Duration::from_secs(10));
 
-    let dead = consume_from(&node, "orders-dead-letter", "?waitTime=5").await;
+    let dead = consume_from(&node, "orders-dead-letter", "?waitTime=20").await;
     assert_eq!(dead[0]["id"], id);
     assert_eq!(dead[0]["body"], json!({ "d": 1 }));
     assert_eq!(dead[0]["deadLetterReason"], "max-deliveries");

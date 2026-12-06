@@ -1,1 +1,1 @@
-Queues, distributors and access tokens of the Taba messaging system.
+Queues, distributors, streams and access tokens of the Taba messaging system.

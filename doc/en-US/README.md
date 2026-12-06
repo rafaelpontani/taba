@@ -69,6 +69,7 @@ Task-oriented pages, the same that open the tabs of the [site](https://rafaelpon
 | File | Content |
 |---|---|
 | [09-topics.md](09-topics.md) | Queue, distributor, volatile queue, FIFO, dead-letter |
+| [53-streams.md](53-streams.md) | Stream topics: the partitioned, replicated log in the style of Kafka, offsets, consumer groups, replication by fetch |
 | [10-publishing.md](10-publishing.md) | The path of a published message |
 | [11-durability.md](11-durability.md) | What is guaranteed, what is not, and in which scenario |
 | [12-delivery.md](12-delivery.md) | Consumption, long polling, invisibility, ack, delivery limit, groups |

@@ -278,15 +278,16 @@ impl Collector {
         lock(&self.captured.headers).clone()
     }
 
-    /// Waits for `condition` to become true (up to 20 s).
+    /// Waits for `condition` to become true (the deadline is only the safety net).
     pub async fn eventually(&self, what: &str, condition: impl Fn(&Self) -> bool) {
-        for _ in 0..400 {
-            if condition(self) {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        let deadline = tokio::time::Instant::now() + super::events::SAFETY_NET;
+        while !condition(self) {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the collector did not receive: {what}"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        panic!("the collector did not receive in time: {what}");
     }
 
     /// Waits for a span with the given name (`otel.name`).

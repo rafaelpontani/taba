@@ -375,6 +375,36 @@ pub struct Delivery {
 }
 
 #[derive(Debug, Clone)]
+/// The `stream.*` keys (doc 53).
+pub struct Stream {
+    /// Partitions of a stream created without `partitions`.
+    pub partitions_default: u32,
+    pub segment_max_bytes: u64,
+    pub segment_max_age: Duration,
+    pub index_interval_bytes: u64,
+    /// How often the retention of every partition is applied.
+    pub retention_interval: Duration,
+    /// `fsync` of every partition at this interval; `None`: only when a segment closes and on the drain.
+    pub flush_interval: Option<Duration>,
+    /// Bytes a read (and a replica fetch) brings per partition.
+    pub fetch_max_bytes: u64,
+    /// How long a replica fetch waits for new records on the primary.
+    pub fetch_wait: Duration,
+    /// A replica whose last fetch is older than this does not count in the quorum.
+    pub replica_lag_max: Duration,
+    /// How long a consumer keeps a partition of its group without a `GET`.
+    pub lease_timeout: Duration,
+    /// How often the primary writes the offsets committed by the groups.
+    pub commit_interval: Duration,
+    /// A group with no lease and no commit for this long is forgotten.
+    pub group_retention: Duration,
+    /// How often the compacted streams are compacted.
+    pub compaction_interval: Duration,
+    /// How long a record with no value stays on a compacted stream before compaction removes it too.
+    pub tombstone_retention: Duration,
+}
+
+#[derive(Debug, Clone)]
 pub struct Retention {
     pub ttl_default: Duration,
     pub max_deliveries_default: u32,
@@ -485,6 +515,28 @@ pub struct Gateway {
     /// `gateway.aws.credentials-file`: `accessKeyId -> {secret, token}`, shared by the AWS protocols.
     pub credentials_file: Option<PathBuf>,
     pub amqp: GatewayAmqp,
+    pub kafka: GatewayKafka,
+}
+
+/// The Kafka gateway (`gateway.kafka.*`, doc 39): its own TCP port, and a TLS port with a certificate.
+#[derive(Debug, Clone)]
+pub struct GatewayKafka {
+    pub enabled: bool,
+    pub port: u16,
+    /// `host:port` the metadata gives as the one broker of the plain port; without it, `localhost` and the port.
+    pub advertised_address: Option<String>,
+    pub tls_port: u16,
+    /// The same, for the TLS port.
+    pub tls_advertised_address: Option<String>,
+    pub tls_cert_file: Option<String>,
+    pub tls_key_file: Option<String>,
+    pub max_connections: usize,
+    /// New connections per second; `0` is no limit.
+    pub accept_rate: u32,
+    pub max_request_bytes: u64,
+    /// Requests of one connection handled at the same time.
+    pub max_inflight: usize,
+    pub auto_create_topics: bool,
 }
 
 /// The AMQP 0-9-1 gateway (`gateway.amqp.*`, doc 39): its own TCP port, and a TLS port with a certificate.
@@ -536,6 +588,7 @@ pub struct Config {
     pub cluster: Cluster,
     pub delivery: Delivery,
     pub retention: Retention,
+    pub stream: Stream,
     pub fifo: Fifo,
     pub topics: Topics,
     pub telemetry: Telemetry,
@@ -807,6 +860,41 @@ impl Config {
             problems.push("delivery.fair.ready-weight must be between 0 and 1".into());
         }
 
+        let stream = Stream {
+            partitions_default: s.get("stream.partitions.default")?,
+            segment_max_bytes: s.get::<Bytes>("stream.segment.max-bytes")?.0,
+            segment_max_age: s.get("stream.segment.max-age")?,
+            index_interval_bytes: s.get::<Bytes>("stream.index.interval-bytes")?.0,
+            retention_interval: s.get("stream.retention.interval")?,
+            flush_interval: s.opt("stream.flush.interval")?,
+            fetch_max_bytes: s.get::<Bytes>("stream.fetch.max-bytes")?.0,
+            fetch_wait: s.get("stream.fetch.wait")?,
+            replica_lag_max: s.get("stream.replica.lag-max")?,
+            lease_timeout: s.get("stream.lease.timeout")?,
+            commit_interval: s.get("stream.commit.interval")?,
+            group_retention: s.get("stream.group.retention")?,
+            compaction_interval: s.get("stream.compaction.interval")?,
+            tombstone_retention: s.get("stream.compaction.tombstone-retention")?,
+        };
+        if stream.compaction_interval.is_zero() {
+            problems.push("stream.compaction.interval must be greater than zero".into());
+        }
+        if !(1..=1000).contains(&stream.partitions_default) {
+            problems.push("stream.partitions.default must be between 1 and 1000".into());
+        }
+        if !(4096..=2 * 1024 * 1024 * 1024).contains(&stream.segment_max_bytes) {
+            problems.push("stream.segment.max-bytes must be between 4KB and 2GB".into());
+        }
+        if stream.index_interval_bytes == 0 {
+            problems.push("stream.index.interval-bytes must be greater than zero".into());
+        }
+        if stream.fetch_max_bytes == 0 {
+            problems.push("stream.fetch.max-bytes must be greater than zero".into());
+        }
+        if stream.lease_timeout.is_zero() {
+            problems.push("stream.lease.timeout must be greater than zero".into());
+        }
+
         let retention = Retention {
             ttl_default: s.get("retention.ttl.default")?,
             max_deliveries_default: s.get("retention.max-deliveries.default")?,
@@ -943,7 +1031,89 @@ impl Config {
                     .unwrap_or(usize::MAX),
                 consumer_timeout: s.get("gateway.amqp.consumer-timeout")?,
             },
+            kafka: GatewayKafka {
+                enabled: s.get("gateway.kafka.enabled")?,
+                port: s.get("gateway.kafka.port")?,
+                advertised_address: s
+                    .opt::<String>("gateway.kafka.advertised-address")?
+                    .filter(|a| !a.trim().is_empty()),
+                tls_port: s.get("gateway.kafka.tls-port")?,
+                tls_advertised_address: s
+                    .opt::<String>("gateway.kafka.tls.advertised-address")?
+                    .filter(|a| !a.trim().is_empty()),
+                tls_cert_file: s
+                    .opt::<String>("gateway.kafka.tls.cert-file")?
+                    .filter(|p| !p.trim().is_empty()),
+                tls_key_file: s
+                    .opt::<String>("gateway.kafka.tls.key-file")?
+                    .filter(|p| !p.trim().is_empty()),
+                max_connections: usize::try_from(s.get::<u64>("gateway.kafka.max-connections")?)
+                    .unwrap_or(usize::MAX),
+                accept_rate: s.get("gateway.kafka.accept-rate")?,
+                max_request_bytes: s.get::<Bytes>("gateway.kafka.max-request-bytes")?.0,
+                max_inflight: usize::try_from(s.get::<u64>("gateway.kafka.max-inflight")?)
+                    .unwrap_or(usize::MAX),
+                auto_create_topics: s.get("gateway.kafka.auto-create-topics")?,
+            },
         };
+        if gateway.kafka.enabled {
+            let kafka = &gateway.kafka;
+            let mut taken = vec![ports.api, ports.cluster, ports.operations];
+            if gateway.sqs.enabled || gateway.sns.enabled {
+                taken.push(gateway.port);
+            }
+            if gateway.amqp.enabled {
+                taken.push(gateway.amqp.port);
+                if gateway.amqp.tls_cert_file.is_some() {
+                    taken.push(gateway.amqp.tls_port);
+                }
+            }
+            if kafka.port != 0 && taken.contains(&kafka.port) {
+                problems.push(format!(
+                    "gateway.kafka.port ({}) repeats another port of the node",
+                    kafka.port
+                ));
+            }
+            if kafka.tls_cert_file.is_some() != kafka.tls_key_file.is_some() {
+                problems.push(
+                    "gateway.kafka.tls.cert-file and gateway.kafka.tls.key-file go together".into(),
+                );
+            }
+            if kafka.tls_cert_file.is_some()
+                && kafka.tls_port != 0
+                && (kafka.tls_port == kafka.port || taken.contains(&kafka.tls_port))
+            {
+                problems.push(format!(
+                    "gateway.kafka.tls-port ({}) repeats another port of the node",
+                    kafka.tls_port
+                ));
+            }
+            for (key, address) in [
+                (
+                    "gateway.kafka.advertised-address",
+                    &kafka.advertised_address,
+                ),
+                (
+                    "gateway.kafka.tls.advertised-address",
+                    &kafka.tls_advertised_address,
+                ),
+            ] {
+                if let Some(address) = address
+                    && crate::gateway::kafka::split_address(address).is_none()
+                {
+                    problems.push(format!("{key} must be host:port ({address})"));
+                }
+            }
+            if kafka.max_connections == 0 || kafka.max_inflight == 0 {
+                problems.push(
+                    "gateway.kafka.max-connections and gateway.kafka.max-inflight must be above 0"
+                        .into(),
+                );
+            }
+            if !(1_048_576..=2_147_483_647).contains(&kafka.max_request_bytes) {
+                problems.push("gateway.kafka.max-request-bytes must be from 1MB to 2GB".into());
+            }
+        }
         if gateway.amqp.enabled {
             let amqp = &gateway.amqp;
             let mut taken = vec![ports.api, ports.cluster, ports.operations];
@@ -1028,6 +1198,7 @@ impl Config {
             cluster,
             delivery,
             retention,
+            stream,
             fifo,
             topics,
             telemetry,

@@ -1,10 +1,10 @@
 ---
 título: Provider Terraform e OpenTofu
-resumo: "O provider do Taba para Terraform e OpenTofu (`rafaelpontani/taba`), em `connectors/terraform`: o que ele gerencia (filas, distribuidores, tokens de acesso e quatro data sources), a configuração do provider, como funcionam o `plan`, o desvio e o `import`, o `force_destroy`, o `create_or_update` opcional (quando usar e os riscos), o segredo do token no estado e a rotação, as novas tentativas com um nó fora, como ele é testado e publicado, e os limites."
+resumo: "O provider do Taba para Terraform e OpenTofu (`rafaelpontani/taba`), em `connectors/terraform`: o que ele gerencia (filas, distribuidores, streams, tokens de acesso e quatro data sources), a configuração do provider, como funcionam o `plan`, o desvio e o `import`, o `force_destroy`, o `create_or_update` opcional (quando usar e os riscos), o segredo do token no estado e a rotação, as novas tentativas com um nó fora, como ele é testado e publicado, e os limites."
 tipo: guia
 status: parcial
-verificado-em: 2026-11-10 @ 114dbb9
-fontes: [connectors/terraform/internal/provider/provider.go, connectors/terraform/internal/provider/queue_resource.go, connectors/terraform/internal/provider/distributor_resource.go, connectors/terraform/internal/provider/token_resource.go, connectors/terraform/internal/provider/topic_data_sources.go, connectors/terraform/internal/provider/token_data_sources.go, connectors/terraform/internal/provider/common.go, connectors/terraform/internal/provider/planmodifiers.go, connectors/terraform/internal/provider/acceptance_test.go, connectors/terraform/scripts/test.sh, connectors/terraform/scripts/cluster.sh, connectors/terraform/scripts/package.go, connectors/terraform/scripts/verify-release.sh, connectors/terraform/scripts/mirror.sh, connectors/go/tokens.go, connectors/go/transport.go, .github/workflows/release.yml]
+verificado-em: 2026-12-05
+fontes: [connectors/terraform/internal/provider/provider.go, connectors/terraform/internal/provider/queue_resource.go, connectors/terraform/internal/provider/distributor_resource.go, connectors/terraform/internal/provider/stream_resource.go, connectors/terraform/internal/provider/token_resource.go, connectors/terraform/internal/provider/topic_data_sources.go, connectors/terraform/internal/provider/token_data_sources.go, connectors/terraform/internal/provider/common.go, connectors/terraform/internal/provider/planmodifiers.go, connectors/terraform/internal/provider/acceptance_test.go, connectors/terraform/scripts/test.sh, connectors/terraform/scripts/cluster.sh, connectors/terraform/scripts/package.go, connectors/terraform/scripts/verify-release.sh, connectors/terraform/scripts/mirror.sh, connectors/go/tokens.go, connectors/go/transport.go, .github/workflows/release.yml]
 ---
 
 # Provider Terraform e OpenTofu
@@ -65,6 +65,7 @@ A versão do provider é a versão do repositório (`vX.Y.Z`), e ele mira **o n�
 |---|---|---|---|
 | `taba_queue` | `tags`, `ttl`, `max_deliveries`, `max_message_bytes`, `idle_timeout` (só volátil) | `name`, `fifo`, `volatile` | `id`, `created_at`, `dead_letter_name`, `effective_ttl`, `effective_max_deliveries`, `effective_max_message_bytes` |
 | `taba_distributor` | `prefixes` (1 a 20, na ordem declarada), `tags` | `name` | `id`, `created_at` |
+| `taba_stream` ([53-streams.md](53-streams.md)) | `partitions` (só aumenta: um número menor é recusado no `plan`), `ttl`, `max_bytes`, `max_message_bytes`, `tags` | `name` | `id`, `created_at`, `partitions` quando não declarado |
 | `taba_token` | `name`, `expires_at` | `permissions`, `topic_prefixes` (conjuntos) | `id`, `created_at`, `token` (o segredo, sensível) |
 
 Além desses, `force_destroy` (fila) e `create_or_update` (os três) são só do provider e nunca chegam ao nó.
@@ -92,7 +93,7 @@ O `force_destroy` existe porque `DELETE /topics/{topic}` sempre funciona e apaga
 | `terraform destroy` | `DELETE ?ifEmpty=true` | `DELETE` |
 | Adotado por `create_or_update` com outro campo imutável | `PUT ?recreate=if-empty` | `PUT ?recreate=if-empty` |
 
-Uma fila ou dead-letter com mensagens é então o erro `409 topic.not-empty`, que diz quantas há e as duas saídas: esvaziá-la, ou **aplicar** `force_destroy = true` antes. O valor é lido do estado, então defini-lo no mesmo `apply` que substitui a fila não vale (como no `aws_s3_bucket`). A conferência é de melhor esforço (PRB-103). Um distribuidor não guarda mensagens e não tem `force_destroy`.
+Uma fila ou dead-letter com mensagens é então o erro `409 topic.not-empty`, que diz quantas há e as duas saídas: esvaziá-la, ou **aplicar** `force_destroy = true` antes. O valor é lido do estado, então defini-lo no mesmo `apply` que substitui a fila não vale (como no `aws_s3_bucket`). A conferência é de melhor esforço (PRB-103). Um distribuidor não guarda mensagens e não tem `force_destroy`. Um `taba_stream` segue a mesma tabela: com `force_destroy = false` um stream que ainda retém registros (alguma partição com `endOffset` acima de `startOffset`) fica, com `409 topic.not-empty`; os registros só saem pelo `ttl` e pelo `max_bytes` dele.
 
 ## Adotar o que já existe
 

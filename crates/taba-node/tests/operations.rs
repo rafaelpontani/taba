@@ -49,18 +49,15 @@ async fn drain_call(node: &TestNode, method: reqwest::Method) -> reqwest::Respon
 }
 
 async fn wait_for_drain_state(node: &TestNode, state: &str) -> Value {
-    for _ in 0..200 {
+    common::cluster::eventually_some(&format!("the node to reach `{state}`"), || async {
         let status: Value = drain_call(node, reqwest::Method::GET)
             .await
             .json()
             .await
             .unwrap();
-        if status["drainState"] == state {
-            return status;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("the node did not reach `{state}`");
+        (status["drainState"] == state).then_some(status)
+    })
+    .await
 }
 
 /// UC: UC-DRN-001, UC-DRN-004, UC-DRN-005, UC-DRN-007, UC-DRN-020, UC-OPS-004
@@ -169,22 +166,14 @@ async fn deleting_the_drain_brings_the_node_back_with_its_messages() {
     assert_eq!(back.status(), 202);
     assert_eq!(back.json::<Value>().await.unwrap()["drainState"], "active");
 
-    for _ in 0..400 {
-        if node.client_get("/health/ready").await.status() == 200 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    assert_eq!(node.client_get("/health/ready").await.status(), 200);
+    common::cluster::eventually_async("the node to be ready again", || async {
+        node.client_get("/health/ready").await.status() == 200
+    })
+    .await;
     // The restoration of the life that ended brings the messages back.
-    let mut messages = Vec::new();
-    for _ in 0..400 {
-        messages = consume(&node, "orders").await;
-        if !messages.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let messages =
+        common::cluster::eventually_collect("the restored message", 1, || consume(&node, "orders"))
+            .await;
     assert_eq!(messages.len(), 1, "what went to disk is still deliverable");
     assert_eq!(messages[0]["body"], json!({ "n": 1 }));
     // It went back to writing in memory: the new message does not go to disk.
@@ -307,12 +296,10 @@ async fn a_corrupt_topic_database_fails_the_node() {
     // The sweep (every up to 1 s) opens the database and finds it corrupted; the publish, if it gets there first,
     // finds it too. Whatever the publish answers, the node ends up in failure.
     let _ = publish(&node, "orders", r#"{ "big": true }"#).await;
-    for _ in 0..400 {
-        if node.client_get("/health/ready").await.status() == 503 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    common::cluster::eventually_async("the node to fail", || async {
+        node.client_get("/health/ready").await.status() == 503
+    })
+    .await;
 
     let ready = node.client_get("/health/ready").await;
     assert_eq!(ready.status(), 503);

@@ -28,14 +28,17 @@ use serde_json::{Value, json};
 
 pub use list::ListResult;
 pub use rules::{
-    CreateTopic, Kind, ListQuery, Patch, PutOutcome, PutPlan, Recreate, TopicRules, UpdateTopic,
+    CreateTopic, Kind, ListQuery, Patch, PutOutcome, PutPlan, Recreate, StreamOptions, TopicRules,
+    UpdateTopic,
 };
 
 use crate::core::clock::Clock;
 use crate::core::error::{ErrorCode, TabaError};
 use crate::core::id;
 use crate::core::routing::{self, Destination, Routing, Target};
-use crate::core::topic::{QueueSpec, Spec, TopicDefinition, dead_letter_id};
+use crate::core::topic::{
+    CleanupPolicy, QueueSpec, Spec, StreamSpec, TopicDefinition, dead_letter_id,
+};
 use crate::core::validation;
 use crate::storage::topics::TopicStore;
 
@@ -72,10 +75,12 @@ impl TopicView {
         if let (Some([bytes, ttl, deliveries]), Some(object)) =
             (self.effective, json.as_object_mut())
         {
-            object.insert(
-                "effective".into(),
-                json!({ "maxMessageBytes": bytes, "ttl": ttl, "maxDeliveries": deliveries }),
-            );
+            let effective = if self.definition.stream().is_some() {
+                json!({ "maxMessageBytes": bytes, "ttl": ttl })
+            } else {
+                json!({ "maxMessageBytes": bytes, "ttl": ttl, "maxDeliveries": deliveries })
+            };
+            object.insert("effective".into(), effective);
         }
         if let (Some(source), Some(object)) = (&self.dead_letter_of, json.as_object_mut()) {
             object.insert("deadLetter".into(), json!(true));
@@ -215,6 +220,15 @@ fn immutable_differences(
         ));
         return out;
     }
+    if let (Some(now), Some(wanted)) = (current.stream(), desired.stream())
+        && now.cleanup != wanted.cleanup
+    {
+        out.push((
+            "cleanupPolicy",
+            now.cleanup.as_str().to_owned(),
+            wanted.cleanup.as_str().to_owned(),
+        ));
+    }
     if let (Some(now), Some(wanted)) = (current.queue(), desired.queue()) {
         if now.fifo != wanted.fifo {
             out.push(("fifo", now.fifo.to_string(), wanted.fifo.to_string()));
@@ -228,6 +242,21 @@ fn immutable_differences(
         }
     }
     out
+}
+
+/// The partitions of a stream (doc 53).
+const PARTITIONS: (u64, u64) = (1, 1000);
+
+/// The partitions of a stream only go up: the records of a key stay in the partition they went to.
+fn check_partitions(now: u32, wanted: u32) -> Result<(), TabaError> {
+    if wanted < now {
+        return Err(field_error(
+            ErrorCode::ValidationFailed,
+            "partitions",
+            &format!("The stream has {now} partitions; the number only goes up."),
+        ));
+    }
+    Ok(())
 }
 
 /// A number within the range; negative is also outside the range.
@@ -467,15 +496,23 @@ impl Topics {
     }
 
     fn view(&self, definition: &Arc<TopicDefinition>) -> TopicView {
-        let effective = definition.queue().map(|q| {
-            [
+        let effective = match &definition.spec {
+            Spec::Queue(q) => Some([
                 q.max_message_bytes
                     .unwrap_or(self.rules.max_message_bytes_default),
                 q.ttl.unwrap_or(self.rules.ttl_default),
                 q.max_deliveries
                     .unwrap_or(self.rules.max_deliveries_default),
-            ]
-        });
+            ]),
+            // A stream has no delivery limit: the third value is never read.
+            Spec::Stream(s) => Some([
+                s.max_message_bytes
+                    .unwrap_or(self.rules.max_message_bytes_default),
+                s.ttl.unwrap_or(self.rules.ttl_default),
+                0,
+            ]),
+            Spec::Distributor { .. } => None,
+        };
         TopicView {
             definition: Arc::clone(definition),
             dead_letter_of: None,
@@ -611,6 +648,65 @@ impl Topics {
         queues.values().map(|d| self.view(d)).collect()
     }
 
+    /// The streams a publication on this distributor reaches (doc 53, STR-07): the ones of its prefixes and the exact
+    /// targets that name a stream, by the same walk as [`Self::distribution_queues`] (which keeps returning queues only).
+    pub fn distribution_streams(
+        &self,
+        definition: &TopicDefinition,
+        routing: &Routing,
+    ) -> Vec<TopicView> {
+        let map = self.read();
+        if !map.values().any(|d| d.stream().is_some()) {
+            return Vec::new();
+        }
+        let mut streams: BTreeMap<String, Arc<TopicDefinition>> = BTreeMap::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut pending = vec![(Arc::new(definition.clone()), 0usize)];
+        while let Some((distributor, depth)) = pending.pop() {
+            if !seen.insert(distributor.name.clone()) {
+                continue;
+            }
+            if let Some(prefixes) = distributor.prefixes()
+                && !prefixes.is_empty()
+            {
+                for d in map.values() {
+                    if d.stream().is_some() && prefixes.iter().any(|p| d.name.starts_with(p)) {
+                        streams.insert(d.name.clone(), d.clone());
+                    }
+                }
+            }
+            for target in distributor.targets().unwrap_or_default() {
+                if !target.matches(routing) {
+                    continue;
+                }
+                match &target.destination {
+                    Destination::Queue(name) => {
+                        if let Some(d) = map.get(name).filter(|d| d.stream().is_some()) {
+                            streams.insert(name.clone(), d.clone());
+                        }
+                    }
+                    Destination::Distributor(name) if depth + 1 < routing::MAX_DEPTH => {
+                        if let Some(d) = map.get(name).filter(|d| d.prefixes().is_some()) {
+                            pending.push((d.clone(), depth + 1));
+                        }
+                    }
+                    Destination::Distributor(_) => {}
+                }
+            }
+        }
+        drop(map);
+        streams.values().map(|d| self.view(d)).collect()
+    }
+
+    /// The stream topics of the table.
+    pub fn streams(&self) -> Vec<Arc<TopicDefinition>> {
+        self.read()
+            .values()
+            .filter(|d| d.stream().is_some())
+            .cloned()
+            .collect()
+    }
+
     /// The distributor with the targets added and removed: a target already there is not added twice and one that is
     /// not there is not an error (the same binding twice is one binding). The destinations must exist, and a
     /// distributor target may not lead back to this one.
@@ -634,7 +730,7 @@ impl Topics {
             }
             match &target.destination {
                 Destination::Queue(queue) => {
-                    if !map.get(queue).is_some_and(|d| d.queue().is_some()) {
+                    if !map.get(queue).is_some_and(|d| d.is_destination()) {
                         return Err(TabaError::new(
                             ErrorCode::TopicNotFound,
                             format!("The target queue `{queue}` does not exist."),
@@ -821,6 +917,9 @@ impl Topics {
         let Some(current) = self.definition(&desired.name) else {
             return Ok(PutPlan::Create(desired));
         };
+        if let (Some(now), Some(wanted)) = (current.stream(), desired.stream()) {
+            check_partitions(now.partitions, wanted.partitions)?;
+        }
         let differences = immutable_differences(&current, &desired);
         if differences.is_empty() {
             let mut merged = TopicDefinition {
@@ -852,8 +951,8 @@ impl Topics {
             Recreate::Never => {
                 let mut error = TabaError::new(
                     ErrorCode::TopicImmutableMismatch,
-                    "The topic exists with another type, fifo or volatile, which cannot change in place. \
-                     Use recreate=if-empty or recreate=always to remove it and create it again.",
+                    "The topic exists with another type, fifo, volatile or cleanupPolicy, which cannot change in \
+                     place. Use recreate=if-empty or recreate=always to remove it and create it again.",
                 );
                 for (field, now, wanted) in differences {
                     error = error.with_detail(
@@ -940,6 +1039,11 @@ impl Topics {
                     ("maxMessageBytes", request.max_message_bytes.is_some()),
                     ("ttl", request.ttl.is_some()),
                     ("maxDeliveries", request.max_deliveries.is_some()),
+                    ("partitions", request.stream.partitions.is_some()),
+                    ("maxBytes", request.stream.max_bytes.is_some()),
+                    ("cleanupPolicy", request.stream.cleanup_policy.is_some()),
+                    ("localTtl", request.stream.local_ttl.is_some()),
+                    ("localMaxBytes", request.stream.local_max_bytes.is_some()),
                 ] {
                     if present {
                         return Err(not_applicable(field, "a distributor topic"));
@@ -952,7 +1056,74 @@ impl Topics {
                     targets: Vec::new(),
                 }
             }
+            Kind::Stream => {
+                for (field, present) in [
+                    ("prefixes", request.prefixes.is_some()),
+                    ("volatile", request.volatile.is_some()),
+                    ("idleTimeout", request.idle_timeout.is_some()),
+                    ("fifo", request.fifo.is_some()),
+                    ("maxDeliveries", request.max_deliveries.is_some()),
+                ] {
+                    if present {
+                        return Err(not_applicable(field, "a stream"));
+                    }
+                }
+                let partitions = request
+                    .stream
+                    .partitions
+                    .unwrap_or(i64::from(self.rules.partitions_default));
+                let cleanup = match &request.stream.cleanup_policy {
+                    None => CleanupPolicy::Delete,
+                    Some(value) => CleanupPolicy::parse(value).ok_or_else(|| {
+                        field_error(
+                            ErrorCode::ValidationFailed,
+                            "cleanupPolicy",
+                            "Use `delete`, `compact` or `compact,delete`.",
+                        )
+                    })?,
+                };
+                let stream = StreamSpec {
+                    partitions: in_range("partitions", partitions, PARTITIONS)? as u32,
+                    max_message_bytes: request
+                        .max_message_bytes
+                        .map(|v| self.max_message_bytes(v))
+                        .transpose()?,
+                    ttl: request
+                        .ttl
+                        .map(|v| in_range("ttl", v, validation::TTL_SECS))
+                        .transpose()?,
+                    max_bytes: request
+                        .stream
+                        .max_bytes
+                        .map(|v| in_range("maxBytes", v, (1, u64::MAX)))
+                        .transpose()?,
+                    cleanup,
+                    local_ttl: request
+                        .stream
+                        .local_ttl
+                        .map(|v| in_range("localTtl", v, (1, u64::MAX)))
+                        .transpose()?,
+                    local_max_bytes: request
+                        .stream
+                        .local_max_bytes
+                        .map(|v| in_range("localMaxBytes", v, (1, u64::MAX)))
+                        .transpose()?,
+                };
+                self.check_retention(&stream)?;
+                Spec::Stream(stream)
+            }
             Kind::Queue => {
+                for (field, present) in [
+                    ("partitions", request.stream.partitions.is_some()),
+                    ("maxBytes", request.stream.max_bytes.is_some()),
+                    ("cleanupPolicy", request.stream.cleanup_policy.is_some()),
+                    ("localTtl", request.stream.local_ttl.is_some()),
+                    ("localMaxBytes", request.stream.local_max_bytes.is_some()),
+                ] {
+                    if present {
+                        return Err(not_applicable(field, "a queue"));
+                    }
+                }
                 if request.prefixes.is_some() {
                     return Err(not_applicable("prefixes", "a queue"));
                 }
@@ -998,6 +1169,59 @@ impl Topics {
         Ok((spec, tags))
     }
 
+    /// What a stream's retention fields may be together: a compacted stream has no retention by age or size, and the
+    /// tiered fields need the backup and stay below the retention they shorten on disk (D300, D327).
+    fn check_retention(&self, stream: &StreamSpec) -> Result<(), TabaError> {
+        if !stream.cleanup.deletes() {
+            for (field, present) in [
+                ("ttl", stream.ttl.is_some()),
+                ("maxBytes", stream.max_bytes.is_some()),
+            ] {
+                if present {
+                    return Err(not_applicable(field, "a stream with cleanupPolicy compact"));
+                }
+            }
+        }
+        let tiered = stream.local_ttl.is_some() || stream.local_max_bytes.is_some();
+        if !tiered {
+            return Ok(());
+        }
+        if stream.cleanup.compacts() {
+            let field = if stream.local_ttl.is_some() {
+                "localTtl"
+            } else {
+                "localMaxBytes"
+            };
+            return Err(not_applicable(field, "a compacted stream"));
+        }
+        if !self.rules.backup {
+            return Err(TabaError::new(
+                ErrorCode::BackupNotConfigured,
+                "A tiered stream (localTtl, localMaxBytes) needs the S3 backup (backup.s3.bucket).",
+            ));
+        }
+        if let Some(local) = stream.local_ttl {
+            let ttl = stream.ttl.unwrap_or(self.rules.ttl_default);
+            if local >= ttl {
+                return Err(field_error(
+                    ErrorCode::ValidationOutOfRange,
+                    "localTtl",
+                    &format!("localTtl must be below the ttl of the stream ({ttl})."),
+                ));
+            }
+        }
+        if let (Some(local), Some(max)) = (stream.local_max_bytes, stream.max_bytes)
+            && local >= max
+        {
+            return Err(field_error(
+                ErrorCode::ValidationOutOfRange,
+                "localMaxBytes",
+                &format!("localMaxBytes must be below the maxBytes of the stream ({max})."),
+            ));
+        }
+        Ok(())
+    }
+
     /// `maxMessageBytes`: from 1 up to `message.hard-limit` (if there is one).
     fn max_message_bytes(&self, value: i64) -> Result<u64, TabaError> {
         let max = self.rules.hard_limit.unwrap_or(u64::MAX);
@@ -1028,7 +1252,67 @@ impl Topics {
             validation::tags(&tags)?;
             topic.tags = tags;
         }
+        if !matches!(topic.spec, Spec::Stream(_)) {
+            for (field, present) in [
+                ("partitions", request.partitions.is_some()),
+                ("maxBytes", request.max_bytes != Patch::Absent),
+                ("localTtl", request.local_ttl != Patch::Absent),
+                ("localMaxBytes", request.local_max_bytes != Patch::Absent),
+            ] {
+                if present {
+                    return Err(not_applicable(field, "a topic that is not a stream"));
+                }
+            }
+        }
         match &mut topic.spec {
+            Spec::Stream(stream) => {
+                for (field, present) in [
+                    ("prefixes", request.prefixes.is_some()),
+                    ("idleTimeout", request.idle_timeout.is_some()),
+                    ("maxDeliveries", request.max_deliveries != Patch::Absent),
+                ] {
+                    if present {
+                        return Err(not_applicable(field, "a stream"));
+                    }
+                }
+                if let Some(wanted) = request.partitions {
+                    let wanted = in_range("partitions", wanted, PARTITIONS)? as u32;
+                    check_partitions(stream.partitions, wanted)?;
+                    stream.partitions = wanted;
+                }
+                match request.max_message_bytes {
+                    Patch::Absent => {}
+                    Patch::Null => stream.max_message_bytes = None,
+                    Patch::Value(v) => stream.max_message_bytes = Some(self.max_message_bytes(v)?),
+                }
+                match request.ttl {
+                    Patch::Absent => {}
+                    Patch::Null => stream.ttl = None,
+                    Patch::Value(v) => stream.ttl = Some(in_range("ttl", v, validation::TTL_SECS)?),
+                }
+                match request.max_bytes {
+                    Patch::Absent => {}
+                    Patch::Null => stream.max_bytes = None,
+                    Patch::Value(v) => {
+                        stream.max_bytes = Some(in_range("maxBytes", v, (1, u64::MAX))?)
+                    }
+                }
+                match request.local_ttl {
+                    Patch::Absent => {}
+                    Patch::Null => stream.local_ttl = None,
+                    Patch::Value(v) => {
+                        stream.local_ttl = Some(in_range("localTtl", v, (1, u64::MAX))?)
+                    }
+                }
+                match request.local_max_bytes {
+                    Patch::Absent => {}
+                    Patch::Null => stream.local_max_bytes = None,
+                    Patch::Value(v) => {
+                        stream.local_max_bytes = Some(in_range("localMaxBytes", v, (1, u64::MAX))?)
+                    }
+                }
+                self.check_retention(stream)?;
+            }
             Spec::Distributor { prefixes, .. } => {
                 for (field, present) in [
                     ("idleTimeout", request.idle_timeout.is_some()),

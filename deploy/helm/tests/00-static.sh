@@ -74,6 +74,20 @@ check "amqp: NetworkPolicy opens the port"       has 'port: 5672, protocol: TCP'
 check "amqp: no AWS gateway"                     hasnt 'TABA_GATEWAY_AWS|t-taba-gateway' <<<"$AMQP"
 check "amqp off by default"                      hasnt 'TABA_GATEWAY_AMQP|name: amqp' <<<"$DEF"
 
+# --- Kafka gateway (doc 39): its own Service, on the same pods, advertised as the one broker -------------
+KAFKA=$(render_ci gateway-kafka.yaml)
+check "kafka: port in the container"             has 'name: kafka, containerPort: 9092' <<<"$KAFKA"
+check "kafka: TLS port with the Secret"          has 'name: kafkas, containerPort: 9093' <<<"$KAFKA"
+check "kafka: node variables"                    has 'TABA_GATEWAY_KAFKA_ENABLED, value: "true"' <<<"$KAFKA"
+check "kafka: advertises its Service"            has 'TABA_GATEWAY_KAFKA_ADVERTISED_ADDRESS, value: "t-taba-kafka.default.svc:9092"' <<<"$KAFKA"
+check "kafka: TLS advertises the given address"  has 'TABA_GATEWAY_KAFKA_TLS_ADVERTISED_ADDRESS, value: "kafka.example.com:9093"' <<<"$KAFKA"
+check "kafka: TLS files on the node"             has 'TABA_GATEWAY_KAFKA_TLS_CERT_FILE, value: /etc/taba/kafka-tls/tls.crt' <<<"$KAFKA"
+check "kafka: TLS Secret mounted"                has 'secretName: taba-kafka-tls' <<<"$KAFKA"
+check "kafka: -kafka Service"                    has 'name: t-taba-kafka' <<<"$KAFKA"
+check "kafka: Service type of its own"           has 'type: LoadBalancer' <<<"$KAFKA"
+check "kafka: NetworkPolicy opens the port"      has 'port: 9092, protocol: TCP' <<<"$KAFKA"
+check "kafka off by default"                     hasnt 'TABA_GATEWAY_KAFKA|name: kafka' <<<"$DEF"
+
 # --- UC-02: development -------------------------------------------------------------------------
 DEV=$(render_ci uc-02-desenvolvimento.yaml)
 check "UC-02 1 replica"                         has 'replicas: 1' <<<"$DEV"

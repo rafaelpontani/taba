@@ -1,0 +1,2 @@
+kafka-python==3.0.13 \
+    --hash=sha256:a415f1d0bf3c890aef37de6d6f7aa5f1f2d41aad320e8f8ce97b284c6a287b9d

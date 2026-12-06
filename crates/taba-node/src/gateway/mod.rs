@@ -1,5 +1,5 @@
-//! The gateways (doc 39): an application that already uses SQS, SNS or RabbitMQ points its client at a port of the Taba
-//! node and keeps its code. SQS and SNS are two modules behind one HTTP port ([`dispatch`]); AMQP has its own TCP port;
+//! The gateways (doc 39): an application that already uses SQS, SNS, RabbitMQ or Kafka points its client at a port of the Taba
+//! node and keeps its code. SQS and SNS are two modules behind one HTTP port ([`dispatch`]); AMQP and Kafka have their own TCP ports;
 //! each is off by default, and `node.rs` is the only caller.
 //!
 //! The gateway keeps no state. It translates a call of the foreign protocol into calls to the **client API**, in the process
@@ -15,6 +15,8 @@
 //! * [`connection`]: what every long connection has (listener, limits, TLS, drain, authentication, deliveries in
 //!   flight); AMQP is its first protocol and MQTT will be the next.
 //! * [`amqp`]: the AMQP 0-9-1 protocol, on its own port, for the RabbitMQ clients.
+//! * [`kafka`]: the Kafka protocol, on its own port, for the Kafka clients; its topics are the streams (doc 53).
+//! * [`kafka`]: the Kafka protocol, on its own port, for the Kafka clients; its topics are the streams (doc 53).
 //! * [`routing`]: the routing patterns of each protocol in the canonical syntax of the server.
 
 pub mod amqp;
@@ -22,6 +24,7 @@ pub mod aws;
 pub mod backend;
 pub mod connection;
 pub mod dispatch;
+pub mod kafka;
 pub mod routing;
 pub mod sns;
 pub mod sqs;

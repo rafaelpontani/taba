@@ -225,7 +225,7 @@ pub async fn connect(addr: SocketAddr, config: ClientConfig) -> Result<Connectio
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
     let tcp = TcpStream::connect(addr).await.map_err(|e| e.to_string())?;
     let name = ServerName::try_from(addr.ip().to_string()).map_err(|e| e.to_string())?;
-    let stream = tokio::time::timeout(Duration::from_secs(5), connector.connect(name, tcp))
+    let stream = tokio::time::timeout(super::events::SAFETY_NET, connector.connect(name, tcp))
         .await
         .map_err(|_| "handshake without response".to_owned())?
         .map_err(|e| e.to_string())?;
@@ -254,7 +254,7 @@ impl Connection {
         let mut data = Vec::new();
         let mut chunk = [0u8; 4096];
         let (head_end, length) = loop {
-            let n = tokio::time::timeout(Duration::from_secs(5), self.stream.read(&mut chunk))
+            let n = tokio::time::timeout(super::events::SAFETY_NET, self.stream.read(&mut chunk))
                 .await
                 .map_err(|_| "no response".to_owned())?
                 .map_err(|e| e.to_string())?;

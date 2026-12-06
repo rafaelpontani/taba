@@ -13,6 +13,7 @@ pub mod replication;
 pub mod restore;
 pub mod service;
 pub mod state;
+pub mod streams;
 pub mod sync;
 pub mod tls;
 pub mod transport;

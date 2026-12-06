@@ -2362,3 +2362,204 @@ fn with_no_command_the_interface_opens_on_a_terminal_and_the_help_prints_outside
     assert!(out.err.contains("is not a language"), "{}", out.err);
     assert!(!out.out.contains("usage: taba-cli <command>"));
 }
+
+/// UC: UC-CLI-039
+#[test]
+fn topic_create_makes_a_stream_with_partitions_and_refuses_options_of_another_type() {
+    let rig = Rig::new();
+    rig.mock().reply(
+        201,
+        &[],
+        "{\"id\":\"t\",\"name\":\"events\",\"type\":\"stream\",\"partitions\":3}",
+    );
+    let out = rig.run(&[
+        "topic",
+        "create",
+        "events",
+        "--type",
+        "stream",
+        "--partitions",
+        "3",
+        "--max-bytes",
+        "1000",
+        "--ttl",
+        "60",
+    ]);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(
+        rig.seen()[0].body_text(),
+        "{\"name\":\"events\",\"type\":\"stream\",\"partitions\":3,\"ttl\":60,\"maxBytes\":1000}"
+    );
+    let out = rig.run(&[
+        "topic",
+        "create",
+        "q",
+        "--type",
+        "queue",
+        "--partitions",
+        "3",
+    ]);
+    assert_eq!(out.code, 2, "--partitions is only for a stream");
+    let out = rig.run(&["topic", "create", "s", "--type", "stream", "--fifo"]);
+    assert_eq!(out.code, 2, "--fifo is not for a stream");
+    rig.mock()
+        .reply(200, &[], "{\"name\":\"events\",\"partitions\":6}");
+    let out = rig.run(&["topic", "update", "events", "--partitions", "6"]);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(rig.seen()[1].body_text(), "{\"partitions\":6}");
+}
+
+/// UC: UC-CLI-039
+#[test]
+fn publish_sends_the_partition_headers_and_acks_of_a_stream_record() {
+    let rig = Rig::new();
+    rig.mock()
+        .reply(201, &[], "{\"id\":\"r1\",\"partition\":1,\"offset\":4}");
+    let out = rig.run(&[
+        "publish",
+        "events",
+        "{\"a\":1}",
+        "--partition",
+        "1",
+        "--header",
+        "source=web",
+        "--acks",
+        "leader",
+        "--group-id",
+        "k1",
+        "--id-only",
+    ]);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(out.out.trim(), "r1");
+    let target = rig.seen()[0].request.target.clone();
+    for part in ["groupId=k1", "partition=1", "acks=leader", "headers="] {
+        assert!(target.contains(part), "{target} lacks {part}");
+    }
+    let out = rig.run(&[
+        "publish",
+        "events",
+        "{}",
+        "--partition",
+        "1",
+        "--deduplication-id",
+        "d",
+    ]);
+    assert_eq!(out.code, 2);
+}
+
+/// UC: UC-CLI-040
+#[test]
+fn consume_reads_a_partition_or_a_group_and_ack_commits_the_last_of_each_partition() {
+    let rig = Rig::new();
+    rig.mock().reply(
+        200,
+        &[],
+        "{\"messages\":[{\"id\":\"r5\",\"body\":1,\"partition\":0,\"offset\":5,\"headers\":{}}],\"partition\":0,\"nextOffset\":6}",
+    );
+    let out = rig.run(&[
+        "consume",
+        "events",
+        "--partition",
+        "0",
+        "--offset",
+        "5",
+        "--max",
+        "10",
+    ]);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(
+        rig.seen()[0].request.target,
+        "/topics/events/messages?partition=0&offset=5&maxMessages=10"
+    );
+    assert!(out.out.contains("\"nextOffset\": 6"), "{}", out.out);
+
+    rig.mock().reply(
+        200,
+        &[],
+        "{\"messages\":[\
+         {\"id\":\"a0\",\"body\":1,\"partition\":0,\"offset\":0,\"headers\":{},\"receiptToken\":\"t\"},\
+         {\"id\":\"a1\",\"body\":2,\"partition\":0,\"offset\":1,\"headers\":{},\"receiptToken\":\"t\"},\
+         {\"id\":\"b0\",\"body\":3,\"partition\":1,\"offset\":0,\"headers\":{},\"receiptToken\":\"t\"}],\
+         \"partitions\":[0,1]}",
+    );
+    rig.mock().reply(204, &[], "");
+    rig.mock().reply(204, &[], "");
+    let out = rig.run(&[
+        "consume",
+        "events",
+        "--consumer-group",
+        "billing",
+        "--consumer-id",
+        "w1",
+        "--auto-offset-reset",
+        "earliest",
+        "--ack",
+        "-o",
+        "raw",
+    ]);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(out.out, "1\n2\n3\n");
+    let seen = rig.seen();
+    assert_eq!(
+        seen[1].request.target,
+        "/topics/events/messages?consumerGroup=billing&consumerId=w1&autoOffsetReset=earliest"
+    );
+    let acks: Vec<&str> = seen[2..]
+        .iter()
+        .map(|s| s.request.target.as_str())
+        .collect();
+    assert_eq!(
+        acks,
+        vec![
+            "/topics/events/messages/a1?receiptToken=t",
+            "/topics/events/messages/b0?receiptToken=t"
+        ]
+    );
+    let out = rig.run(&["consume", "events", "--partition", "0", "--ack"]);
+    assert_eq!(out.code, 2, "a plain read has nothing to commit");
+    let out = rig.run(&["consume", "events", "--consumer-group", "g"]);
+    assert_eq!(out.code, 2, "a group read needs --consumer-id");
+}
+
+/// UC: UC-CLI-040
+#[test]
+fn topic_partitions_and_reset_offsets_call_the_stream_routes() {
+    let rig = Rig::new();
+    rig.mock().reply(200, &[], "{\"partitions\":[]}");
+    let out = rig.run(&["topic", "partitions", "events"]);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(rig.seen()[0].request.target, "/topics/events/partitions");
+    rig.mock().reply(200, &[], "{\"offsets\":{\"0\":3}}");
+    let out = rig.run(&[
+        "topic",
+        "reset-offsets",
+        "events",
+        "--consumer-group",
+        "billing",
+        "--offset",
+        "0=3",
+    ]);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(rig.seen()[1].request.method, "PUT");
+    assert_eq!(
+        rig.seen()[1].body_text(),
+        "{\"consumerGroup\":\"billing\",\"offsets\":{\"0\":3}}"
+    );
+    rig.mock().reply(200, &[], "{\"offsets\":{\"0\":0}}");
+    let out = rig.run(&[
+        "topic",
+        "reset-offsets",
+        "events",
+        "--consumer-group",
+        "billing",
+        "--to",
+        "earliest",
+    ]);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(
+        rig.seen()[2].body_text(),
+        "{\"consumerGroup\":\"billing\",\"to\":\"earliest\"}"
+    );
+    let out = rig.run(&["topic", "reset-offsets", "events", "--consumer-group", "g"]);
+    assert_eq!(out.code, 2);
+}

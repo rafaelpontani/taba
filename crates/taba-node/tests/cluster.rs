@@ -3,8 +3,6 @@
 
 mod common;
 
-use std::time::Duration;
-
 use common::cluster::{TestCluster, balancer, eventually, eventually_async, host_of, wait_joined};
 use common::series;
 use taba_node::cluster::members::Member;
@@ -150,7 +148,7 @@ async fn the_node_gives_up_after_the_maximum_attempts() {
         .env("TABA_CLUSTER_BOOTSTRAP_RETRY_MAX_ATTEMPTS", "3");
     cluster.spawn_node(builder).await.unwrap();
 
-    let reason = tokio::time::timeout(Duration::from_secs(10), cluster.nodes[0].node.fatal())
+    let reason = tokio::time::timeout(common::events::SAFETY_NET, cluster.nodes[0].node.fatal())
         .await
         .expect("the bootstrap should run out of attempts");
     assert!(reason.contains("3 attempts"), "{reason}");

@@ -306,15 +306,10 @@ async fn with_authentication_the_key_decides_what_the_gateway_may_do() {
                 .await
                 .unwrap()
         };
-        let mut response = eventual().await;
-        for _ in 0..100 {
-            if response.status() == 201 {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            response = eventual().await;
-        }
-        assert_eq!(response.status(), 201);
+        let response = common::cluster::eventually_some("the token to be created", || async {
+            Some(eventual().await).filter(|r| r.status() == 201)
+        })
+        .await;
         response.json::<Value>().await.unwrap()["token"]
             .as_str()
             .unwrap()
@@ -350,9 +345,8 @@ async fn with_authentication_the_key_decides_what_the_gateway_may_do() {
     .unwrap();
 
     // The file is read again by the node: wait until the first key is known.
-    let mut created = (0, Value::Null);
-    for _ in 0..100 {
-        created = signed_call(
+    let created = common::cluster::eventually_some("the node to read the keys", || async {
+        let answer = signed_call(
             &node,
             "KEYALL",
             "secret-all",
@@ -360,12 +354,9 @@ async fn with_authentication_the_key_decides_what_the_gateway_may_do() {
             json!({"QueueName": "signed-q"}),
         )
         .await;
-        if created.0 == 200 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    assert_eq!(created.0, 200, "{}", created.1);
+        Some(answer).filter(|a| a.0 == 200)
+    })
+    .await;
     let url = created.1["QueueUrl"].as_str().unwrap().to_owned();
 
     // The permissions of the token apply: consume only cannot create or send, and a prefix confines the queues.

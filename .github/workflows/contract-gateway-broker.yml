@@ -1,4 +1,4 @@
-# Contract tests of the broker gateways (connectors/gateway-contract-broker/README.md): the native AMQP 0-9-1 clients of
+# Contract tests of the broker gateways (connectors/gateway-contract-broker/README.md), AMQP 0-9-1 and Kafka: the native AMQP 0-9-1 clients of
 # six languages (C#, Java, Rust, Go, Python, Node.js; a current and an older version where both are in use) against one
 # Taba node built from this commit with gateway.amqp on, then each language reading what the previous one sent.
 # The same reference scenarios (scenarios/amqp/reference/) also run on the real RabbitMQ, in every pinned version: that
@@ -52,3 +52,43 @@ jobs:
         env:
           TABA_M2_DIR: ${{ runner.temp }}/m2
         run: connectors/gateway-contract-broker/run.sh
+
+  # The Kafka clients of six languages (C#, Java 4.x and 3.x, Rust, Go, Python, Node.js): the reference scenarios on
+  # Apache Kafka 3.9 and 4.1, and every scenario on a Taba node with gateway.kafka on.
+  kafka-reference:
+    name: Kafka scenarios on Apache Kafka
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Maven repository cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/m2
+          key: m2-broker-kafka-reference-${{ hashFiles('connectors/gateway-contract-broker/drivers/kafka/java/pom.xml', 'connectors/gateway-contract-broker/drivers/kafka/run.sh') }}
+          restore-keys: m2-broker-kafka-reference-
+      - name: Contract tests (Apache Kafka)
+        env:
+          TABA_M2_DIR: ${{ runner.temp }}/m2
+        run: connectors/gateway-contract-broker/run.sh --protocol kafka --target reference
+
+  kafka-taba:
+    name: Kafka scenarios on a Taba node
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Maven repository cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/m2
+          key: m2-broker-kafka-taba-${{ hashFiles('connectors/gateway-contract-broker/drivers/kafka/java/pom.xml', 'connectors/gateway-contract-broker/drivers/kafka/run.sh') }}
+          restore-keys: m2-broker-kafka-taba-
+      - name: Contract tests (native Kafka clients against the gateway)
+        env:
+          TABA_M2_DIR: ${{ runner.temp }}/m2
+        run: connectors/gateway-contract-broker/run.sh --protocol kafka

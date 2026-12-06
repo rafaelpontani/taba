@@ -92,6 +92,11 @@ impl History {
         self
     }
 
+    /// How many logical instants have passed: how far the clients went.
+    pub fn ticks(&self) -> u64 {
+        self.clock.load(Ordering::SeqCst)
+    }
+
     /// A new logical instant.
     pub fn tick(&self) -> u64 {
         self.clock.fetch_add(1, Ordering::SeqCst) + 1

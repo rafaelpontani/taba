@@ -1,5 +1,7 @@
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use tokio::time::Instant;
 
 use super::*;
 use crate::cluster::protocol::{Ack, OperationRef};
@@ -159,7 +161,7 @@ async fn the_next_calls_to_a_node_can_be_lost() {
         .expect("the third gets through");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_silent_node_never_answers() {
     let (network, _) = network_with(&["10.0.0.1", "10.0.0.2"]);
     let one = network.transport("10.0.0.1");
@@ -171,7 +173,7 @@ async fn a_silent_node_never_answers() {
     one.call(&addr("10.0.0.2"), op()).await.unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_delay_is_added_to_every_call() {
     let (network, _) = network_with(&["10.0.0.1", "10.0.0.2"]);
     let one = network.transport("10.0.0.1");
@@ -181,7 +183,7 @@ async fn the_delay_is_added_to_every_call() {
     assert!(started.elapsed() >= Duration::from_millis(40));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_delay_of_a_kind_slows_only_that_kind_of_call() {
     let (network, _) = network_with(&["10.0.0.1", "10.0.0.2"]);
     let one = network.transport("10.0.0.1");

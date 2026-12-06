@@ -11,9 +11,11 @@ const SLOTS = [
   ['#1baf7a', '#199e70'], // água
   ['#eda100', '#c98500'], // amarelo
   ['#e87ba4', '#d55181'], // magenta
+  ['#4a3aa7', '#9085e9'], // violet
+  ['#008300', '#008300'], // green
 ];
-export const SYSTEM_SLOTS = { taba: 0, rabbitmq: 1, nats: 2, kafka: 3, redpanda: 4 };
-export const SYSTEM_NAMES = { taba: 'Taba', rabbitmq: 'RabbitMQ', nats: 'NATS JetStream', kafka: 'Kafka', redpanda: 'Redpanda' };
+export const SYSTEM_SLOTS = { taba: 0, rabbitmq: 1, nats: 2, kafka: 3, redpanda: 4, 'taba-kafka': 5, 'taba-amqp': 6 };
+export const SYSTEM_NAMES = { taba: 'Taba', rabbitmq: 'RabbitMQ', nats: 'NATS JetStream', kafka: 'Kafka', redpanda: 'Redpanda', 'taba-kafka': 'Taba (Kafka)', 'taba-amqp': 'Taba (AMQP)' };
 
 const W = 760;
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";

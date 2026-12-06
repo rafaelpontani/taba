@@ -3,7 +3,7 @@ title: Client API
 summary: Route-by-route manual of the API that applications use — topics, messages (publish, consume, invisibility, ack, prune), tokens, who the token is, the nodes and the statistics, and the cluster and node operations for the root token — with parameters, DTOs, statuses and examples.
 type: reference
 status: stable
-verified-on: 2026-12-02 @ f13faa3
+verified-on: 2026-12-05
 sources: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, crates/taba-node/src/http/tokens, crates/taba-node/src/http/auth, crates/taba-node/src/http/nodes, crates/taba-node/src/http/topic_stats, crates/taba-node/src/core/topic, crates/taba-node/src/core/validation, crates/taba-node/src/core/content]
 ---
 
@@ -212,7 +212,7 @@ Without a difference in the immutable fields, `recreate` is ignored; another val
 
 Removes the topic and **all its messages, even the pending ones**: without `ifEmpty`, it **always works**, with no check. It also removes the dead-letter. A failure at the register cancels (rollback); a failure at the commit, already decided, does not cancel: the coordinator insists. There is never a partial removal visible. `204`. On `503 cluster.commit-timeout` the removal **will complete** (a later `GET` will give `404`). `409 topic.read-only` on the dead-letter.
 
-**`?ifEmpty=true`** ([D216](30-decisions.md#declaring-a-topic-d210-d214-to-d216)) only removes a queue that holds no message, counting the queue and its dead-letter on every node: `409 topic.not-empty` otherwise (nothing is removed), and `503 cluster.quorum-unavailable` if a node does not answer the count. It only removes the `id` it counted, so a topic recreated in the meantime stays. On a distributor it changes nothing (a distributor holds no message). A value other than `true` or `false` is `400 validation.failed`. The same best-effort limit as `recreate=if-empty` ([above](#create-or-update-a-topic-put-topicstopic)).
+**`?ifEmpty=true`** ([D216](30-decisions.md#declaring-a-topic-d210-d214-to-d216)) only removes a queue that holds no message, counting the queue and its dead-letter on every node: `409 topic.not-empty` otherwise (nothing is removed), and `503 cluster.quorum-unavailable` if a node does not answer the count. It only removes the `id` it counted, so a topic recreated in the meantime stays. On a distributor it changes nothing (a distributor holds no message). On a [stream](53-streams.md#deleting-a-stream) it asks the primary of each partition for its offsets: a stream that retains any record is `409 topic.not-empty`, and a primary that cannot answer gives its own error (nothing is removed). A value other than `true` or `false` is `400 validation.failed`. The same best-effort limit as `recreate=if-empty` ([above](#create-or-update-a-topic-put-topicstopic)).
 
 ---
 

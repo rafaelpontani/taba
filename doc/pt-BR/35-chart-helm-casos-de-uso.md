@@ -30,7 +30,7 @@ cd deploy/helm/tests
 
 Variáveis: `TABA_TEST_TAG` (tag das imagens `taba` e `taba-cli`, padrão `rc`), `TABA_TEST_LOAD` (imagens locais para `kind load`), `TABA_TEST_KEEP=1` (não apaga o namespace no fim), `TABA_TEST_TIMEOUT`, `TABA_TEST_NO_NETPOL=1` (CNI sem NetworkPolicy), `TABA_TEST_INGRESS_URL` (UC-04 com tráfego real). **Falta de ferramenta ou de rede é `SKIP` (código 77), nunca `PASS`.** O código de saída é 0 sem falhas.
 
-O gateway AMQP 0-9-1 (`ci/gateway-amqp.yaml`: o Service `<release>-amqp`, as portas, as variáveis e a montagem do TLS) é conferido só pelo `00-static.sh`; não tem caso de uso com cluster, porque a suíte de contrato de broker cobre o protocolo ([39-gateway.md](39-gateway.md#testes)).
+O gateway AMQP 0-9-1 (`ci/gateway-amqp.yaml`: o Service `<release>-amqp`, as portas, as variáveis e a montagem do TLS) é conferido só pelo `00-static.sh`; não tem caso de uso com cluster, porque a suíte de contrato de broker cobre o protocolo ([39-gateway.md](39-gateway.md#testes)). O mesmo vale para o gateway Kafka (`ci/gateway-kafka.yaml`: o Service `<release>-kafka`, o endereço anunciado, as portas, as variáveis e a montagem do TLS).
 
 O `00-static.sh` cobre cada caso também sem cluster: renderiza os `ci/*.yaml` e confere os manifestos (prefixo `UC-NN` nos nomes dos testes), além de recusas do chart (UC-15 e UC-16).
 

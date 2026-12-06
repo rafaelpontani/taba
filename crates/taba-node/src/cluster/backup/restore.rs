@@ -11,13 +11,14 @@
 //! lock is not safe: the node warns and goes on (accepted risk).
 //!
 //! **What comes back.** The topic definitions and the tokens; the messages from the segments with the state of the
-//! last journal. Messages removed by the journal (ack, `ttl`, dead-letter) are discarded.
+//! last journal. Messages removed by the journal (ack, `ttl`, dead-letter) are discarded. The streams come back
+//! partition by partition, with their offsets and the groups' (`streams.rs`).
 //!
 //! **Identity.** A dead node that returns joins as a new node, with a new id.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -50,6 +51,8 @@ pub struct RestoreReport {
     pub removed: u64,
     /// Discarded because of an expired `ttl`.
     pub expired: u64,
+    /// Records of streams read back.
+    pub stream_records: u64,
 }
 
 /// The content of `restore/lock.json`.
@@ -162,7 +165,7 @@ impl Backup {
                     since.elapsed() >= self.rules.restore_lock_ttl
                 }
                 _ => {
-                    *seen = Some((object.etag.clone(), Instant::now()));
+                    *seen = Some((object.etag.clone(), tokio::time::Instant::now()));
                     false
                 }
             }
@@ -277,7 +280,10 @@ impl Backup {
             }
         }
 
-        // 3. Messages, topic by topic (each queue's dead-letter too).
+        // 3. The streams' partitions.
+        report.stream_records = self.restore_streams(&restored).await;
+
+        // 4. Messages, topic by topic (each queue's dead-letter too).
         for definition in restored {
             if definition.queue().is_none() {
                 continue;
