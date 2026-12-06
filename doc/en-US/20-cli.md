@@ -3,7 +3,7 @@ title: Command lines (`taba` and `taba-cli`)
 summary: The project's two CLIs — `taba` (starts the node and creates secrets) and `taba-cli` (client — topics, messages, tokens, health, drain; profiles, output, exit codes, TUI, image and build).
 type: reference
 status: stable
-verified-on: 2026-11-07 @ d79a140
+verified-on: 2026-12-05
 sources: [crates/taba-node/src/cli/mod.rs, crates/taba-node/src/main.rs, crates/taba-node/src/secrets, connectors/rust/cli/src, connectors/rust/cli/Dockerfile, connectors/rust/cli/scripts]
 ---
 
@@ -79,19 +79,21 @@ There are no `--url` or `--token` in the commands: the connection is chosen by t
 
 | Command | Route | Options |
 |---|---|---|
-| `topic create <name>` | `POST /topics` | `--type queue\|distributor` (**required**), `--tag k=v` (repeatable), `--prefix p` (repeatable), `--volatile`, `--idle-timeout s`, `--fifo`, `--max-message-bytes n`, `--ttl s`, `--max-deliveries n` |
+| `topic create <name>` | `POST /topics` | `--type queue\|distributor\|stream` (**required**), `--tag k=v` (repeatable), `--prefix p` (repeatable), `--volatile`, `--idle-timeout s`, `--fifo`, `--max-message-bytes n`, `--ttl s`, `--max-deliveries n`; for a [stream](53-streams.md), `--partitions n` and `--max-bytes n` (a usage error, `2`, on another type, as `--volatile`, `--fifo`, `--idle-timeout`, `--max-deliveries` and `--prefix` on a stream) |
 | `topic create <name> --or-update` | [`PUT /topics/{topic}`](16-client-api.md#create-or-update-a-topic-put-topicstopic) | The same options, as a declaration: creates the topic or brings it to the options given, and what was **left out goes back to the default** (a full replacement, unlike `update`). Another `--type`, `--fifo` or `--volatile` is `409 topic.immutable-mismatch`, unless `--recreate if-empty` (only when the queue and its dead-letter are empty, `409 topic.not-empty` otherwise) or `--recreate always` (**drops the messages**; asks for confirmation like `delete`, `--yes` skips it). The topic goes to standard output as in `create`, and `created`, `updated` or `recreated` to the error output (`updated` also when nothing changed); `--recreate` without `--or-update` is a usage error (`2`) |
 | `topic list` | `GET /topics` | `--name`, `--sort`, `--limit`, `--cursor`, `--all` (walks all pages) |
 | `topic get <name>` | `GET /topics/{topic}` | — |
-| `topic update <name>` | `PATCH` | `--tag` (replaces the map) or `--clear-tags`, `--prefix`/`--clear-prefixes`, `--idle-timeout`, `--max-message-bytes`/`--ttl`/`--max-deliveries` (`n` or `default`). Only what was given is sent |
-| `topic delete <name>` | `DELETE` | `--yes` (without it, on a terminal, asks for confirmation; off a terminal, refuses with `2`). Removes **all messages**. `--if-empty` only removes a queue (and its dead-letter) with no message: otherwise `409 topic.not-empty` and the topic stays |
+| `topic update <name>` | `PATCH` | `--tag` (replaces the map) or `--clear-tags`, `--prefix`/`--clear-prefixes`, `--idle-timeout`, `--max-message-bytes`/`--ttl`/`--max-deliveries` (`n` or `default`); on a stream, `--partitions n` (only grows) and `--max-bytes` (`n` or `default`). Only what was given is sent |
+| `topic delete <name>` | `DELETE` | `--yes` (without it, on a terminal, asks for confirmation; off a terminal, refuses with `2`). Removes **all messages**. `--if-empty` only removes a queue (and its dead-letter) with no message: otherwise `409 topic.not-empty` and the topic stays; a stream, only when no partition retains a record |
+| `topic partitions <name>` | `GET /topics/{topic}/partitions` | A stream's partitions: primary, replicas, first and end offsets, and each consumer group's committed offset and lag |
+| `topic reset-offsets <name>` | `PUT /topics/{topic}/offsets` | `--consumer-group g` (required) and `--to earliest\|latest\|<RFC 3339 instant>` or `--offset p=o` (repeatable). Prints the offsets the group got |
 
 **Messages:**
 
 | Command | Route | Options |
 |---|---|---|
-| `publish <topic> [body]` | `POST …/messages` | The body comes from **one** of: the argument, `--file`, `--stdin`. `--content-type`, shortcuts `--json`/`--text`, `--group-id`, `--deduplication-id`, `--id-only`, `--count n` (repeats the publication n times: light load test). **It does not validate the body** (the server answers `validation.invalid-body`). After `502`/`504` outside FIFO it **does not repeat on its own** |
-| `consume <topic>` | `GET …/messages` | `--max`, `--visibility`, `--wait` (up to 20), `--auto-create` (+ `--persistent`, `--idle-timeout`, `--fifo`, `--tag`; they only apply with `--auto-create`), `--ack` (confirms each message right after printing it), `--exit-empty` (code `6` if empty). With `-o raw`, only the `body`, one per line |
+| `publish <topic> [body]` | `POST …/messages` | The body comes from **one** of: the argument, `--file`, `--stdin`. `--content-type`, shortcuts `--json`/`--text`, `--group-id`, `--deduplication-id`, `--id-only`, `--count n` (repeats the publication n times: light load test). **It does not validate the body** (the server answers `validation.invalid-body`). After `502`/`504` outside FIFO it **does not repeat on its own**. On a stream, `--group-id` is the key, and `--partition p`, `--header k=v` (repeatable) and `--acks quorum\|leader\|none` go with the record (`--deduplication-id` with them is a usage error) |
+| `consume <topic>` | `GET …/messages` | `--max`, `--visibility`, `--wait` (up to 20), `--auto-create` (+ `--persistent`, `--idle-timeout`, `--fifo`, `--tag`; they only apply with `--auto-create`), `--ack` (confirms each message right after printing it), `--exit-empty` (code `6` if empty). With `-o raw`, only the `body`, one per line. On a stream: `--partition p` with `--offset o` or `--from earliest\|latest\|<instant>` reads one partition and moves nothing; `--consumer-group g --consumer-id c` (with `--auto-offset-reset`, `--auto-commit`) reads as a member of a group, and `--ack` commits the last record of each partition |
 | `subscribe <topic>` | `GET` in a loop + `DELETE` | Continuous long polling (`--wait`, default 20), one message at a time (`--max`, default 1). `--exec <command>` runs the command with the body on standard input and **confirms only if it exits with `0`**. An ack that arrives late (`409`/`404`) is ignored. `--limit n`; `Ctrl+C` ends |
 | `ack <topic> <id>` | `DELETE` | `--receipt <receiptToken>` (required) |
 | `visibility <topic> <id>` | `PUT …/visibility` | `--receipt` and `--seconds` (required; `0` returns it immediately) |

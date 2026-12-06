@@ -31,9 +31,13 @@ ${storage.dir}/
   _previous-life/          disco sem manifesto (versão anterior), posto de lado num reinício; apagado ao fim da recuperação
   <topico>/                uma pasta por tópico (maiúsculas viram "~" + minúscula: Pedidos → ~pedidos/)
     _topic.db              banco do tópico (SQLite, WAL), só com o que está em disco: linhas e corpos
+  <stream>/<partição>/     uma pasta por partição de um tópico stream que este nó possui (sem `_topic.db`)
+    partition.meta         formato, id do tópico, épocas de líder, ponto de recuperação
+    <offset base>.log      segmento: RecordBatch v2 como recebido, com seus .index e .timeindex
+    groups.json            offsets confirmados dos grupos de consumidores
 ```
 
-Tudo é **estritamente local**: nenhum desses arquivos é copiado entre nós. O que trafega são as mensagens e os metadados pelo protocolo de registro + commit.
+Tudo é **estritamente local**: nenhum desses arquivos é copiado entre nós. O que trafega são as mensagens e os metadados pelo protocolo de registro + commit e, num stream, os lotes que as réplicas buscam no primário e gravam nos próprios segmentos ([53-streams.md](53-streams.md#armazenamento)). As pastas de um stream não são postas de lado num reinício: não têm `_topic.db`, e o nó encontra suas partições onde estavam.
 
 ![Mapa do disco de um nó](../diagrams/img/pt-BR/disk-storage.svg)
 

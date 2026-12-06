@@ -26,7 +26,7 @@ async fn publish(cluster: &TestCluster, number: usize, seq: u64) -> Option<Strin
         .client
         .post(node.client_url(&format!("/topics/{QUEUE}/messages")))
         .json(&json!({"seq": seq}))
-        .timeout(Duration::from_secs(5))
+        .timeout(common::events::SAFETY_NET)
         .send()
         .await
         .ok()?;
@@ -60,7 +60,7 @@ async fn drain(cluster: &TestCluster, delivered: &mut HashMap<u64, u32>) -> usiz
             .get(node.client_url(&format!(
                 "/topics/{QUEUE}/messages?maxMessages=10&visibilityTimeout=30"
             )))
-            .timeout(Duration::from_secs(5))
+            .timeout(common::events::SAFETY_NET)
             .send()
             .await
         else {

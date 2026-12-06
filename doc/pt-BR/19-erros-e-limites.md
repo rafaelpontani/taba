@@ -3,7 +3,7 @@ título: Erros e limites
 resumo: O catálogo completo de códigos de erro (cada um com o status HTTP fixo), os limites fixos de validação, os limites configuráveis e os rate limits.
 tipo: referência
 status: estável
-verificado-em: 2026-11-07 @ d79a140
+verificado-em: 2026-12-05 @ ac45aee
 fontes: [crates/taba-node/src/core/error/mod.rs, crates/taba-node/src/core/validation/mod.rs, crates/taba-node/src/http/ratelimit, crates/taba-node/src/config/params/mod.rs]
 ---
 
@@ -64,7 +64,8 @@ Todo erro de API é um **`ErrorCode`** do catálogo (`core/error`), com **status
 | `topic.read-only` | `PATCH`/`DELETE` numa fila de dead-letter |
 | `topic.immutable-mismatch` | `PUT /topics/{topic}` com outro `type`, `fifo` ou `volatile` e sem `recreate` (cada campo em `details`) |
 | `topic.not-empty` | `PUT ?recreate=if-empty` ou `DELETE ?ifEmpty=true` numa fila que ainda guarda mensagens (ela ou a sua dead-letter, em qualquer nó) |
-| `message.stale-receipt` | O `receiptToken` não é o da última entrega (a mensagem foi reentregue) |
+| `message.stale-receipt` | O `receiptToken` não é o da última entrega (a mensagem foi reentregue); num stream, o empréstimo da partição ao grupo de consumidores acabou ([53](53-streams.md#grupos-de-consumidores)) |
+| `stream.out-of-order-sequence` | O lote de um produtor idempotente pula uma sequência na partição (a mensagem diz a próxima esperada) |
 | `drain.conflict` | `DELETE /node/drain` durante o desregistro, ou com o processo já parando por sinal |
 | `cluster.conflict` | Entre nós: outra operação pendente no mesmo recurso, ou a mensagem já está invisível; num `PUT` que recria, o tópico mudou durante a chamada (`Retry-After: 1`, repetir) |
 
@@ -79,7 +80,8 @@ Todo erro de API é um **`ErrorCode`** do catálogo (`core/error`), com **status
 | `distributor.too-many-targets` | 422 | A publicação casaria mais filas que `topics.distributor.max-targets` (nenhuma cópia é feita) |
 | `topic.volatile-limit` | 422 | O `autoCreate` esbarra em `topics.volatile.max-count` |
 | `cluster.join-unreachable` | 422 | Entre nós: o coordenador do ingresso não conseguiu conectar de volta ao nó novo |
-| `backup.not-configured` | 422 | `POST /node/backup/flush` ou `POST /cluster/backup/flush` num nó sem `backup.s3.bucket` |
+| `backup.not-configured` | 422 | `POST /node/backup/flush` ou `POST /cluster/backup/flush` num nó sem `backup.s3.bucket`; um stream com `localTtl` ou `localMaxBytes` nesse nó |
+| `stream.offset-out-of-range` | 416 | Uma leitura de stream a partir de um offset antes do primeiro da partição ou depois do fim confirmado (os dois em `details`) |
 | `rate-limit.exceeded` | 429 | Rate limit excedido (traz `Retry-After`) |
 
 ## Disponibilidade e falhas — `5xx`
@@ -97,6 +99,8 @@ Todo erro de API é um **`ErrorCode`** do catálogo (`core/error`), com **status
 | `cluster.node-draining` | 503 | O nó está em drain e não achou outro para repassar (num nó só, sempre) |
 | `node.failed` | 503 | O nó está em falha (disco cheio ou banco corrompido) e não achou outro para repassar |
 | `fifo.primary-unavailable` | 503 | O primário do grupo FIFO está fora do ar, sincronizando, ou esgotou `fifo.forward.max-attempts` |
+| `stream.primary-unavailable` | 503 | O primário de uma partição de stream não respondeu, ou ainda está tomando posse da partição ([53](53-streams.md#liderança-entrada-drain-e-reinícios)); traz `Retry-After` |
+| `stream.remote-unavailable` | 503 | Leitura de um stream em offsets que só o backup em S3 tem, e o S3 não respondeu ([53](53-streams.md#backup-em-s3-e-armazenamento-em-camadas)); traz `Retry-After` |
 | `delivery.unavailable` | 503 | O `GET` não capturou nenhuma mensagem e houve falha no registro de invisibilidade (nunca devolve vazio nesse caso) |
 
 Os `503` trazem `Retry-After` (hoje 5 s no drain, na sincronização e na falta de quórum). Os `502`/`504` **não** foram repetidos pelo nó: o cliente decide.

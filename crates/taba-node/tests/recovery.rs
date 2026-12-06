@@ -187,14 +187,10 @@ async fn an_excluded_node_sends_back_the_lost_messages_it_still_has_and_then_rej
     .await;
 
     // The message becomes ready for delivery again.
-    let mut got = Vec::new();
-    for _ in 0..40 {
-        got = consume_ids(cluster.node(1)).await;
-        if !got.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    let got = common::cluster::eventually_collect("the recovered message", 1, || {
+        consume_ids(cluster.node(1))
+    })
+    .await;
     assert_eq!(got, vec![lost.id.clone()]);
 
     // Count: one sent by node 3, applied on the two owners.

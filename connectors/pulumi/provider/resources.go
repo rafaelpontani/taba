@@ -32,7 +32,7 @@ func Provider() tfbridge.ProviderInfo {
 		Name:        pkgName,
 		DisplayName: "Taba",
 		Publisher:   "rafaelpontani",
-		Description: "Queues, distributors and access tokens of the Taba messaging system.",
+		Description: "Queues, distributors, streams and access tokens of the Taba messaging system.",
 		Keywords:    []string{"pulumi", pkgName, "messaging", "queue", "category/infrastructure"},
 		License:     "Apache-2.0",
 		// The bridge writes a README that calls the SDK "a derived work of the Terraform provider, under MPL 2.0" and sends
@@ -47,9 +47,11 @@ func Provider() tfbridge.ProviderInfo {
 		MetadataInfo:      tfbridge.NewProviderMetadata(metadata),
 		UpstreamRepoPath:  "../../terraform",
 		Resources: map[string]*tfbridge.ResourceInfo{
-			// The name is the id: a new queue or distributor with the same name only exists after the old one is gone.
+			// The name is the id: a new queue, distributor or stream with the same name only exists after the old one is
+			// gone.
 			"taba_queue":       {DeleteBeforeReplace: true},
 			"taba_distributor": {DeleteBeforeReplace: true},
+			"taba_stream":      {DeleteBeforeReplace: true},
 			// The C# class Token cannot have a property Token (CS0542), so the secret is named secret in every language.
 			"taba_token": {Fields: map[string]*tfbridge.SchemaInfo{"token": {Name: "secret"}}},
 		},

@@ -69,11 +69,13 @@ catalog! {
     TopicImmutableMismatch => ("topic.immutable-mismatch", 409),
     TopicNotEmpty => ("topic.not-empty", 409),
     MessageStaleReceipt => ("message.stale-receipt", 409),
+    StreamOutOfOrderSequence => ("stream.out-of-order-sequence", 409),
     DrainConflict => ("drain.conflict", 409),
     ClusterConflict => ("cluster.conflict", 409),
-    // Limits and configuration (413, 415, 421, 422, 429)
+    // Limits and configuration (413, 415, 416, 421, 422, 429)
     MessageTooLarge => ("message.too-large", 413),
     MediaUnsupported => ("media.unsupported", 415),
+    StreamOffsetOutOfRange => ("stream.offset-out-of-range", 416),
     FifoMisdirected => ("fifo.misdirected", 421),
     ClusterWrongNode => ("cluster.wrong-node", 421),
     DistributorTooManyTargets => ("distributor.too-many-targets", 422),
@@ -93,6 +95,8 @@ catalog! {
     ClusterNodeDraining => ("cluster.node-draining", 503),
     NodeFailed => ("node.failed", 503),
     FifoPrimaryUnavailable => ("fifo.primary-unavailable", 503),
+    StreamPrimaryUnavailable => ("stream.primary-unavailable", 503),
+    StreamRemoteUnavailable => ("stream.remote-unavailable", 503),
     DeliveryUnavailable => ("delivery.unavailable", 503),
 }
 

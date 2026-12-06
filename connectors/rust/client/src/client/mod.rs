@@ -1163,6 +1163,8 @@ impl Client {
     }
 }
 
+pub mod stream;
+
 mod handlers;
 pub use handlers::{
     ConsumeError, Delivery, HandlerError, DEFAULT_MAX_MESSAGES, DEFAULT_VISIBILITY_TIMEOUT,

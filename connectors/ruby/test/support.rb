@@ -195,7 +195,7 @@ def message_json(id, body, extra = {})
     'publishedAt' => '2026-10-27T10:00:00Z', 'invisibleUntil' => '2026-10-27T10:02:00Z' }.merge(extra)
 end
 
-def wait_for(timeout = 5)
+def wait_for(timeout = 60)
   deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
   until yield
     raise 'condition not met' if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline

@@ -19,13 +19,10 @@ async fn topic(node: &TestNode, name: &str) -> Response {
 }
 
 async fn wait_until_gone(node: &TestNode, name: &str) {
-    for _ in 0..120 {
-        if topic(node, name).await.status() == 404 {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    panic!("queue `{name}` was not deleted");
+    common::cluster::eventually_async(&format!("queue `{name}` to be deleted"), || async {
+        topic(node, name).await.status() == 404
+    })
+    .await;
 }
 
 /// UC: UC-CNS-031

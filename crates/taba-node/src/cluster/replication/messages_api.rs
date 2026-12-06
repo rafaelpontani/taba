@@ -319,7 +319,7 @@ impl ClusterMessages {
     }
 
     /// A batch of publications (`POST /topics/{topic}/messages/batch`) on a queue, or on a distributor with a single
-    /// queue. When the node is alone for all of them, the batch goes to the engine in one hold of the topic (D191);
+    /// queue by prefix and no explicit targets. When the node is alone for all of them, the batch goes to the engine in one hold of the topic (D191);
     /// otherwise the publications go through the two phases as groups (D198). `None` when that does not apply (FIFO,
     /// more than one queue); the caller then takes each item through its single call. Nothing was stored in that case.
     pub async fn publish_many(
@@ -330,7 +330,10 @@ impl ClusterMessages {
         let view = self.topics.get(topic).ok()?;
         let (target, distributor) = match view.definition.prefixes() {
             Some(prefixes) => {
-                if self.messages.distributor_max_targets() == Some(0) {
+                // The explicit targets depend on the routing of each publication: each goes through its single call.
+                if view.definition.targets().is_some_and(|t| !t.is_empty())
+                    || self.messages.distributor_max_targets() == Some(0)
+                {
                     return None;
                 }
                 let targets = self.topics.queues_with_prefix(prefixes);

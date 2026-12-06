@@ -51,7 +51,6 @@ fn the_queue_arguments_translate_or_are_refused_naming_the_argument() {
     .unwrap();
     assert_eq!(dl.dead_letter_to.as_deref(), Some("dlq"));
     for bad in [
-        args(&[("x-queue-type", Field::string("stream"))]),
         args(&[("x-max-priority", Field::I32(10))]),
         args(&[("x-max-length", Field::I32(1))]),
         args(&[("x-single-active-consumer", Field::Bool(true))]),
@@ -70,6 +69,61 @@ fn the_queue_arguments_translate_or_are_refused_naming_the_argument() {
         queue_spec(true, false, &Table::new()).unwrap().fingerprint,
         queue_spec(false, false, &Table::new()).unwrap().fingerprint
     );
+}
+
+/// UC: UC-GTW-049
+#[test]
+fn a_stream_queue_takes_the_retention_arguments_and_refuses_the_others() {
+    let stream = |more: &[(&str, Field)]| {
+        let mut all = args(&[("x-queue-type", Field::string("stream"))]);
+        all.extend(args(more));
+        all
+    };
+    let spec = queue_spec(
+        true,
+        false,
+        &stream(&[
+            ("x-max-age", Field::string("7D")),
+            ("x-max-length-bytes", Field::I64(1_000_000)),
+            ("x-stream-max-segment-size-bytes", Field::I64(1024)),
+        ]),
+    )
+    .unwrap();
+    assert_eq!(
+        spec.stream,
+        Some(StreamQueue {
+            ttl_secs: Some(7 * 24 * 3600),
+            max_bytes: Some(1_000_000),
+        })
+    );
+    assert_eq!(
+        queue_spec(true, false, &stream(&[])).unwrap().stream,
+        Some(StreamQueue::default())
+    );
+    for (durable, auto_delete, bad) in [
+        (false, false, stream(&[])),
+        (true, true, stream(&[])),
+        (true, false, stream(&[("x-max-priority", Field::I32(1))])),
+        (true, false, stream(&[("x-max-age", Field::string("30s"))])),
+        (true, false, stream(&[("x-max-age", Field::string("2Y"))])),
+        (true, false, stream(&[("x-max-age", Field::string("soon"))])),
+        (
+            true,
+            false,
+            stream(&[("x-max-length-bytes", Field::I64(0))]),
+        ),
+    ] {
+        assert_eq!(
+            refused(queue_spec(durable, auto_delete, &bad)),
+            (code::PRECONDITION_FAILED, false),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(max_age_secs("1h"), Some(3600));
+    assert_eq!(max_age_secs("2M"), Some(60 * 24 * 3600));
+    assert_eq!(max_age_secs("D"), None);
+    assert_eq!(max_age_secs(""), None);
+    assert_eq!(max_age_secs("5é"), None);
 }
 
 /// UC: UC-GTW-037

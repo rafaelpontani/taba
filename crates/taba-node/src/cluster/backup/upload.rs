@@ -54,6 +54,9 @@ pub struct FlushReport {
     /// What is still left (zero when complete).
     pub outbox_pending: u64,
     pub journal_pending: u64,
+    /// Pieces of stream logs sent, and the confirmed records still not in the bucket.
+    pub stream_segments_uploaded: u64,
+    pub stream_pending: u64,
     /// The deadline (`backup.drain.timeout`) ran out before finishing.
     pub timed_out: bool,
     pub s3_reachable: bool,
@@ -70,6 +73,8 @@ impl FlushReport {
             "journalsUploaded": self.journals_uploaded,
             "outboxPending": self.outbox_pending,
             "journalPending": self.journal_pending,
+            "streamSegmentsUploaded": self.stream_segments_uploaded,
+            "streamPending": self.stream_pending,
             "timedOut": self.timed_out,
             "s3Reachable": self.s3_reachable,
             "complete": self.complete(),
@@ -81,6 +86,7 @@ impl FlushReport {
             && self.memory_remaining == 0
             && self.outbox_pending == 0
             && self.journal_pending == 0
+            && self.stream_pending == 0
     }
 }
 
@@ -473,15 +479,20 @@ impl Backup {
     /// Steps 2 and 3 of the flush: the segments, the journal and the `outbox`, until empty or the deadline.
     async fn upload_everything(&self, deadline: Instant, report: &mut FlushReport) {
         let before = self.counters_snapshot();
+        let streams_before = self.status().stream_segments_uploaded;
         loop {
             self.upload_pass(true).await;
             self.journal_pass().await;
             self.purge_dead_segments().await;
             self.flush_definitions().await;
+            self.stream_upload_pass(true).await;
+            let offsets = self.stream_offsets_pass().await;
             let status = self.status();
             if status.outbox_pending == 0
                 && status.journal_pending == 0
                 && status.definitions_pending == 0
+                && status.stream_pending == 0
+                && offsets
             {
                 break;
             }
@@ -497,6 +508,8 @@ impl Backup {
         report.messages_uploaded = after.1 - before.1;
         report.journals_uploaded = after.2 - before.2;
         let status = self.status();
+        report.stream_segments_uploaded = status.stream_segments_uploaded - streams_before;
+        report.stream_pending = status.stream_pending;
         report.outbox_pending = status.outbox_pending;
         report.journal_pending = status.journal_pending;
         report.s3_reachable = status.s3_ok;

@@ -415,23 +415,18 @@ async fn a_broadcast_with_confirm_returns_when_every_peer_confirmed_and_gives_up
         state: "active".to_owned(),
     };
 
-    let started = std::time::Instant::now();
-    channels
-        .broadcast_confirmed(state(), Duration::from_secs(5))
+    let confirmed = channels
+        .broadcast_confirmed(state(), Duration::from_secs(60))
         .await;
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "all confirmed: does not wait for the deadline"
-    );
+    assert!(confirmed, "all confirmed: it does not give up");
     assert!(channels.peers().iter().all(|p| p.queue == 0));
 
-    // Node 2 does not confirm: the send waits the whole deadline and the signal stays in its queue.
+    // Node 2 does not confirm: the send gives up at its deadline and the signal stays in its queue.
     cluster.network.partition(&host_of(1), &host_of(2));
-    let started = std::time::Instant::now();
-    channels
+    let confirmed = channels
         .broadcast_confirmed(state(), Duration::from_millis(600))
         .await;
-    assert!(started.elapsed() >= Duration::from_millis(600));
+    assert!(!confirmed, "node 2 cannot confirm");
     let node2 = cluster.node_id(2);
     let waiting = channels
         .peers()
@@ -833,7 +828,7 @@ async fn a_channel_from_a_node_the_peers_do_not_know_yet_is_refused_without_bloc
         }
     });
     finished
-        .recv_timeout(Duration::from_secs(10))
+        .recv_timeout(common::events::SAFETY_NET)
         .expect("accept returned: it does not lock the peers again while it holds them");
 
     // The node still works: its peers answer and the channels are up.

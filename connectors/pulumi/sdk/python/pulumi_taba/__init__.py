@@ -13,6 +13,7 @@ from .get_topic import *
 from .get_topics import *
 from .provider import *
 from .queue import *
+from .stream import *
 from .token import *
 from . import outputs
 
@@ -40,6 +41,14 @@ _utilities.register(
   "fqn": "pulumi_taba",
   "classes": {
    "taba:index/queue:Queue": "Queue"
+  }
+ },
+ {
+  "pkg": "taba",
+  "mod": "index/stream",
+  "fqn": "pulumi_taba",
+  "classes": {
+   "taba:index/stream:Stream": "Stream"
   }
  },
  {

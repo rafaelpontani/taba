@@ -85,6 +85,8 @@ pub struct DrainController {
     leaving: AtomicBool,
     /// The optional S3 backup: the drain sends everything to the bucket before leaving (doc 23, section 1.10).
     backup: OnceLock<Arc<Backup>>,
+    /// The stream engine: the partitions this node leads wait for their replicas before it leaves (doc 53).
+    streams: OnceLock<Arc<crate::engine::log::Streams>>,
 }
 
 impl DrainController {
@@ -104,7 +106,13 @@ impl DrainController {
             cluster: OnceLock::new(),
             leaving: AtomicBool::new(false),
             backup: OnceLock::new(),
+            streams: OnceLock::new(),
         })
+    }
+
+    /// Attaches the stream engine to the drain.
+    pub fn set_streams(&self, streams: Arc<crate::engine::log::Streams>) {
+        let _ = self.streams.set(streams);
     }
 
     /// Attaches the S3 backup to the drain.
@@ -228,9 +236,18 @@ impl DrainController {
                 tracing::error!(
                     outbox = sent.outbox_pending,
                     journal = sent.journal_pending,
+                    stream_records = sent.stream_pending,
                     "drain: the upload to S3 did not finish in time (backup.drain.timeout); the node leaves anyway and what is left depends on the replicas"
                 );
             }
+        }
+        // The streams this node leads wait until their replicas have the whole log: after leaving, the new primaries
+        // take over from them (doc 53).
+        if let Some(streams) = self.streams.get().cloned()
+            && report.remaining == 0
+            && !stop.load(Ordering::Relaxed)
+        {
+            streams.hand_off(deadline.into()).await;
         }
         // With all memory on disk, the node asks to leave the cluster itself, without a vote.
         if let Some(cluster) = self.cluster.get().cloned()

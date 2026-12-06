@@ -333,7 +333,143 @@ namespace Taba.Contract
                 seen.Sort(StringComparer.Ordinal);
                 return Fields("count", seen.Count.ToString(), "bodies", string.Join(",", seen));
             };
+            AddStreamOperations(ops);
             return ops;
+        }
+
+        // ---- stream topics (doc 53) ---------------------------------------------------------------------
+
+        private static StreamRecord RecordOf(Dictionary<string, string> p, string body, string contentType)
+        {
+            var record = new StreamRecord(Encoding.UTF8.GetBytes(body)) { ContentType = contentType };
+            if (p.TryGetValue("groupId", out var key)) record.GroupId = key;
+            if (p.ContainsKey("partition")) record.Partition = Int(p, "partition");
+            if (p.TryGetValue("headers", out var headers))
+            {
+                foreach (var pair in Tags(headers)) record.Headers[pair.Key] = pair.Value;
+            }
+            return record;
+        }
+
+        private static StreamAcks AcksOf(Dictionary<string, string> p)
+        {
+            p.TryGetValue("acks", out var acks);
+            return acks == "leader" ? StreamAcks.Leader : acks == "none" ? StreamAcks.None : StreamAcks.Quorum;
+        }
+
+        private static List<StreamRecord> TextsOf(Dictionary<string, string> p) =>
+            Items(p.TryGetValue("texts", out var texts) ? texts : "").Select(t => RecordOf(p, t, "text/plain; charset=utf-8")).ToList();
+
+        private static Dictionary<string, string> RecordsFields(IList<StreamMessage> records)
+        {
+            var fields = Fields("count", records.Count.ToString(), "bodies", string.Join(",", records.Select(r => Encoding.UTF8.GetString(r.Body))));
+            if (records.Count > 0)
+            {
+                StreamMessage first = records[0];
+                fields["id"] = first.Id;
+                fields["offset"] = first.Offset.ToString(CultureInfo.InvariantCulture);
+                fields["partition"] = first.Partition.ToString(CultureInfo.InvariantCulture);
+                fields["receiptToken"] = first.ReceiptToken ?? "";
+                foreach (var header in first.Headers) fields["header." + header.Key] = header.Value ?? "";
+            }
+            return fields;
+        }
+
+        private static Dictionary<string, string> ProducedFields(StreamProduced produced)
+        {
+            KeyValuePair<long, long> range = produced.Offsets.Count > 0 ? produced.Offsets[0] : new KeyValuePair<long, long>(0, 0);
+            return Fields(
+                "status", produced.Status.ToString(CultureInfo.InvariantCulture),
+                "partition", produced.Partition.ToString(CultureInfo.InvariantCulture),
+                "id", produced.Id ?? "",
+                "offset", Text(produced.Offset),
+                "base", range.Key.ToString(CultureInfo.InvariantCulture),
+                "last", range.Value.ToString(CultureInfo.InvariantCulture),
+                "duplicate", Text(produced.Duplicate));
+        }
+
+        private static void AddStreamOperations(Dictionary<string, Operation> ops)
+        {
+            ops["createStream"] = async (c, p) =>
+            {
+                Topic topic = await c.CreateStreamAsync(new StreamRequest(p["name"])
+                {
+                    Partitions = Int(p, "partitions"), Ttl = Long(p, "ttl"), MaxBytes = Long(p, "maxBytes"),
+                });
+                var fields = TopicFields(topic);
+                Match m = Regex.Match(topic.Raw, "\"partitions\":(\\d+)");
+                fields["partitions"] = m.Success ? m.Groups[1].Value : "";
+                return fields;
+            };
+            ops["partitionOf"] = (c, p) => Task.FromResult(Fields("partition",
+                RecordBatch.PartitionOf(Encoding.UTF8.GetBytes(p["key"]), Int(p, "partitions") ?? 1).ToString(CultureInfo.InvariantCulture)));
+            ops["publishRecord"] = async (c, p) =>
+                ProducedFields(await c.PublishRecordAsync(p["topic"], RecordOf(p, p["body"], "application/json"), AcksOf(p)));
+            ops["publishRecords"] = async (c, p) => BatchFields(await c.PublishRecordsAsync(p["topic"], TextsOf(p), AcksOf(p)));
+            // The idempotent producer: one batch per partition, numbered by the connector.
+            ops["produce"] = async (c, p) =>
+            {
+                IdempotentProducer producer = await c.CreateIdempotentProducerAsync(p["topic"]);
+                IList<StreamProduced> produced = await producer.SendAsync(TextsOf(p));
+                var fields = produced.Count > 0 ? ProducedFields(produced[0]) : new Dictionary<string, string>();
+                fields["batches"] = produced.Count.ToString(CultureInfo.InvariantCulture);
+                return fields;
+            };
+            ops["newProducer"] = async (c, p) =>
+                Fields("id", (await c.CreateIdempotentProducerAsync(p["topic"])).ProducerId.ToString(CultureInfo.InvariantCulture));
+            // One batch with the given producer and sequence, to send the same batch twice or leave a gap.
+            ops["produceRaw"] = async (c, p) =>
+            {
+                byte[] bytes = RecordBatch.Encode(TextsOf(p), 0, Long(p, "producer") ?? -1, 0, Int(p, "sequence") ?? 0);
+                return ProducedFields(await c.PublishBatchBytesAsync(p["topic"], Int(p, "partition"), bytes, StreamAcks.Quorum, true));
+            };
+            ops["readPartition"] = async (c, p) =>
+            {
+                StreamPage page = await c.ReadPartitionAsync(p["topic"], new StreamReadOptions
+                {
+                    Partition = Int(p, "partition"),
+                    Offset = Long(p, "offset"),
+                    From = p.TryGetValue("from", out var from) ? from : null,
+                    MaxMessages = Int(p, "max"),
+                    WaitTime = Int(p, "wait"),
+                });
+                var fields = RecordsFields(page.Messages);
+                fields["nextOffset"] = page.NextOffset.ToString(CultureInfo.InvariantCulture);
+                return fields;
+            };
+            ops["consumeGroup"] = async (c, p) =>
+            {
+                GroupPage page = await c.ConsumeGroupAsync(p["topic"], new GroupReadOptions(p["group"], p["member"])
+                {
+                    AutoOffsetReset = p.TryGetValue("reset", out var reset) ? reset : null,
+                    AutoCommit = Flag(p, "autoCommit") ?? false,
+                    MaxMessages = Int(p, "max"),
+                    WaitTime = Int(p, "wait"),
+                });
+                var fields = RecordsFields(page.Messages);
+                fields["partitions"] = string.Join(",", page.Partitions);
+                return fields;
+            };
+            ops["resetOffsets"] = async (c, p) =>
+            {
+                IDictionary<int, long> offsets = await c.ResetOffsetsAsync(p["topic"], p["group"], p["to"]);
+                return Fields("offsets", string.Join(",", offsets.Select(o => o.Key + ":" + o.Value)));
+            };
+            ops["leaveGroup"] = async (c, p) =>
+            {
+                await c.LeaveGroupAsync(p["topic"], p["group"], p["member"]);
+                return new Dictionary<string, string>();
+            };
+            // Each partition's committed offset for `group`, as partition:offset.
+            ops["partitions"] = async (c, p) =>
+            {
+                IList<PartitionInfo> partitions = await c.GetPartitionsAsync(p["topic"]);
+                p.TryGetValue("group", out var group);
+                var committed = partitions
+                    .Where(info => group != null && info.Groups.ContainsKey(group))
+                    .Select(info => info.Partition + ":" + info.Groups[group].Committed);
+                return Fields("count", partitions.Count.ToString(CultureInfo.InvariantCulture), "committed", string.Join(",", committed));
+            };
         }
 
         // ---- the run ------------------------------------------------------------------------------------

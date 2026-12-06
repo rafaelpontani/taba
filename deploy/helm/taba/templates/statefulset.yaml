@@ -86,6 +86,12 @@ spec:
             - { name: amqps, containerPort: {{ .Values.gateway.amqp.tls.port }} }
             {{- end }}
             {{- end }}
+            {{- if .Values.gateway.kafka.enabled }}
+            - { name: kafka, containerPort: {{ .Values.gateway.kafka.port }} }
+            {{- if .Values.gateway.kafka.tls.secretName }}
+            - { name: kafkas, containerPort: {{ .Values.gateway.kafka.tls.port }} }
+            {{- end }}
+            {{- end }}
           env:
             {{- if not $dev }}
             # O nó descobre o próprio IP pelo entry-address; aqui ele é informado direto (o entry-address só
@@ -130,6 +136,19 @@ spec:
             - { name: TABA_GATEWAY_AMQP_TLS_PORT, value: {{ .Values.gateway.amqp.tls.port | quote }} }
             - { name: TABA_GATEWAY_AMQP_TLS_CERT_FILE, value: /etc/taba/amqp-tls/tls.crt }
             - { name: TABA_GATEWAY_AMQP_TLS_KEY_FILE, value: /etc/taba/amqp-tls/tls.key }
+            {{- end }}
+            {{- end }}
+            {{- if .Values.gateway.kafka.enabled }}
+            {{- $kafkaService := printf "%s-kafka.%s.svc" (include "taba.fullname" .) .Release.Namespace }}
+            - { name: TABA_GATEWAY_KAFKA_ENABLED, value: "true" }
+            - { name: TABA_GATEWAY_KAFKA_PORT, value: {{ .Values.gateway.kafka.port | quote }} }
+            - { name: TABA_GATEWAY_KAFKA_ADVERTISED_ADDRESS, value: {{ .Values.gateway.kafka.advertisedAddress | default (printf "%s:%v" $kafkaService .Values.gateway.kafka.port) | quote }} }
+            - { name: TABA_GATEWAY_KAFKA_AUTO_CREATE_TOPICS, value: {{ .Values.gateway.kafka.autoCreateTopics | quote }} }
+            {{- if .Values.gateway.kafka.tls.secretName }}
+            - { name: TABA_GATEWAY_KAFKA_TLS_PORT, value: {{ .Values.gateway.kafka.tls.port | quote }} }
+            - { name: TABA_GATEWAY_KAFKA_TLS_ADVERTISED_ADDRESS, value: {{ .Values.gateway.kafka.tls.advertisedAddress | default (printf "%s:%v" $kafkaService .Values.gateway.kafka.tls.port) | quote }} }
+            - { name: TABA_GATEWAY_KAFKA_TLS_CERT_FILE, value: /etc/taba/kafka-tls/tls.crt }
+            - { name: TABA_GATEWAY_KAFKA_TLS_KEY_FILE, value: /etc/taba/kafka-tls/tls.key }
             {{- end }}
             {{- end }}
             {{- with .Values.otel.endpoint }}
@@ -205,6 +224,9 @@ spec:
             {{- if and .Values.gateway.amqp.enabled .Values.gateway.amqp.tls.secretName }}
             - { name: amqp-tls, mountPath: /etc/taba/amqp-tls, readOnly: true }
             {{- end }}
+            {{- if and .Values.gateway.kafka.enabled .Values.gateway.kafka.tls.secretName }}
+            - { name: kafka-tls, mountPath: /etc/taba/kafka-tls, readOnly: true }
+            {{- end }}
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -248,6 +270,12 @@ spec:
         - name: amqp-tls
           secret:
             secretName: {{ .Values.gateway.amqp.tls.secretName }}
+            defaultMode: 0440
+        {{- end }}
+        {{- if and .Values.gateway.kafka.enabled .Values.gateway.kafka.tls.secretName }}
+        - name: kafka-tls
+          secret:
+            secretName: {{ .Values.gateway.kafka.tls.secretName }}
             defaultMode: 0440
         {{- end }}
         {{- with .Values.extraVolumes }}

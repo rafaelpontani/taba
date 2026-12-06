@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The broker gateway contract tests (connectors/gateway-contract-broker/README.md): the native clients of a broker protocol
-# (AMQP 0-9-1 today), in each language and version of the suite, against one Taba node with the gateway of that protocol on,
+# (AMQP 0-9-1 and Kafka), in each language and version of the suite, against one Taba node with the gateway of that protocol on,
 # or against the real broker the protocol comes from.
 #
 #   connectors/gateway-contract-broker/run.sh                        # the normal run: every line must pass on Taba
@@ -9,7 +9,7 @@
 #   connectors/gateway-contract-broker/run.sh --target reference --version 4.4
 #   connectors/gateway-contract-broker/run.sh python node            # only these languages (csharp java rust go python node)
 #   connectors/gateway-contract-broker/run.sh --variant old          # only the variants with this name
-#   connectors/gateway-contract-broker/run.sh --protocol amqp        # the protocol (only amqp today)
+#   connectors/gateway-contract-broker/run.sh --protocol kafka       # the protocol: amqp (the default) or kafka
 #   connectors/gateway-contract-broker/run.sh --jobs 4 --keep        # parallel drivers; leave the containers running at the end
 #   TABA_IMAGE=rafaelpontani/taba:latest connectors/gateway-contract-broker/run.sh
 #   GW_FILES="reference/queues.scn taba/auth.scn" connectors/gateway-contract-broker/run.sh   # only these files on Taba
@@ -23,7 +23,6 @@ JOBS=2
 LANGS=()
 ONLY_VARIANT=""
 ONLY_VERSION=""
-ALL_LANGS=(csharp java rust go python node)
 ARGS=("$@")
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -34,6 +33,7 @@ while [ $# -gt 0 ]; do
 done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+ALL_LANGS=("${GW_LANGUAGES[@]}")
 while [ $# -gt 0 ]; do
   case "$1" in
     --expect-fail) EXPECT_FAIL=1 ;;
@@ -62,10 +62,9 @@ gw_require_docker
 gw_network_up
 trap 'gw_down $?' EXIT
 
-# The scenario files of a driver run, in order: everything in one run (one prefix, one process).
-REFERENCE_FILES=(reference/queues.scn reference/consume.scn reference/confirms.scn reference/properties.scn
-                 reference/fanout.scn reference/routing.scn reference/dead-letter.scn)
-TABA_FILES=("${REFERENCE_FILES[@]}" taba/auth.scn taba/limits-queues.scn taba/limits-routing.scn taba/limits-dlx.scn taba/native.scn)
+# The scenario files of a driver run, in order (protocols/<protocol>/taba.sh): everything in one run (one prefix, one process).
+REFERENCE_FILES=("${GW_REFERENCE_FILES[@]}")
+TABA_FILES=("${GW_TABA_FILES[@]}")
 # GW_FILES="reference/queues.scn taba/auth.scn ..." runs only these files on Taba (a phase of the plan that is not finished yet).
 [ -z "${GW_FILES:-}" ] || read -ra TABA_FILES <<<"$GW_FILES"
 
@@ -107,16 +106,16 @@ run_pass() {
   local xprefix="gb${GW_RUN_ID}-${tag//./}x" prev jobs_save="$JOBS"
   first() { gw_variants "$1" | head -n 1; }
   JOBS=1
-  start_job "cross-setup${tag:+-$tag}" python "$(first python)" "$xprefix" -- reference/cross-setup.scn
+  start_job "cross-setup${tag:+-$tag}" python "$(first python)" "$xprefix" -- "${GW_CROSS[0]}"
   wait
   JOBS="$jobs_save"
   for lang in "${ALL_LANGS[@]}"; do
-    start_job "cross-publish-$lang${tag:+-$tag}" "$lang" "$(first "$lang")" "$xprefix" -- reference/cross-publish.scn
+    start_job "cross-publish-$lang${tag:+-$tag}" "$lang" "$(first "$lang")" "$xprefix" -- "${GW_CROSS[1]}"
   done
   wait
   prev="${ALL_LANGS[${#ALL_LANGS[@]} - 1]}"
   for lang in "${ALL_LANGS[@]}"; do
-    start_job "cross-drain-$lang${tag:+-$tag}" "$lang" "$(first "$lang")" "$xprefix" --prev "$prev" -- reference/cross-drain.scn
+    start_job "cross-drain-$lang${tag:+-$tag}" "$lang" "$(first "$lang")" "$xprefix" --prev "$prev" -- "${GW_CROSS[2]}"
     prev="$lang"
   done
   wait

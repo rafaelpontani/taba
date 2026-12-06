@@ -1,0 +1,3 @@
+# fsync: every partition is flushed every 10 ms. It is NOT the fsync per message of Kafka (flush.messages=1).
+TABA_STORAGE_DB_SYNCHRONOUS=FULL
+TABA_STREAM_FLUSH_INTERVAL=10ms

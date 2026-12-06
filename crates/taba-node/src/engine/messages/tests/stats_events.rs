@@ -99,6 +99,7 @@ async fn a_dead_lettered_message_raises_the_event_and_the_counters() {
     let h = harness();
     h.topics
         .create(CreateTopic {
+            stream: Default::default(),
             max_deliveries: Some(1),
             ..queue("orders")
         })
@@ -136,6 +137,7 @@ async fn an_expired_message_raises_the_event_and_the_counters() {
     let h = harness();
     h.topics
         .create(CreateTopic {
+            stream: Default::default(),
             ttl: Some(60),
             ..queue("orders")
         })
@@ -159,6 +161,7 @@ async fn a_deduplicated_publication_raises_the_event_and_the_counters() {
     let h = harness();
     h.topics
         .create(CreateTopic {
+            stream: Default::default(),
             fifo: Some(true),
             ..queue("orders")
         })
@@ -205,6 +208,7 @@ async fn a_distributor_raises_no_target_and_partial_and_counts_its_copies() {
     h.topics.create(queue("ped-a")).await.unwrap();
     h.topics
         .create(CreateTopic {
+            stream: Default::default(),
             fifo: Some(true),
             ..queue("ped-b")
         })

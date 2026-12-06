@@ -460,6 +460,15 @@ impl MessageStore {
     /// trims, so the writes of a trim (the deleted pages, their WAL and its fsync) do not come in one burst. On three
     /// nodes sharing a disk the burst of hundreds of thousands of rows froze the three for a second (PRB-090).
     pub fn trim_excluded_paced(&self, now_ms: u64, pause: Duration) -> io::Result<u64> {
+        self.trim_excluded_with(now_ms, &mut || {
+            if !pause.is_zero() {
+                std::thread::sleep(pause);
+            }
+        })
+    }
+
+    /// The trim itself, calling `after_chunk` between two chunks, with nothing of the topic held.
+    fn trim_excluded_with(&self, now_ms: u64, after_chunk: &mut dyn FnMut()) -> io::Result<u64> {
         let limits = self.excluded.limits;
         let topics = self.topics_on_disk()?;
         // The exclusions that wait (in memory and in the write queue) count too.
@@ -474,7 +483,8 @@ impl MessageStore {
             None => age_cutoff,
         };
         let mut newest_dropped = 0u64;
-        let removed = self.drop_excluded_before(&topics, cutoff, pause, &mut newest_dropped)?;
+        let removed =
+            self.drop_excluded_before(&topics, cutoff, after_chunk, &mut newest_dropped)?;
         if newest_dropped > 0 {
             self.advance_excluded_since(newest_dropped)?;
         }
@@ -553,7 +563,7 @@ impl MessageStore {
         &self,
         topics: &[String],
         before_ms: i64,
-        pause: Duration,
+        after_chunk: &mut dyn FnMut(),
         newest_dropped: &mut u64,
     ) -> io::Result<u64> {
         let mut removed = 0;
@@ -573,9 +583,7 @@ impl MessageStore {
             // One chunk per operation of the write queue, until none is left.
             for _ in 0..(count + TRIM_CHUNK - 1) / TRIM_CHUNK {
                 disk.submit(Op::TrimExcluded { before_ms })?;
-                if !pause.is_zero() {
-                    std::thread::sleep(pause);
-                }
+                after_chunk();
             }
             removed += count.max(0) as u64;
         }

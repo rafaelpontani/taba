@@ -432,6 +432,12 @@ impl Request {
                 format!("/cluster/topics/{topic}/prune"),
                 &serde_json::json!({ "pruneId": prune_id }),
             ),
+            Request::StreamCall(call) => {
+                json_call("POST", "/cluster/streams/call".to_owned(), call)
+            }
+            Request::StreamFetch(fetch) => {
+                json_call("POST", "/cluster/streams/fetch".to_owned(), fetch)
+            }
             Request::Batch(entries) => HttpCall {
                 method: "POST".to_owned(),
                 path: BATCH_PATH.to_owned(),
@@ -568,6 +574,12 @@ impl Request {
             }
             ["cluster", "backup", "status"] if is("GET") => Ok(Request::BackupStatus),
             ["cluster", "departed"] if is("GET") => Ok(Request::Departed),
+            ["cluster", "streams", "call"] if post() => {
+                Ok(Request::StreamCall(parse_body(headers, body)?))
+            }
+            ["cluster", "streams", "fetch"] if post() => {
+                Ok(Request::StreamFetch(parse_body(headers, body)?))
+            }
             ["cluster", "topics", topic, "prune"] if post() => {
                 let body: PruneBody = parse_body(headers, body)?;
                 Ok(Request::Prune {
@@ -832,7 +844,13 @@ impl Request {
                 Ok(Response::Recovered(result))
             }
             Request::Forward(_) | Request::NodeCall(_) => unreachable!("handled above"),
+            Request::StreamFetch(_) => {
+                let fetched =
+                    serde_json::from_slice(&reply.body).map_err(|e| unreadable(&e.to_string()))?;
+                Ok(Response::StreamFetched(fetched))
+            }
             Request::Prune { .. }
+            | Request::StreamCall(_)
             | Request::TopicStats
             | Request::TopicGroups { .. }
             | Request::Dead { .. }
@@ -933,6 +951,7 @@ impl Response {
             Response::Status(status) => json(&status),
             Response::Backup(report) => json(&report),
             Response::Json(value) => json(&value),
+            Response::StreamFetched(fetched) => json(&fetched),
             Response::Stream(page) => HttpReply {
                 status: 200,
                 headers: vec![("content-type".to_owned(), NDJSON.to_owned())],

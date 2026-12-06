@@ -6,7 +6,9 @@ mod common;
 
 use std::time::Duration;
 
-use common::cluster::{TestCluster, create_queue, eventually, settled, signals_of, total};
+use common::cluster::{
+    TestCluster, create_queue, eventually, eventually_async, settled, signals_of, total,
+};
 use serde_json::json;
 use taba_node::cluster::protocol::{Signal, SignalFrame};
 
@@ -172,7 +174,7 @@ async fn a_notice_is_a_hint_that_ends_fetched_or_empty() {
     .await;
     create_queue(cluster.node(1), "avisos").await;
     settled(&cluster).await;
-    let query = "waitTime=5&maxMessages=1&visibilityTimeout=60";
+    let query = "waitTime=20&maxMessages=1&visibilityTimeout=60";
 
     // Empty: node 1's notice (and ready list) is old, and the `take` comes back with nothing.
     let waiting = {
@@ -191,42 +193,37 @@ async fn a_notice_is_a_hint_that_ends_fetched_or_empty() {
     // ready entry injected here; when it lands before the `take` no one is asked and nothing is counted. So the
     // old hint is injected again until the notice is counted (it is still the same old hint).
     let from = cluster.node_id(1);
-    let mut counted = false;
-    for _ in 0..40 {
-        signals.receive(SignalFrame {
-            from: from.clone(),
-            signal: Signal::Ready {
+    eventually_async("the old notice counted as empty", || {
+        for signal in [
+            Signal::Ready {
                 topic: "avisos".into(),
                 has_ready: true,
             },
-        });
-        signals.receive(SignalFrame {
-            from: from.clone(),
-            signal: Signal::Notify {
+            Signal::Notify {
                 topic: "avisos".into(),
                 count: 1,
             },
-        });
-        for _ in 0..20 {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            if notices(&cluster, 2, "in", "empty").await >= 1.0 {
-                counted = true;
-                break;
-            }
+        ] {
+            signals.receive(SignalFrame {
+                from: from.clone(),
+                signal,
+            });
         }
-        if counted {
-            break;
-        }
-    }
-    assert!(counted, "the old notice was not counted as empty");
+        async { notices(&cluster, 2, "in", "empty").await >= 1.0 }
+    })
+    .await;
     waiting.abort();
 
     // Fetched: a `GET` waits on node 2 and the ready message is from another node. If the owner is node 2
     // itself the message does not travel, so it repeats until an outside owner.
-    for _ in 0..20 {
-        if notices(&cluster, 2, "in", "fetched").await >= 1.0 {
-            break;
-        }
+    let mark = common::events::events().cursor();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(common::cluster::WAIT);
+    while notices(&cluster, 2, "in", "fetched").await < 1.0 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no notice was fetched; {}",
+            common::events::events().latest(mark)
+        );
         let node = cluster.node(2);
         let client = node.client.clone();
         let url = node.client_url(&format!("/topics/avisos/messages?{query}"));
@@ -239,6 +236,5 @@ async fn a_notice_is_a_hint_that_ends_fetched_or_empty() {
         publish(&cluster, "avisos", 1).await;
         assert_eq!(get.await.unwrap(), 200);
     }
-    assert!(notices(&cluster, 2, "in", "fetched").await >= 1.0);
     cluster.shutdown().await;
 }

@@ -96,6 +96,9 @@ fn names_follow_the_opentelemetry_vocabulary() {
         &NODE_STATE,
         &NODE_DRAIN_STATE,
         &NODE_DRAIN_PENDING,
+        &STREAM_PARTITION_END,
+        &STREAM_PARTITION_COMMITTED,
+        &STREAM_GROUP_LAG,
     ];
     let mut seen = std::collections::BTreeSet::new();
     for def in all.iter().copied().chain(TOPIC_DEFS.iter().copied()) {

@@ -41,7 +41,7 @@ pub struct Taken {
 /// Marks a call that is waiting (the long polling metrics). `finish` says how the wait ended; dropped without it, the
 /// caller went away.
 pub trait Waiting: Send {
-    fn finish(self: Box<Self>, delivered: bool);
+    fn finish(self: Box<Self>, delivered: bool, expired: bool);
 }
 
 /// Where a session takes messages from.
@@ -296,7 +296,7 @@ impl<S: Source + ?Sized> Session<S> {
                 || (draining && deadline.is_some())
             {
                 if let Some(w) = waiting.take() {
-                    w.finish(!outcome.deliveries.is_empty());
+                    w.finish(!outcome.deliveries.is_empty(), expired);
                 }
                 return outcome;
             }

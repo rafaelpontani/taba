@@ -3,7 +3,7 @@ title: Pending items
 summary: Everything that remains open in the project — design questions (D…), problems of logic, risk or limit (PRB-…) and the known limits, each with its evidence.
 type: reference
 status: partial
-verified-on: 2026-12-03 @ a5d95b8
+verified-on: 2026-12-05 @ ac45aee
 sources: [crates/taba-node/src, connectors, doc/en-US/30-decisions.md]
 ---
 
@@ -169,6 +169,44 @@ Found while building the site ([24-conventions.md](24-conventions.md#documentati
 |---|---|---|
 | **PRB-124** | **The tutorials have no use-case cards.** The programs of tutorials 47 to 51 run against a node (`connectors/examples/run.sh`) and the pages are checked against them, but no `UC-…` card describes them and no test cites one, so the scoreboard of `uc_coverage` does not count them. A `# UC:` line in each program would also show up in the tutorial the reader copies | A card per tutorial, in a new use-case area, cited by a line of `run.sh`, with `uc_coverage` also reading the `.sh` files of `connectors/examples/` |
 | **PRB-125** | **The site runs VitePress 1.6.4 on a Vite it was not released with.** VitePress 1.x asks for Vite 5, whose last version has open advisories (`esbuild` and `vite`, all about the development server); `site/package.json` forces Vite 6.4.6 by `overrides`, which has none. The build, `npm run dev`, the language switcher and the code tabs were checked with it, but a VitePress update may not accept it | Remove the `overrides` when a final VitePress 2 comes out (`next` is `2.0.0-alpha`, on Vite 8), and check the build, the language switcher and the code tabs in a browser then |
+
+## Stream topics (new problems and limits)
+
+Found while planning and building the first five phases of the stream type ([53-streams.md](53-streams.md), D287 to D309). What is still to be built is in the [roadmap](32-roadmap.md).
+
+| Code | Effect | Proposal |
+|---|---|---|
+| **PRB-130** | **A large log and a restart.** A node that comes back on the same disk keeps its partitions and copies only what is missing, but a node that comes back on an empty disk copies every partition it owns again, from the primaries, all at once | A measured test with a 1 GB log of what travels between nodes; the limits of PRB-131 for the copy |
+| **PRB-131** | **Every node that joins moves about 1/N of the partitions**, and the copy competes with the clients for disk and network: the takeover and the fetch have no rate limit | A copy limit (`stream.replica.catch-up.*`), measured with the benchmark |
+| **PRB-132** | **A very busy key concentrates the load on one partition and one node** | The same as in Kafka; a rate per partition among the metrics |
+| **PRB-133** | **The operating system's page cache is outside `memory.limit`**: the segments are read through it | Sizing written in the documentation of the chart and of the configuration |
+| **PRB-134** | **With `acks=leader` or `none`, an answered record is lost if the primary fails before a replica fetched it** | The producer's choice; docs 11 and 37 should say that a consumer never read it (only confirmed records are read) |
+| **PRB-135** | **Primaries by the ring hash: with few partitions a node may lead more than the others** (3 partitions on 3 nodes: one on each in only 22% of the rings) | Measured in the benchmark; the documentation recommends more partitions than nodes; reviewed if the benchmark shows the bottleneck |
+| **PRB-136** | **A new primary copies before leading, so writes to its partitions wait during the copy (D290 not followed).** The plan (D290) had the previous owner keep leading until the new one caught up as a late replica. The implementation copies from the node furthest ahead before the first write (`engine/log/takeover.rs`); a write that waits longer than `write.commit-timeout` is `503 stream.primary-unavailable` with `Retry-After`. With large partitions a join holds back writes for the length of the copy | **D290 stays open**: keep the previous owner leading (the ring would need a "leader until ready" step per partition), or keep the copy and make it fast (PRB-130, PRB-131). Decide with the benchmark of a join under load |
+| **PRB-137** | **The fetch between nodes travels as JSON with base64** (`POST /cluster/streams/fetch`): a third more bytes and an encoding per batch | A binary body (the batches as they are on disk, with a small header), measured with the benchmark |
+| **PRB-138** | **The statistics and the topic metrics treat a stream as a distributor.** `GET /stats/topics` and the topic metrics count a topic with no queue as a distributor, with no counters; `GET /topics/{topic}/groups` answers that a distributor has no groups. The stream has its own metrics (`taba.stream.*`) and `GET /topics/{topic}/partitions` | The stream's counters (end, confirmed, groups' lag) in `/stats/topics` and an answer of its own in the groups route |
+| **PRB-139** | **The folders of a stream deleted while a node was down stay on that node's disk**, and there is no test of a cold start of the whole cluster with streams | Clean the folders whose topic id is not in the definitions when the node starts; a cold-start test in `tests/stream_cluster.rs` |
+| **PRB-142** | **The TUI does not chart a stream's lag per consumer group** (planned with the connectors, STR-11). The monitor of a topic samples the queue statistics; a stream has its partitions and groups only in `GET /topics/{topic}/partitions` and in the `taba.stream.*` metrics. `taba-cli topic partitions` shows the lag as a table | A sample of `/partitions` in the TUI worker and one line per group (the sum of its lag over the partitions) in the topic monitor |
+| **PRB-149** | **The bucket of a compacted stream keeps every version.** Compaction runs on the disks only: what the bucket received stays there (a pure `compact` stream never deletes an object), so the bucket grows with every write, and a restore brings the old versions back until the next local pass | Compact in the bucket too: the primary rewrites old objects from its compacted segments and deletes the ones they replace |
+| **PRB-150** | **The new stream fields are only in the API and in the Kafka gateway.** The connectors, `taba-cli`, the Go connector, Terraform and Pulumi do not set `cleanupPolicy`, `localTtl` or `localMaxBytes`, nor publish a tombstone by name | Add them with the stream operations of the other connectors (phase 10), regenerating the provider documentation and the Pulumi SDKs |
+| **PRB-155** | **Six connectors lack the stream operations.** Java, Node.js, Python, Go (records), PHP and Ruby neither read by offset nor use the groups of a stream; the Taba OMB driver does not measure a stream through the native API (the stream is measured through the Kafka gateway) | Write the operations over the scenario `connectors/contract/scenarios/stream.scn`, one connector at a time, with the fields of PRB-150; then the stream mode of the driver in `connectors/omb` |
+| **PRB-156** | **The latency of a stream on three nodes is high through the Kafka gateway.** At 10,000 msg/s of 1 KB the p50 / p99 was 121 / 586 ms against Kafka's 10 / 99 ms, and in the fan-out 84 / 330 ms against 24 / 91 ms; in a 1-minute run with no warm-up on the same day the p50 had been 3 ms and the p99 325 ms ([38-benchmarks.md](38-benchmarks.md#through-the-kafka-gateway)). Cause not identified; candidates: the fetch between nodes (PRB-137), uneven primaries (PRB-135), the hop through HAProxy | Measure with `bench/profile.sh` on a cluster at 10,000 msg/s and repeat with 3 rounds, before changing anything |
+| **PRB-157** | **The benchmark sometimes does not record the start of the measured phase** (`raw/<cell>.t0` empty, in 3 of the 5 three-node cells of `taba-kafka`), and the report shows CPU and memory as `n/d` | Find in `bench_wait_measure_start` (`bench/lib.sh`) why the log marker is not found |
+| **PRB-151** | **A read from the bucket downloads a whole object** (up to `backup.segment.max-bytes`), and a node keeps only the last four: many readers at different old offsets download the same objects again and again | A `Range` read with a small index per object, or a cache with a size in the configuration, measured in the benchmark |
+| **PRB-152** | **A partition written again while S3 is down, after every copy was lost.** Without a restore, a node leads it with what the cluster has (nothing) when S3 is known to be down; when S3 returns, the bucket has older records at the same offsets, and the new ones below its end are never sent | Restore with S3 up (what the automatic restore does). A proposal: keep the bucket's end in the cluster, and refuse to lead below it while S3 does not answer |
+
+## Kafka gateway (new problems and limits)
+
+Found while building the Kafka gateway ([39-gateway.md](39-gateway.md#kafka), D321 to D325).
+
+| Code | Effect | Proposal |
+|---|---|---|
+| **PRB-143** | **No fetch sessions and no flexible versions** (KIP-227, KIP-482). Every `Fetch` names all its partitions and gets all of them back, and the versions are the ones before the flexible encoding: a consumer of many partitions sends more bytes per request than with Kafka | Fetch sessions and the flexible versions of Produce and Fetch, measured with the OMB (phase 10) |
+| **PRB-144** | **A heartbeat through another node is a rebalance.** The members of a Kafka group are known on the node that received the `JoinGroup`; a client whose coordinator connection reopens through the balancer on another node gets `UNKNOWN_MEMBER_ID` and joins again. Nothing is lost, but a balancer that moves connections often makes groups rebalance often | Keep the Kafka members in the stream engine's group (on the primary of partition 0, like the native members), so any node answers a heartbeat |
+| **PRB-145** | **The administration and monitoring APIs are not served**: `DescribeGroups`, `ListGroups`, `DescribeConfigs`, `AlterConfigs`, `DeleteRecords`, `OffsetForLeaderEpoch`, `DescribeCluster`, the ACL and quota APIs. `kafka-consumer-groups.sh`, `kafka-configs.sh` and the consoles that use them do not work; `taba-cli topic partitions` shows the groups | The group APIs first (from `partition_info`), then `DescribeConfigs` from the stream's fields |
+| **PRB-146** | **A commit from a Kafka member ends the leases of the native members of the same group** on that partition: `OffsetCommit` writes the offset through the reset of the group. A group shared by Kafka and HTTP consumers sees the HTTP member read again from the committed offset | A commit route of the engine that moves the committed offset without ending the leases |
+| **PRB-147** | **A Kafka client cannot produce to a distributor** (D303): `Metadata` shows only streams, so a distributor that reaches several streams is not a Kafka topic | Show a distributor whose targets are all streams as a topic with the partitions of a target, and send the batch to each target |
+| **PRB-148** | **Each AMQP consumer of a stream queue is a reader of its own** that polls the client API: every read counts for the rate limit of the token, `x-stream-offset: last` starts at the last record (RabbitMQ: the last chunk) and `queue.declare-ok` answers zero messages | Give the stream engine a pushed session, as the queues have, and count the records |
 
 ## 1. Unblocked
 
@@ -373,6 +411,12 @@ Can be answered **now**, in any order: they do not depend on another question or
 - **State:** problem · **Type:** risk
 
 (risk, `cluster/transport/http`, `cluster/service`): the cluster recognizes the caller by the connection's source IP, and the HTTP `Transport` does not pin the outgoing IP. On a node with several interfaces (or NAT), the system may choose an IP different from the one informed in `cluster.advertise-addresses`, and the peer answers `403` `cluster.not-member` to a member. Effect: a node that does not communicate with its peers, without a clear error. Proposal: with an explicit, local `cluster.advertise-addresses`, pin the outgoing IP (`HttpTransport::bound_to` already exists, only the tests use it); or identify the member by the certificate/`nodeId` instead of the IP.
+
+### PRB-154
+
+- **State:** problem · **Type:** limit
+
+**The AMQP contract drivers pause after an error of the broker.** The Go and C# drivers of `connectors/gateway-contract-broker/drivers/amqp` sleep 50 ms before asking the client library whether the error closed the channel or the whole connection: on a loaded machine the library may not have marked it yet, and the line fails with the wrong level. **Proposal:** wait for the close notification of the library in each driver, verified with the broker suites against RabbitMQ and Taba ([KI-046](36f-known-issues.md#ki-046-tests-that-still-depended-on-time)).
 
 ### D121
 

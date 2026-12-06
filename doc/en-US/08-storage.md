@@ -31,9 +31,13 @@ ${storage.dir}/
   _previous-life/          disk with no manifest (earlier version), set aside on a restart; deleted when the recovery ends
   <topic>/                 one folder per topic (uppercase becomes "~" + lowercase: Pedidos → ~pedidos/)
     _topic.db              topic database (SQLite, WAL), only with what is on disk: rows and bodies
+  <stream>/<partition>/    one folder per partition of a stream topic this node owns (no `_topic.db`)
+    partition.meta         format, topic id, leader epochs, recovery point
+    <base offset>.log      segment: RecordBatch v2 as received, with its .index and .timeindex
+    groups.json            committed offsets of the consumer groups
 ```
 
-Everything is **strictly local**: none of these files is copied between nodes. What travels are the messages and metadata through the register + commit protocol.
+Everything is **strictly local**: none of these files is copied between nodes. What travels are the messages and metadata through the register + commit protocol, and, for a stream, the batches the replicas fetch from the primary, which they write in their own segments ([53-streams.md](53-streams.md#storage)). A stream's folders are not set aside on a restart: they have no `_topic.db`, and the node finds its partitions where they were.
 
 ![Disk map of a node](../diagrams/img/en-US/disk-storage.svg)
 

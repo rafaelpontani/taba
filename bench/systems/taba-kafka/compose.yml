@@ -1,0 +1,21 @@
+# Taba through the Kafka gateway (doc 39): the same node as bench/systems/taba (one node, factor 1, no TLS, development
+# token) with the gateway on; the driver is the OMB Kafka driver, unchanged, over the stream topics (doc 53).
+# The image comes from BENCH_TABA_IMAGE (run.sh builds the one of the current commit or uses --taba-image).
+services:
+  server:
+    image: ${BENCH_TABA_IMAGE}
+    cpus: ${BENCH_CPUS}
+    mem_limit: ${BENCH_MEMORY}
+    env_file: env-${BENCH_DURABILITY}
+    environment:
+      TABA_REPLICATION_FACTOR: "1"
+      TABA_CLUSTER_TLS_ENABLED: "false"
+      TABA_AUTH_DEV_TOKEN: bench-dev-secret-0123456789abcdef0123456
+      TABA_OPERATIONS_PORT: "9090"
+      TABA_GATEWAY_KAFKA_ENABLED: "true"
+      TABA_GATEWAY_KAFKA_ADVERTISED_ADDRESS: server:9092
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/health/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 60

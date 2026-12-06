@@ -1,0 +1,6 @@
+# What Taba does not do yet (doc 39, "Kafka", and doc 53): a compressed batch is refused, whatever the codec. The value
+# is long, so no client keeps it uncompressed for being smaller that way.
+createTopic name={p}-lim partitions=1
+produce topic={p}-lim partition=0 value=zippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzippedzipped compression=gzip => error=UNSUPPORTED_COMPRESSION_TYPE
+produce topic={p}-lim partition=0 value=plain => offset=0
+deleteTopic name={p}-lim

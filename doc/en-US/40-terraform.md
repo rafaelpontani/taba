@@ -1,10 +1,10 @@
 ---
 title: Terraform and OpenTofu provider
-summary: "The Taba provider for Terraform and OpenTofu (`rafaelpontani/taba`), in `connectors/terraform`: what it manages (queues, distributors, access tokens and four data sources), the provider configuration, how plan, drift and import work, `force_destroy`, the optional `create_or_update` (when to use it and its risks), the token secret in the state and its rotation, the retries while a node is down, how it is tested and published, and its limits."
+summary: "The Taba provider for Terraform and OpenTofu (`rafaelpontani/taba`), in `connectors/terraform`: what it manages (queues, distributors, streams, access tokens and four data sources), the provider configuration, how plan, drift and import work, `force_destroy`, the optional `create_or_update` (when to use it and its risks), the token secret in the state and its rotation, the retries while a node is down, how it is tested and published, and its limits."
 type: guide
 status: partial
-verified-on: 2026-11-10 @ 114dbb9
-sources: [connectors/terraform/internal/provider/provider.go, connectors/terraform/internal/provider/queue_resource.go, connectors/terraform/internal/provider/distributor_resource.go, connectors/terraform/internal/provider/token_resource.go, connectors/terraform/internal/provider/topic_data_sources.go, connectors/terraform/internal/provider/token_data_sources.go, connectors/terraform/internal/provider/common.go, connectors/terraform/internal/provider/planmodifiers.go, connectors/terraform/internal/provider/acceptance_test.go, connectors/terraform/scripts/test.sh, connectors/terraform/scripts/cluster.sh, connectors/terraform/scripts/package.go, connectors/terraform/scripts/verify-release.sh, connectors/terraform/scripts/mirror.sh, connectors/go/tokens.go, connectors/go/transport.go, .github/workflows/release.yml]
+verified-on: 2026-12-05
+sources: [connectors/terraform/internal/provider/provider.go, connectors/terraform/internal/provider/queue_resource.go, connectors/terraform/internal/provider/distributor_resource.go, connectors/terraform/internal/provider/stream_resource.go, connectors/terraform/internal/provider/token_resource.go, connectors/terraform/internal/provider/topic_data_sources.go, connectors/terraform/internal/provider/token_data_sources.go, connectors/terraform/internal/provider/common.go, connectors/terraform/internal/provider/planmodifiers.go, connectors/terraform/internal/provider/acceptance_test.go, connectors/terraform/scripts/test.sh, connectors/terraform/scripts/cluster.sh, connectors/terraform/scripts/package.go, connectors/terraform/scripts/verify-release.sh, connectors/terraform/scripts/mirror.sh, connectors/go/tokens.go, connectors/go/transport.go, .github/workflows/release.yml]
 ---
 
 # Terraform and OpenTofu provider
@@ -65,9 +65,10 @@ The version of the provider is the version of the repository (`vX.Y.Z`), and it 
 |---|---|---|---|
 | `taba_queue` | `tags`, `ttl`, `max_deliveries`, `max_message_bytes`, `idle_timeout` (volatile only) | `name`, `fifo`, `volatile` | `id`, `created_at`, `dead_letter_name`, `effective_ttl`, `effective_max_deliveries`, `effective_max_message_bytes` |
 | `taba_distributor` | `prefixes` (1 to 20, in the declared order), `tags` | `name` | `id`, `created_at` |
+| `taba_stream` ([53-streams.md](53-streams.md)) | `partitions` (only grows: a smaller number is refused at `plan`), `ttl`, `max_bytes`, `max_message_bytes`, `tags` | `name` | `id`, `created_at`, `partitions` when not declared |
 | `taba_token` | `name`, `expires_at` | `permissions`, `topic_prefixes` (sets) | `id`, `created_at`, `token` (the secret, sensitive) |
 
-Besides those, `force_destroy` (queue) and `create_or_update` (the three) belong only to the provider and never reach the node.
+Besides those, `force_destroy` (queue and stream) and `create_or_update` (the three) belong only to the provider and never reach the node.
 
 - **What is not declared is the node default.** An attribute left out is `null` in the state, and the `effective_*` show the value in force, so a change of the node default is not a false difference. Taking an attribute out of the configuration brings it back to the default: an update sends the whole declared state with `PUT /topics/{topic}` (D215), because the `PATCH` cannot bring `idleTimeout` back. `idle_timeout` not declared is 600 on a volatile queue and `null` on the others.
 - **Checked at `plan`**, before anything reaches the node: the name rules (1 to 100 characters `A-Za-z0-9_-`, not ending in `-dead-letter`), the ranges and the tags of [16-client-api.md](16-client-api.md#rules-for-name-tags-and-ranges), `idle_timeout` only with `volatile = true`, an `expires_at` in the past, and `admin` with `topic_prefixes`.
@@ -92,7 +93,7 @@ Besides those, `force_destroy` (queue) and `create_or_update` (the three) belong
 | `terraform destroy` | `DELETE ?ifEmpty=true` | `DELETE` |
 | Taken over by `create_or_update` with another immutable field | `PUT ?recreate=if-empty` | `PUT ?recreate=if-empty` |
 
-A queue or dead-letter with messages is then the error `409 topic.not-empty`, which says how many there are and the two ways out: empty it, or **apply** `force_destroy = true` first. The value is read from the state, so setting it in the same `apply` that replaces the queue does not count (the same as `aws_s3_bucket`). The check is best-effort (PRB-103). A distributor keeps no messages and has no `force_destroy`.
+A queue or dead-letter with messages is then the error `409 topic.not-empty`, which says how many there are and the two ways out: empty it, or **apply** `force_destroy = true` first. The value is read from the state, so setting it in the same `apply` that replaces the queue does not count (the same as `aws_s3_bucket`). The check is best-effort (PRB-103). A distributor keeps no messages and has no `force_destroy`. A `taba_stream` follows the same table: with `force_destroy = false` a stream that still retains records (any partition with `endOffset` above `startOffset`) is kept with `409 topic.not-empty`; the records leave only by its `ttl` and `max_bytes`.
 
 ## Taking over what exists
 

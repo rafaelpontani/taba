@@ -18,6 +18,7 @@ pub mod openapi;
 pub mod operations;
 pub mod ratelimit;
 pub mod restore;
+pub mod streams;
 pub mod tokens;
 pub mod topic_stats;
 pub mod topics;
@@ -75,6 +76,8 @@ pub struct AppShared {
     pub backup: Option<Arc<crate::cluster::backup::Backup>>,
     pub topics: Arc<Topics>,
     pub messages: Arc<Messages>,
+    /// The engine of the `stream` topics (doc 53).
+    pub streams: Arc<crate::engine::log::Streams>,
     pub drain: Arc<DrainController>,
     /// The node in the cluster; only exists in `mode=production`.
     pub cluster: Option<Arc<ClusterService>>,
@@ -202,7 +205,8 @@ fn answers_in_any_state(method: &axum::http::Method, path: &str) -> bool {
 fn client_core(auth_enabled: bool) -> OpenApiRouter<AppState> {
     let mut routes = OpenApiRouter::new()
         .merge(topics::routes())
-        .merge(messages::routes());
+        .merge(messages::routes())
+        .merge(streams::routes());
     if auth_enabled {
         routes = routes.merge(tokens::routes());
     }

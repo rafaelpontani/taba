@@ -2235,7 +2235,7 @@
           {
             "name": "ifEmpty",
             "in": "query",
-            "description": "`true`: only removes a queue whose messages and dead-letter are empty on every node (`409 topic.not-empty` otherwise; `503` if a node does not answer the count). A distributor holds no messages.",
+            "description": "`true`: only removes a queue whose messages and dead-letter are empty on every node, or a stream that retains no record (`409 topic.not-empty` otherwise; `503` if a node does not answer the count). A distributor holds no messages.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -2419,6 +2419,100 @@
           },
           "503": {
             "description": "`cluster.quorum-unavailable`, `cluster.registration-failed`, `cluster.commit-timeout`, `cluster.node-syncing`,\n`cluster.node-draining` or `node.failed`: nothing was accepted (or, on `cluster.commit-timeout`, the change\ncompletes in the background).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/topics/{topic}/leases/{consumerId}": {
+      "delete": {
+        "tags": [
+          "Streams"
+        ],
+        "summary": "The member leaves its group: its partitions go to the other members at once instead of when the lease expires.",
+        "description": "Permission: `consume`.",
+        "operationId": "leaveGroup",
+        "parameters": [
+          {
+            "name": "topic",
+            "in": "path",
+            "description": "The stream name.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "consumerId",
+            "in": "path",
+            "description": "The member.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "consumerGroup",
+            "in": "query",
+            "description": "The group.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The member's leases were given back."
+          },
+          "401": {
+            "description": "`auth.unauthorized`: the token is missing, malformed, unknown, revoked or expired. Only with authentication on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`auth.forbidden` (the token lacks the permission; `required` says which) or `auth.out-of-scope` (the topic is\noutside the token's prefixes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`topic.not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`topic.wrong-type`: not a stream.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The rate limit of the route's category was exceeded. `Retry-After` says in how many seconds to try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2675,6 +2769,44 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "partition",
+            "in": "query",
+            "description": "Streams only: the partition (default: the one of the `groupId`, or the next in turn).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "acks",
+            "in": "query",
+            "description": "Streams only: `quorum` (default), `leader` or `none`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headers",
+            "in": "query",
+            "description": "Streams only: a JSON object of text values, the record's headers.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tombstone",
+            "in": "query",
+            "description": "Compacted streams only: `true` publishes a record with no value, which removes its `groupId`. The body is empty.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -3671,6 +3803,275 @@
         }
       }
     },
+    "/topics/{topic}/offsets": {
+      "put": {
+        "tags": [
+          "Streams"
+        ],
+        "summary": "Moves a consumer group to `earliest`, `latest`, an instant, or an offset per partition (also backwards). The\ngroup's leases end: its members are given the records from the new position at their next `GET`.",
+        "description": "Permission: `manage`.",
+        "operationId": "resetOffsets",
+        "parameters": [
+          {
+            "name": "topic",
+            "in": "path",
+            "description": "The stream name.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The group's new offsets.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation.failed`: neither `to` nor `offsets`, or both.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`auth.unauthorized`: the token is missing, malformed, unknown, revoked or expired. Only with authentication on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`auth.forbidden` (the token lacks the permission; `required` says which) or `auth.out-of-scope` (the topic is\noutside the token's prefixes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`topic.not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`topic.wrong-type`: not a stream.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The rate limit of the route's category was exceeded. `Retry-After` says in how many seconds to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/topics/{topic}/partitions": {
+      "get": {
+        "tags": [
+          "Streams"
+        ],
+        "summary": "The partitions of a stream: who leads and replicates each, its first retained offset, its confirmed end and the\nlag of each consumer group. The offsets come from the partition's primary.",
+        "description": "Permission: any valid token within its prefixes.",
+        "operationId": "listPartitions",
+        "parameters": [
+          {
+            "name": "topic",
+            "in": "path",
+            "description": "The stream name.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One entry per partition.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartitionsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`auth.unauthorized`: the token is missing, malformed, unknown, revoked or expired. Only with authentication on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`auth.forbidden` (the token lacks the permission; `required` says which) or `auth.out-of-scope` (the topic is\noutside the token's prefixes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`topic.not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`topic.wrong-type`: not a stream.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The rate limit of the route's category was exceeded. `Retry-After` says in how many seconds to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/topics/{topic}/producers": {
+      "post": {
+        "tags": [
+          "Streams"
+        ],
+        "summary": "A new idempotent producer (D298): the connector asks once and numbers its batches per partition. A repeated batch\nis then written once, and the forward of a publication can be repeated safely.",
+        "description": "Permission: `publish`.",
+        "operationId": "newProducer",
+        "parameters": [
+          {
+            "name": "topic",
+            "in": "path",
+            "description": "The stream name.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The producer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProducerDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`auth.unauthorized`: the token is missing, malformed, unknown, revoked or expired. Only with authentication on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`auth.forbidden` (the token lacks the permission; `required` says which) or `auth.out-of-scope` (the topic is\noutside the token's prefixes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`topic.not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`topic.wrong-type`: not a stream.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The rate limit of the route's category was exceeded. `Retry-After` says in how many seconds to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/topics/{topic}/targets": {
       "post": {
         "tags": [
@@ -4340,6 +4741,25 @@
           }
         }
       },
+      "GroupLagDto": {
+        "type": "object",
+        "required": [
+          "committed",
+          "lag"
+        ],
+        "properties": {
+          "committed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "lag": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "GroupStats": {
         "type": "object",
         "description": "The numbers of one group (`groupId`) of a topic.",
@@ -4929,6 +5349,76 @@
           }
         }
       },
+      "PartitionDto": {
+        "type": "object",
+        "required": [
+          "partition",
+          "replicas",
+          "groups"
+        ],
+        "properties": {
+          "endOffset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The confirmed end.",
+            "minimum": 0
+          },
+          "groups": {
+            "type": "object",
+            "description": "Per consumer group: its committed offset and how many records it is behind.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GroupLagDto"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "partition": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "primary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The node that is the partition's primary."
+          },
+          "replicas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "startOffset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The first offset still retained.",
+            "minimum": 0
+          }
+        }
+      },
+      "PartitionsDto": {
+        "type": "object",
+        "required": [
+          "partitions"
+        ],
+        "properties": {
+          "partitions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartitionDto"
+            }
+          }
+        }
+      },
       "Permission": {
         "type": "string",
         "description": "What a token may do.",
@@ -4939,6 +5429,24 @@
           "manage",
           "admin"
         ]
+      },
+      "ProducerDto": {
+        "type": "object",
+        "required": [
+          "producerId",
+          "producerEpoch"
+        ],
+        "properties": {
+          "producerEpoch": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "producerId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Goes in the header of every batch of this producer (`producerId`), with a sequence per partition starting at 0."
+          }
+        }
       },
       "PruneNode": {
         "type": "object",
@@ -5099,6 +5607,64 @@
           "id": {
             "type": "string",
             "description": "The message `id`; on a duplicate, the one of the original."
+          }
+        }
+      },
+      "ResetRequest": {
+        "type": "object",
+        "required": [
+          "consumerGroup"
+        ],
+        "properties": {
+          "consumerGroup": {
+            "type": "string"
+          },
+          "offsets": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "An offset per partition (`{\"0\": 120, \"3\": 0}`); the partitions not listed do not move.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`earliest`, `latest` or an RFC 3339 instant, for every partition."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ResetResponse": {
+        "type": "object",
+        "required": [
+          "offsets"
+        ],
+        "properties": {
+          "offsets": {
+            "type": "object",
+            "description": "Where the group is now in each partition that moved.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         }
       },
@@ -5329,7 +5895,7 @@
       },
       "Topic": {
         "type": "object",
-        "description": "A topic: a queue (with its dead-letter queue) or a distributor.",
+        "description": "A topic: a queue (with its dead-letter queue), a distributor or a stream.",
         "required": [
           "id",
           "name",
@@ -5338,6 +5904,13 @@
           "createdAt"
         ],
         "properties": {
+          "cleanupPolicy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stream only: `delete`, `compact` or `compact,delete`."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -5380,6 +5953,33 @@
             "description": "Volatile queue only: seconds without a consumer until the queue is deleted.",
             "minimum": 0
           },
+          "localMaxBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Tiered stream only: bytes kept on disk per partition.",
+            "minimum": 0
+          },
+          "localTtl": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Tiered stream only: seconds kept on disk.",
+            "minimum": 0
+          },
+          "maxBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Stream only: bytes kept per partition; `null` is no limit by size.",
+            "minimum": 0
+          },
           "maxDeliveries": {
             "type": [
               "integer",
@@ -5395,11 +5995,20 @@
               "null"
             ],
             "format": "int64",
-            "description": "Queue only: `null` means the node default (`message.max-bytes`).",
+            "description": "Queue and stream: `null` means the node default (`message.max-bytes`).",
             "minimum": 0
           },
           "name": {
             "type": "string"
+          },
+          "partitions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Stream only.",
+            "minimum": 0
           },
           "prefixes": {
             "type": [
@@ -5444,7 +6053,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Queue only: `null` means the node default (14 days).",
+            "description": "Queue and stream: `null` means the node default (14 days).",
             "minimum": 0
           },
           "type": {
@@ -5485,6 +6094,13 @@
           "type"
         ],
         "properties": {
+          "cleanupPolicy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stream only: `delete` (default), `compact` or `compact,delete`. Immutable."
+          },
           "fifo": {
             "type": [
               "boolean",
@@ -5499,6 +6115,33 @@
             ],
             "format": "int64",
             "description": "Volatile queue only: 60 to 604800 seconds. Default 600.",
+            "minimum": 0
+          },
+          "localMaxBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Stream only, with the S3 backup: bytes kept on disk per partition; below `maxBytes`.",
+            "minimum": 0
+          },
+          "localTtl": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Stream only, with the S3 backup: seconds kept on disk; below `ttl`.",
+            "minimum": 0
+          },
+          "maxBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Stream only: bytes kept per partition.",
             "minimum": 0
           },
           "maxDeliveries": {
@@ -5516,12 +6159,21 @@
               "null"
             ],
             "format": "int64",
-            "description": "Queue only: 1 up to `message.hard-limit`.",
+            "description": "Queue and stream: 1 up to `message.hard-limit`.",
             "minimum": 0
           },
           "name": {
             "type": "string",
             "description": "`^[A-Za-z0-9_-]{1,100}$`. A name ending in `-dead-letter` is reserved."
+          },
+          "partitions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Stream only: 1 to 1000. Default `stream.partitions.default`.",
+            "minimum": 0
           },
           "prefixes": {
             "type": [
@@ -5552,7 +6204,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Queue only: 60 to 31536000 seconds.",
+            "description": "Queue and stream: 60 to 31536000 seconds.",
             "minimum": 0
           },
           "type": {
@@ -5625,6 +6277,13 @@
           "type"
         ],
         "properties": {
+          "cleanupPolicy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stream only: `delete` (default), `compact` or `compact,delete`."
+          },
           "fifo": {
             "type": [
               "boolean",
@@ -5639,6 +6298,33 @@
             ],
             "format": "int64",
             "description": "Volatile queue only: 60 to 604800 seconds. Default 600.",
+            "minimum": 0
+          },
+          "localMaxBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Stream only, with the S3 backup: bytes kept on disk per partition; below `maxBytes`.",
+            "minimum": 0
+          },
+          "localTtl": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Stream only, with the S3 backup: seconds kept on disk; below `ttl`.",
+            "minimum": 0
+          },
+          "maxBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Stream only: bytes kept per partition.",
             "minimum": 0
           },
           "maxDeliveries": {
@@ -5656,7 +6342,16 @@
               "null"
             ],
             "format": "int64",
-            "description": "Queue only: 1 up to `message.hard-limit`.",
+            "description": "Queue and stream: 1 up to `message.hard-limit`.",
+            "minimum": 0
+          },
+          "partitions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Stream only: 1 to 1000; only goes up.",
             "minimum": 0
           },
           "prefixes": {
@@ -5688,7 +6383,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Queue only: 60 to 31536000 seconds.",
+            "description": "Queue and stream: 60 to 31536000 seconds.",
             "minimum": 0
           },
           "type": {
@@ -6315,7 +7010,8 @@
         "description": "The kind of a topic.",
         "enum": [
           "queue",
-          "distributor"
+          "distributor",
+          "stream"
         ]
       },
       "TopicUpdateRequest": {
@@ -6329,6 +7025,33 @@
             ],
             "format": "int64",
             "description": "Volatile queue only.",
+            "minimum": 0
+          },
+          "localMaxBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Tiered stream only.",
+            "minimum": 0
+          },
+          "localTtl": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Tiered stream only.",
+            "minimum": 0
+          },
+          "maxBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Stream only.",
             "minimum": 0
           },
           "maxDeliveries": {
@@ -6345,6 +7068,15 @@
               "null"
             ],
             "format": "int64",
+            "minimum": 0
+          },
+          "partitions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Stream only: only goes up.",
             "minimum": 0
           },
           "prefixes": {
@@ -6477,6 +7209,10 @@
     {
       "name": "Messages",
       "description": "Publish, consume, change the invisibility, confirm and prune."
+    },
+    {
+      "name": "Streams",
+      "description": "The partitions, offsets and producers of the `stream` topics."
     },
     {
       "name": "Tokens",

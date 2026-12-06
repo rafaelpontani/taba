@@ -59,14 +59,7 @@ async fn get(node: &TestNode, max: u32) -> Vec<Value> {
 
 /// Waits for the `GET` to bring something (the notice between nodes takes a moment).
 async fn get_some(node: &TestNode, max: u32) -> Vec<Value> {
-    for _ in 0..80 {
-        let got = get(node, max).await;
-        if !got.is_empty() {
-            return got;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    Vec::new()
+    common::cluster::eventually_collect("a delivery", 1, || get(node, max)).await
 }
 
 async fn ack(node: &TestNode, message: &Value) -> Response {

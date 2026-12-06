@@ -1,0 +1,20 @@
+# Topics: create, describe, grow, delete, names with dots. How Apache Kafka behaves: runs on Taba and on Kafka 3.9 and 4.1.
+createTopic name={p}-t1 partitions=3
+createTopic name={p}-t1 partitions=3 => error=TOPIC_ALREADY_EXISTS
+describeTopic name={p}-t1 => partitions=3
+createPartitions name={p}-t1 count=4
+describeTopic name={p}-t1 => partitions=4
+# Partitions only grow.
+createPartitions name={p}-t1 count=2 => error=INVALID_PARTITIONS
+createTopic name={p}-ttl partitions=1 config=retention.ms:3600000,max.message.bytes:1048576
+describeTopic name={p}-ttl => partitions=1
+deleteTopic name={p}-t1
+deleteTopic name={p}-ttl
+describeTopic name={p}-t1 => error=UNKNOWN_TOPIC_OR_PARTITION
+deleteTopic name={p}-missing => error=UNKNOWN_TOPIC_OR_PARTITION
+# A name with dots (the common Kafka style) works the same.
+createTopic name={p}.orders.created partitions=1
+describeTopic name={p}.orders.created => partitions=1
+produce topic={p}.orders.created partition=0 value=dotted => offset=0
+fetch topic={p}.orders.created partition=0 offset=0 count=1 => values=dotted
+deleteTopic name={p}.orders.created

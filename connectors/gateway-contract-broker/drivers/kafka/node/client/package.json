@@ -1,0 +1,8 @@
+{
+  "name": "gb-kafka-driver-client",
+  "private": true,
+  "description": "The Kafka client of the Node.js driver of the broker gateway contract tests.",
+  "dependencies": {
+    "kafkajs": "2.2.4"
+  }
+}

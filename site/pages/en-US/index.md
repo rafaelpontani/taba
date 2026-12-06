@@ -6,7 +6,7 @@ titleTemplate: Messaging that scales and manages itself
 hero:
   name: Taba
   text: Messaging that scales and manages itself
-  tagline: Queues, FIFO queues and pub/sub behind one HTTP API, from a single Docker image, with no coordinator and no external dependencies. Bring the code you already have for SQS, SNS or RabbitMQ.
+  tagline: Queues, FIFO queues, pub/sub and streams behind one HTTP API, from a single Docker image, with no coordinator and no external dependencies. Bring the code you already have for Kafka, RabbitMQ, SQS or SNS.
   actions:
     - theme: brand
       text: Install
@@ -23,6 +23,10 @@ features:
     title: Queue and pub/sub in one API
     details: Queues (one consumer per message, redelivery, dead-letter), FIFO queues (order per group, deduplication) and distributors that copy each publication to several queues.
     link: /docs/09-topics
+  - icon: 📜
+    title: Streams, new in Taba
+    details: Partitioned, replicated logs with offsets and consumer groups. Records stay after they are read, so read them again, in the same cluster as your queues.
+    link: /docs/53-streams
   - icon: 🧩
     title: No coordinator
     details: Three or more identical nodes. A hash ring decides where each topic lives; a node that fails is voted out and rejoins by itself.
@@ -35,6 +39,10 @@ features:
     title: Keep your code
     details: Applications written for the AWS SDK (SQS and SNS) or for a RabbitMQ client (AMQP 0-9-1) connect by changing only the endpoint.
     link: /tutorials/52-tutorial-from-sqs-and-rabbitmq
+  - icon: 🌊
+    title: Kafka and RabbitMQ streams
+    details: Native Kafka clients and RabbitMQ stream queues (over AMQP 0-9-1) work on the Taba streams, through gateways inside every node.
+    link: /docs/39-gateway#kafka
   - icon: 📦
     title: One image, one chart
     details: A 58 MB Docker image, Docker Compose for development and a Helm chart with autoscaling (KEDA) for Kubernetes.
@@ -66,6 +74,14 @@ features:
 ## Bring the code you already have {#compatible}
 
 <div class="taba-compat">
+  <a class="taba-card" href="/taba/docs/39-gateway#kafka">
+    <img src="../logos/apachekafka.svg" alt="" />
+    <div><strong>Kafka clients <em class="taba-new">new</em></strong><p>Producers, consumer groups and topic administration on the Taba streams. Point <code>bootstrap.servers</code> at Taba and set <code>compression.type=none</code>; compression and transactions are not supported yet.</p></div>
+  </a>
+  <a class="taba-card" href="/taba/docs/39-gateway#stream-queues">
+    <img src="../logos/rabbitmq.svg" alt="" />
+    <div><strong>RabbitMQ stream queues <em class="taba-new">new</em></strong><p><code>x-queue-type: stream</code> with <code>x-stream-offset</code>, over AMQP 0-9-1: one partition, retention by age or size. The RabbitMQ Stream protocol (port 5552) is not served.</p></div>
+  </a>
   <a class="taba-card" href="/taba/tutorials/52-tutorial-from-sqs-and-rabbitmq">
     <img src="../logos/rabbitmq.svg" alt="" />
     <div><strong>RabbitMQ clients (AMQP 0-9-1)</strong><p>Work queues, <code>fanout</code>, routing by key, dead-letter and TTL. The application only changes the broker address.</p></div>
@@ -78,18 +94,55 @@ features:
 
 ## Performance {#performance}
 
-<p class="taba-lead">Measured with the OpenMessaging Benchmark against RabbitMQ (quorum queues), with the same CPU and memory limits and fsync on.</p>
+<p class="taba-lead">Taba (streams, through the Kafka gateway) against Kafka 3.8 and RabbitMQ 3.13, measured with the OpenMessaging Benchmark: one node with 4 cores and 3 GB, the same limits for all, 1 KB messages.</p>
 
-<div class="taba-stats">
-  <div class="taba-stat"><strong>2×</strong><span>the throughput of RabbitMQ</span><small>29,173 against 14,796 msg/s, one node</small></div>
-  <div class="taba-stat"><strong>2 ms</strong><span>p50 latency at 10,000 msg/s</span><small>RabbitMQ: 517 ms</small></div>
-  <div class="taba-stat"><strong>21 MB</strong><span>of memory at rest</span><small>RabbitMQ: 227 MB</small></div>
-  <div class="taba-stat"><strong>1.5×</strong><span>RabbitMQ, through the AMQP gateway</span><small>the same RabbitMQ client, no code change</small></div>
+<div class="taba-bars">
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Maximum throughput<small>messages per second · higher is better</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:77.5%"></i></div><b>141k</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:100%"></i></div><b>182k</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:7.6%"></i></div><b>13.9k</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Latency at 10,000 msg/s<small>p50 · lower is better</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:0.2%"></i></div><b>1 ms</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:0.3%"></i></div><b>2 ms</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:100%"></i></div><b>612 ms</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">CPU at 10,000 msg/s<small>cores in use, average · lower is better</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:17.2%"></i></div><b>0.43</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:59.2%"></i></div><b>1.48</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:100%"></i></div><b>2.50</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Memory at rest<small>after starting, no load · lower is better</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:8.1%"></i></div><b>22 MB</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:100%"></i></div><b>271 MB</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:73.4%"></i></div><b>199 MB</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Peak memory at 10,000 msg/s<small>highest in the run · lower is better</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:10.2%"></i></div><b>135 MB</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:100%"></i></div><b>1,323 MB</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:72.4%"></i></div><b>958 MB</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Startup time of a node<small>from start to healthy · lower is better</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:15.8%"></i></div><b>3 s</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:100%"></i></div><b>19 s</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:68.4%"></i></div><b>13 s</b></div>
+  </div>
 </div>
 
-<img class="taba-chart" src="../../../doc/diagrams/img/en-US/bench-throughput.svg" alt="Maximum throughput of Taba, RabbitMQ and the other systems, on one and three nodes" />
+<div class="taba-chips">
+  <div class="taba-chip"><b>3 to 6×</b><span>less CPU</span></div>
+  <div class="taba-chip"><b>7 to 10×</b><span>less peak memory</span></div>
+  <div class="taba-chip"><b>3 s</b><span>to start a node</span></div>
+  <div class="taba-chip"><b>10×</b><span>RabbitMQ's throughput</span></div>
+</div>
 
-<p class="taba-note">One local run on a laptop (Intel i7-10750H, Docker Desktop; one node with 4 cores and 3 GB): it compares the systems with each other, it is not an absolute number. On three nodes the lead is 1.8×. <a href="/taba/docs/38-benchmarks#results">The full numbers and how to reproduce them</a></p>
+<p class="taba-note">One run on a laptop, with the same limits for all: it shows the order of magnitude. <a href="/taba/docs/38-benchmarks#results">Full numbers, limits and how to reproduce →</a></p>
 
 ## taba-cli: the cluster and the queues in your terminal {#taba-cli}
 
@@ -136,5 +189,6 @@ taba-cli</code></pre></div>
 | **Someone who will use** Taba in an application | [Install locally](/install/42-install-local) → [First application](/tutorials/47-tutorial-first-app) → [Topics](/docs/09-topics) → [Delivery](/docs/12-delivery) → [Connectors](/docs/21-connectors) |
 | **Someone who will operate** a cluster | [Architecture in brief](/architecture/46-architecture-in-brief) → [Kubernetes](/install/43-install-kubernetes) → [Scale](/install/44-scale) → [Configure](/install/45-configure) → [Operations](/docs/23-operations) |
 | **Someone moving from SQS, SNS or RabbitMQ** | [From SQS and RabbitMQ](/tutorials/52-tutorial-from-sqs-and-rabbitmq) → [Gateway](/docs/39-gateway) |
+| **Someone moving from Kafka** | [Streams](/docs/53-streams) → [Kafka gateway](/docs/39-gateway#kafka) |
 | **Someone who will contribute** code | [Concepts](/docs/03-concepts) → [Architecture](/docs/04-architecture) → [Conventions](/docs/24-conventions) → [Testing](/docs/25-testing) |
 | **An AI** (agent) | [`llms.txt`](https://rafaelpontani.github.io/taba/llms.txt) → [Concepts](/docs/03-concepts) → the document of the subject |

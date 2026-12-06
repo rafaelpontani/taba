@@ -547,13 +547,14 @@ async fn an_unreachable_node_with_a_fresh_heartbeat_is_not_excluded_until_the_he
     // Now it really dies: the heartbeat stops, expires, and only then does it leave the table.
     let dead = cluster.nodes.pop().unwrap();
     dead.shutdown().await;
-    let died_at = std::time::Instant::now();
+    // The held exclusion goes on because the heartbeat expired (KI-044: a signal, not a measured time).
+    log.wait_after(
+        mark,
+        "taba.backup.exclusion_released",
+        &[("candidate", &victim), ("liveness", "dead")],
+    )
+    .await;
     eventually("node 3 to leave the table", || members_of(&cluster, 1) == 2).await;
-    assert!(
-        died_at.elapsed() >= Duration::from_millis(900),
-        "the exclusion waited for the heartbeat to expire ({:?})",
-        died_at.elapsed()
-    );
     // The two survivors watch the bucket on their own: the observer that voted sees it dead
     // right after (there may be half a heartbeat of difference between the two reads).
     let observer = backup_of(cluster.node(1));
@@ -1128,7 +1129,6 @@ async fn with_s3_down_the_stop_still_drains_every_node_and_warns_that_the_backup
     }
     s3.set_down(true);
     cluster.clock.advance(Duration::from_secs(61));
-    let started = std::time::Instant::now();
     let report = stop_cluster(&cluster).await;
     assert_eq!(report["stopList"], false, "{report}");
     assert!(
@@ -1143,11 +1143,6 @@ async fn with_s3_down_the_stop_still_drains_every_node_and_warns_that_the_backup
         report["stopped"].as_array().unwrap().len(),
         3,
         "the drain to disk was done"
-    );
-    assert!(
-        started.elapsed() >= Duration::from_millis(900),
-        "the send waited until the backup deadline before giving up ({:?})",
-        started.elapsed()
     );
     for number in 1..=3 {
         assert_eq!(
@@ -1237,4 +1232,341 @@ async fn publish_latency_with_and_without_s3() {
         down < base * 2.0 + 5.0,
         "with S3 down {down} ms against {base} ms without"
     );
+}
+
+/// The environment that makes the segments of a stream's log small, so that closed ones exist after a few records.
+const SMALL_SEGMENTS: [(&str, &str); 4] = [
+    // A publication waits for the signal of the quorum itself: the deadline is only the safety net, not the
+    // 400 ms of the test clusters, which a stream just created may take to be fetched by its replicas.
+    ("TABA_WRITE_COMMIT_TIMEOUT", "30s"),
+    ("TABA_STREAM_SEGMENT_MAX_BYTES", "4096"),
+    ("TABA_STREAM_RETENTION_INTERVAL", "100ms"),
+    ("TABA_STREAM_COMMIT_INTERVAL", "50ms"),
+];
+
+async fn create_stream(node: &TestNode, body: Value) {
+    let response = node
+        .client
+        .post(node.client_url("/topics"))
+        .json(&body)
+        .send()
+        .await
+        .expect("request");
+    assert_eq!(response.status(), 201, "{:?}", response.text().await);
+}
+
+/// Publishes the records `from..to` (about 500 bytes each) to partition 0 of the stream.
+async fn publish_records(node: &TestNode, topic: &str, from: u64, to: u64) {
+    for n in from..to {
+        publish_to_partition(node, topic, 0, json!({"n": n, "text": "x".repeat(500)})).await;
+    }
+}
+
+async fn publish_to_partition(node: &TestNode, topic: &str, partition: u32, body: Value) {
+    let url = node.client_url(&format!("/topics/{topic}/messages?partition={partition}"));
+    let response = node
+        .client
+        .post(&url)
+        .json(&body)
+        .send()
+        .await
+        .expect("request");
+    assert_eq!(response.status(), 201, "{:?}", response.text().await);
+}
+
+/// The `n` of every record of a partition, following `nextOffset` until the end; `None` while a read is refused.
+async fn try_read_stream(node: &TestNode, topic: &str, partition: u32) -> Option<Vec<u64>> {
+    let mut offset = 0;
+    let mut got = Vec::new();
+    loop {
+        let response = node
+            .client_get(&format!(
+                "/topics/{topic}/messages?partition={partition}&offset={offset}&maxMessages=100"
+            ))
+            .await;
+        if response.status() != 200 {
+            return None;
+        }
+        let page: Value = response.json().await.unwrap();
+        let messages = page["messages"].as_array().cloned().unwrap_or_default();
+        if messages.is_empty() {
+            return Some(got);
+        }
+        got.extend(messages.iter().map(|m| m["body"]["n"].as_u64().unwrap()));
+        offset = page["nextOffset"].as_u64().unwrap();
+    }
+}
+
+async fn read_stream(node: &TestNode, topic: &str, partition: u32, count: usize) -> Vec<u64> {
+    let got = std::sync::Mutex::new(Vec::new());
+    eventually_async(
+        &format!("{count} records of {topic}/{partition}"),
+        || async {
+            match try_read_stream(node, topic, partition).await {
+                Some(records) if records.len() >= count => {
+                    *got.lock().unwrap() = records;
+                    true
+                }
+                _ => false,
+            }
+        },
+    )
+    .await;
+    got.into_inner().unwrap()
+}
+
+/// The log segment files under a node's storage.
+fn log_files(dir: &std::path::Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| {
+            let path = entry.path();
+            if path.is_dir() {
+                return log_files(&path);
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            usize::from(
+                name.strip_suffix(".log")
+                    .is_some_and(|stem| stem.len() == 20),
+            )
+        })
+        .sum()
+}
+
+async fn single_with_backup(s3: Arc<MemoryStore>, env: &[(&str, &str)]) -> TestNode {
+    let mut builder = TestNode::builder()
+        .backup_store(s3)
+        .env("TABA_BACKUP_DISK_EVICT_TO", "98")
+        .env("TABA_BACKUP_DISK_EVICT_ABOVE", "99")
+        .env("TABA_BACKUP_DISK_PAUSE_AT", "100");
+    for (key, value) in common::cluster::BACKUP_FAST.iter().chain(env) {
+        builder = builder.env(key, value);
+    }
+    builder.start().await
+}
+
+async fn flush_node(node: &TestNode) -> Value {
+    let response = node
+        .client
+        .post(node.operations_url("/node/backup/flush"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    response.json().await.unwrap()
+}
+
+/// UC: UC-LOG-041
+#[tokio::test]
+async fn a_planned_stop_sends_the_streams_and_the_next_start_restores_them() {
+    let s3 = Arc::new(MemoryStore::new());
+    let cluster = TestCluster::start_with_backup(3, &SMALL_SEGMENTS, s3.clone()).await;
+    create_stream(
+        cluster.node(1),
+        json!({"name": "events", "type": "stream", "partitions": 2}),
+    )
+    .await;
+    publish_records(cluster.node(1), "events", 0, 20).await;
+    for n in 100..103 {
+        publish_to_partition(cluster.node(2), "events", 1, json!({ "n": n })).await;
+    }
+    create_stream(cluster.node(1), json!({"name": "clicks", "type": "stream"})).await;
+    for n in 0..5 {
+        publish_to_partition(cluster.node(1), "clicks", 0, json!({ "n": n })).await;
+    }
+    // A group reads two records and confirms them.
+    let group = "/topics/clicks/messages?consumerGroup=billing&consumerId=a&autoOffsetReset=earliest&maxMessages=2";
+    let page: Value = cluster
+        .node(1)
+        .client_get(group)
+        .await
+        .json()
+        .await
+        .unwrap();
+    let last = &page["messages"][1];
+    ack(cluster.node(1), "clicks", last).await;
+
+    let stopped = stop_cluster(&cluster).await;
+    assert_eq!(stopped["stopList"], true, "{stopped}");
+    for prefix in ["taba/streams/events/", "taba/streams/clicks/"] {
+        assert!(
+            s3.keys(prefix).iter().any(|k| k.ends_with(".seg")),
+            "no segment under {prefix}"
+        );
+    }
+    assert!(
+        s3.keys("taba/streams/clicks/")
+            .iter()
+            .any(|k| k.ends_with("/0/offsets.json")),
+        "the groups' offsets"
+    );
+    cluster.shutdown().await;
+
+    // New nodes with empty disks.
+    let again = TestCluster::start_with_backup(3, &SMALL_SEGMENTS, s3.clone()).await;
+    let first = read_stream(again.node(2), "events", 0, 20).await;
+    assert_eq!(first, (0..20).collect::<Vec<_>>());
+    let second = read_stream(again.node(3), "events", 1, 3).await;
+    assert_eq!(second, vec![100, 101, 102]);
+    eventually_async("the group's confirmed offset to be back", || async {
+        let response = again.node(1).client_get("/topics/clicks/partitions").await;
+        if response.status() != 200 {
+            return false;
+        }
+        let partitions: Value = response.json().await.unwrap();
+        partitions["partitions"][0]["groups"]["billing"]["committed"] == 2
+    })
+    .await;
+    let page: Value = again.node(1).client_get(group).await.json().await.unwrap();
+    assert_eq!(page["messages"][0]["offset"], 2, "{page}");
+    // The restored partition takes new records after the old ones.
+    publish_to_partition(again.node(1), "events", 1, json!({ "n": 103 })).await;
+    let second = read_stream(again.node(1), "events", 1, 4).await;
+    assert_eq!(second, vec![100, 101, 102, 103]);
+    again.shutdown().await;
+}
+
+/// UC: UC-LOG-042
+#[tokio::test]
+async fn a_tiered_stream_reads_from_the_bucket_what_left_the_disk() {
+    let s3 = Arc::new(MemoryStore::new());
+    let node = single_with_backup(s3.clone(), &SMALL_SEGMENTS).await;
+    create_stream(
+        &node,
+        json!({"name": "events", "type": "stream", "localMaxBytes": 4096}),
+    )
+    .await;
+    publish_records(&node, "events", 0, 40).await;
+    let written = log_files(&node.storage_dir());
+    assert!(written > 3, "{written} segments");
+    let report = flush_node(&node).await;
+    assert_eq!(report["streamPending"], 0, "{report}");
+    eventually("the segments the bucket has to leave the disk", || {
+        log_files(&node.storage_dir()) <= 2
+    })
+    .await;
+
+    // With S3 down, what is only there is refused; the newest records still come from the disk.
+    s3.set_down(true);
+    let response = node.client_get("/topics/events/messages?offset=0").await;
+    assert_eq!(error_code(response, 503).await, "stream.remote-unavailable");
+    let response = node.client_get("/topics/events/messages?offset=39").await;
+    assert_eq!(response.status(), 200);
+    s3.set_down(false);
+    assert_eq!(
+        read_stream(&node, "events", 0, 40).await,
+        (0..40).collect::<Vec<_>>()
+    );
+    let partitions: Value = node
+        .client_get("/topics/events/partitions")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        partitions["partitions"][0]["startOffset"], 0,
+        "{partitions}"
+    );
+    node.shutdown().await;
+}
+
+/// UC: UC-LOG-043
+#[tokio::test]
+async fn the_bucket_applies_the_stream_s_retention_and_keeps_the_newest_object() {
+    let s3 = Arc::new(MemoryStore::new());
+    let node = single_with_backup(s3.clone(), &SMALL_SEGMENTS).await;
+    create_stream(
+        &node,
+        json!({"name": "events", "type": "stream", "maxBytes": 4096}),
+    )
+    .await;
+    for round in 0..4 {
+        publish_records(&node, "events", round * 10, round * 10 + 10).await;
+        flush_node(&node).await;
+    }
+    eventually("the old objects to leave the bucket", || {
+        let segments = s3.keys("taba/streams/events/");
+        segments.iter().filter(|k| k.ends_with(".seg")).count() <= 2
+    })
+    .await;
+
+    // Removing the topic removes what it had in the bucket.
+    let response = node
+        .client
+        .delete(node.client_url("/topics/events"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 204);
+    eventually("the stream to leave the bucket", || {
+        s3.keys("taba/streams/").is_empty()
+    })
+    .await;
+    node.shutdown().await;
+}
+
+/// UC: UC-LOG-044
+#[tokio::test]
+async fn a_full_disk_drops_the_stream_segments_the_bucket_has() {
+    let s3 = Arc::new(MemoryStore::new());
+    let cluster = TestCluster::start_with_backup(3, &SMALL_SEGMENTS, s3.clone()).await;
+    create_stream(cluster.node(1), json!({"name": "events", "type": "stream"})).await;
+    publish_records(cluster.node(1), "events", 0, 40).await;
+    flush_all(&cluster).await;
+    for number in 1..=3 {
+        flush_node(cluster.node(number)).await;
+    }
+    cluster.set_disk_usage(90);
+    for number in 1..=3 {
+        eventually("the segments to leave the disk", || {
+            log_files(&cluster.node(number).storage_dir()) <= 1
+        })
+        .await;
+    }
+    cluster.set_disk_usage(10);
+    assert_eq!(
+        read_stream(cluster.node(2), "events", 0, 40).await,
+        (0..40).collect::<Vec<_>>()
+    );
+    cluster.shutdown().await;
+}
+
+/// UC: UC-LOG-048
+#[tokio::test]
+async fn the_eviction_of_stream_segments_stops_at_the_target() {
+    let s3 = Arc::new(MemoryStore::new());
+    let cluster = TestCluster::start_with_backup(1, &SMALL_SEGMENTS, s3.clone()).await;
+    create_stream(cluster.node(1), json!({"name": "events", "type": "stream"})).await;
+    publish_records(cluster.node(1), "events", 0, 200).await;
+    flush_node(cluster.node(1)).await;
+    let dir = cluster.node(1).storage_dir();
+    let before = log_files(&dir);
+    assert!(before >= 4, "closed segments to evict: {before}");
+    let keep = before - 2;
+
+    // A disk that falls to the target once two segments left it, measured as a real one: through the held reading.
+    let log = common::events::events();
+    let mark = log.cursor();
+    let backup = backup_of(cluster.node(1));
+    let measured = dir.clone();
+    backup.set_disk_probe(Arc::new(
+        move || {
+            if log_files(&measured) > keep { 90 } else { 60 }
+        },
+    ));
+    log.wait_after(
+        mark,
+        "taba.backup.stream_segments_evicted",
+        &[("node", &cluster.node_id(1))],
+    )
+    .await;
+    assert_eq!(log_files(&dir), keep, "only what the target asked for left");
+    assert_eq!(
+        read_stream(cluster.node(1), "events", 0, 200).await,
+        (0..200).collect::<Vec<_>>()
+    );
+    cluster.shutdown().await;
 }

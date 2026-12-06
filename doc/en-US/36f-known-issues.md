@@ -3,7 +3,7 @@ title: "Known issues: fixed"
 summary: "The intermittent tests and known issues already fixed, kept as history and for when one comes back: each with its cause, fix, verification and the history of occurrences and attempts. The open ones are in 36a."
 type: reference
 status: partial
-verified-on: 2026-12-03 @ 2c95f89
+verified-on: 2026-12-05 @ ac45aee
 sources: [connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
@@ -15,6 +15,9 @@ This file holds the sections of the issues already **fixed**, as history and for
 
 | Code | Issue | Status | Found on | Fixed on |
 |---|---|---|---|---|
+| KI-046 | [Tests that still depended on time](#ki-046-tests-that-still-depended-on-time) | Fixed | 2026-12-05 | 2026-12-05 |
+| KI-045 | [A queue taken as empty after one second without an answer](#ki-045-a-queue-taken-as-empty-after-one-second-without-an-answer) | Fixed | 2026-12-05 | 2026-12-05 |
+| KI-044 | [An exclusion measured from after a shutdown that took seconds](#ki-044-an-exclusion-measured-from-after-a-shutdown-that-took-seconds) | Fixed | 2026-12-05 | 2026-12-05 |
 | KI-043 | [An unknown delivery tag that the Rust driver saw as accepted](#ki-043-an-unknown-delivery-tag-that-the-rust-driver-saw-as-accepted) | Fixed | 2026-12-03 | 2026-12-03 |
 | KI-041 | [A chaos run that did nothing because every first publication waited for a mute node](#ki-041-a-chaos-run-that-did-nothing-because-every-first-publication-waited-for-a-mute-node) | Fixed | 2026-11-28 | 2026-11-28 |
 | KI-040 | [The Java drivers of the gateway contract that do not find the Maven dependency plugin](#ki-040-the-java-drivers-of-the-gateway-contract-that-do-not-find-the-maven-dependency-plugin) | Fixed | 2026-11-26 | 2026-11-26 |
@@ -54,6 +57,56 @@ This file holds the sections of the issues already **fixed**, as history and for
 | KI-003 | [Rejoining after a symmetric partition](#ki-003-rejoining-after-a-symmetric-partition) | Fixed | 2026-10-19 | 2026-10-20 |
 | KI-002 | [A healthy channel that does not come back](#ki-002-a-healthy-channel-that-does-not-come-back) | Fixed | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Lock-order inversion when choosing replicas](#ki-001-lock-order-inversion-when-choosing-replicas) | Fixed | 2026-10-18 | 2026-10-18 |
+
+## KI-046: Tests that still depended on time
+
+**Status:** Fixed · **Found on:** 2026-12-05 · **Fixed on:** 2026-12-05
+
+- **Test:** many, in the server, the connectors and the Kafka contract drivers: most were written before the rule "wait for a signal, not for a time" (D246) or escaped its conversion.
+- **Symptom:** none yet in most of them; each could fail on a slow or loaded runner with no defect. [KI-045](#ki-045-a-queue-taken-as-empty-after-one-second-without-an-answer) was one of them failing.
+- **Cause:** the result depended on how long something took: loops with a fixed number of attempts and a pause (40 × 25 ms is a deadline of one second); assertions on a measured duration; safety nets of 2 to 20 s; a port held for 400 ms; a log trim judged by the ratio between two durations; faults of the chaos run lasting a drawn time; unit tests of the backup and of the in-memory network on the real clock; two waits with no deadline at all (`cold_start`).
+- **Fix (2026-12-05):** the waits ask for a state until it holds, with the common safety net (`eventually_some`, `eventually_collect`, `eventually_async`); "the `GET` was woken" is read from a count of the long polls that ended by their deadline, instead of a measured time; the confirmed broadcast of the channel answers whether every peer confirmed; the trim of the excluded log calls the test between two chunks; each fault of the chaos run lasts until the clients went on; the unit tests of the backup and of the in-memory network pause the clock (the restore lock reads the clock a test can pause); the port is released when the restart finds it taken; the cancellation tests of the connectors trust the type of the error, not the duration.
+- **Verification:** the full server suite (1609 passed, 0 failed, 1 ignored); 104 runs of the 26 test binaries with converted waits, 5 processes at once: no failure; the Rust connectors (498 passed; the 3 packaging tests, which need LF line endings, pass with them) and the C# unit tests (62 passed per target), on Windows. The Go, Java, Python, Ruby and PHP tests and the contract drivers were not run yet: they run in Docker.
+- **What stays tied to time, on purpose:** [25-testing.md](25-testing.md#waiting-for-a-signal-not-for-a-time). One case is still open: [PRB-154](31-pending-items.md#prb-154).
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-05 | Audit of every test that waits, asked after KI-045; the tests converted. |
+
+## KI-045: A queue taken as empty after one second without an answer
+
+**Status:** Fixed · **Found on:** 2026-12-05 · **Fixed on:** 2026-12-05
+
+- **Test:** `tests/stream.rs::a_session_on_one_node_receives_from_many_queues_published_on_any_node` (UC-ENT-033).
+- **Symptom:** the last count, `left: 14, right: 18` (13 to 16 seen): once in a full run of the server tests, and 5 of 24 runs of the binary under load, on Windows.
+- **Cause (confirmed):** in the test. After the visibility expired it read each queue until a read with `waitTime=1` came back empty, taking that second without an answer as the end; under load the messages became visible again later than that.
+- **Fix (2026-12-05):** the test reads each queue until its six messages came back, with long polling; the 30 s deadline is only the safety net.
+- **Verification:** 144 runs of the `stream` binary, 24 processes at once with the `backup` and `stream_cluster` binaries beside them: no failure.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-05 | Found in a full run; reproduced under load (5 of 24); the test fixed; 144 runs with no failure. |
+
+## KI-044: An exclusion measured from after a shutdown that took seconds
+
+**Status:** Fixed · **Found on:** 2026-12-05 · **Fixed on:** 2026-12-05
+
+- **Test:** `tests/backup.rs::an_unreachable_node_with_a_fresh_heartbeat_is_not_excluded_until_the_heartbeat_expires` (UC-BKP-020, UC-BKP-021).
+- **Symptom:** `the exclusion waited for the heartbeat to expire (82.252ms)`: 4 failures in 20 runs of the whole `backup` binary, 4 processes at once, on Windows.
+- **Cause (confirmed):** in the test. It counted the 900 ms from after `shutdown()` returned, but the heartbeat of the node stops during the shutdown, which on the loaded machine took up to 2.7 s (about 10 ms with no load): by the time it returned, the heartbeat had often expired already. Measured with temporary output: from before the shutdown the exclusion always took at least 1.47 s (`backup.dead-after` is 1.5 s in the test).
+- **Fix (2026-12-05):** the test measures no time: the node emits `taba.backup.exclusion_released` when a held exclusion goes on, and the test waits for it with `liveness=dead`. The first fix of the same day (counting the time from before the shutdown) still depended on the clock and was replaced.
+- **Verification:** with the signal, 20 runs of the `backup` binary, 4 processes at once: no failure.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-05 | Found while repeating the backup tests under load; cause measured; the test fixed; 20 runs with no failure. |
+| 2026-12-05 | The measured time replaced by the event `taba.backup.exclusion_released`; 20 runs with no failure. |
 
 ## KI-043: An unknown delivery tag that the Rust driver saw as accepted
 
@@ -760,6 +813,9 @@ The lessons learned from all the issues are in [36a-known-issues.md](36a-known-i
 
 ## Sources and evidence
 
+- KI-046: `crates/taba-node/tests/common/cluster.rs` (`eventually_some`, `eventually_collect`), `crates/taba-node/tests/chaos.rs`, `crates/taba-node/src/engine/messages/stats/mod.rs` (`longpoll_expired`), `crates/taba-node/src/storage/messages/excluded/tests.rs`.
+- KI-045: `crates/taba-node/tests/stream.rs` (the last reads of the session test).
+- KI-044: `crates/taba-node/tests/backup.rs` (the exclusion test).
 - KI-043: `connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs` (`barrier`, `closed_reason`), `connectors/gateway-contract-broker/scenarios/amqp/reference/consume.scn`; the log of run 47212686078.
 - KI-040: `connectors/gateway-contract/drivers/java/build-and-run.sh` (the Maven call), the Maven cache of the workflows; the log of the job `gateway-contract` on pull request #133.
 - The tests cited and `tests/common/cluster.rs` (`NO_VOTE`, `FAST`, `WAIT`, `TABA_TEST_LOG`).

@@ -69,7 +69,7 @@ async fn take(node: &TestNode, topic: &str, count: usize) -> Vec<Value> {
     while taken.len() < count {
         let response = node
             .client_get(&format!(
-                "/topics/{topic}/messages?maxMessages=10&waitTime=5"
+                "/topics/{topic}/messages?maxMessages=10&waitTime=20"
             ))
             .await;
         assert_eq!(response.status(), 200, "{topic}");

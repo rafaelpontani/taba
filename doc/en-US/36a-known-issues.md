@@ -13,6 +13,36 @@ sources: [.github/workflows/release.yml, .github/workflows/codeql.yml, crates/ta
 
 This file holds the sections of the issues that are **open** (`Open` or `Reopened`). Their index, where each file is and the pattern of a section are in [36-known-issues.md](36-known-issues.md); the fixed ones are in [36f-known-issues.md](36f-known-issues.md).
 
+## KI-048: A copy that does not learn of a delivery on a plain queue
+
+**Status:** Open · **Found on:** 2026-12-05 · **Fixed on:** —
+
+- **Test:** `batch.rs` › `on_a_plain_queue_the_owner_delivers_alone_and_the_other_nodes_learn_of_the_delivery_after` (UC-ENT-032).
+- **Symptom:** `waited 60 s for: every copy knows the delivery`; the three nodes stay alive, with the sweeps in the log.
+- **Cause:** not identified. The reading that fits, not confirmed: the delivery notice the owner sends afterwards (D199) reaches a replica before the commit of the publication (the quorum is 2 of 3), is dropped and nothing sends it again. If so, a replica that took the message over would deliver it again (which "at least once" allows).
+- **Next step:** run `docker/hang-hunt.sh batch on_a_plain_queue` and log, on each node, the arrival of the commit and of the delivery notice.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-05 | Failed in a full run of `cargo test -p taba-node` on Windows and in 1 of 5 runs in a row of the `batch` file (in the other 4 the 10 tests passed in 3 s). |
+
+## KI-047: The first produce of the Go driver on Kafka 3.9 right after creating a topic
+
+**Status:** Open · **Found on:** 2026-12-05 · **Fixed on:** —
+
+- **Test:** `connectors/gateway-contract-broker/run.sh --protocol kafka --target reference --version 3.9 go` (Kafka gateway contract, reference target: Apache Kafka, without Taba), variant `go-current` (franz-go 1.20.5).
+- **Symptom:** 31 of 41 lines passed. `produce-fetch.scn:3` and `groups.scn:4`, the first produce after a `createTopic`, failed with `record failed after being retried too many times`; the other 8 failures follow from it (the lost record shifts offsets and values). The same driver on Kafka 4.1, in the same run, passed all 41.
+- **Cause:** not identified. The reading that fits, not confirmed: the broker has not published the leader of the new partition yet, and the 10 retries (`RecordRetries(10)`) run out before it does.
+- **Next step:** on the next failure, turn the franz-go log on in the driver to see the error of each attempt; if it is the leader not published yet, the driver's `createTopic` will wait for the metadata to show the leader of every partition.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-05 | Failed in a full local run of the reference target; 3 runs in a row of only the Go driver on Kafka 3.9 passed (41/41). |
+
 ## KI-042: The verification of a release and CodeQL stopped by the API rate limit of the repository
 
 **Status:** Open · **Found on:** 2026-12-03 · **Fixed on:** —

@@ -4,8 +4,6 @@
 
 mod common;
 
-use std::time::Duration;
-
 use serde_json::{Value, json};
 
 use common::cluster::{NO_VOTE, QUIET, TestCluster, eventually, eventually_async, signals_of};
@@ -52,8 +50,7 @@ async fn publish(node: &TestNode, topic: &str, body: Value) -> String {
 }
 
 async fn consume_all(node: &TestNode, topic: &str, expected: usize) -> Vec<Value> {
-    let mut got: Vec<Value> = Vec::new();
-    for _ in 0..80 {
+    common::cluster::eventually_collect("the deliveries", expected, || async move {
         let response = node
             .client
             .get(node.client_url(&format!(
@@ -64,13 +61,9 @@ async fn consume_all(node: &TestNode, topic: &str, expected: usize) -> Vec<Value
             .unwrap();
         assert_eq!(response.status(), 200, "{:?}", response.text().await);
         let body: Value = response.json().await.unwrap();
-        got.extend(body["messages"].as_array().cloned().unwrap_or_default());
-        if got.len() >= expected {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    got
+        body["messages"].as_array().cloned().unwrap_or_default()
+    })
+    .await
 }
 
 /// UC: UC-DRN-007, UC-DRN-008, UC-DRN-011, UC-DRN-012, UC-FRZ-006, UC-FWD-001, UC-FWD-004, UC-FWD-009

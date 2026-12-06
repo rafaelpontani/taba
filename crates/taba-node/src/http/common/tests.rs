@@ -54,6 +54,12 @@ fn app() -> Router {
         clock: clock.clone(),
         backup: None,
         topics,
+        streams: crate::engine::log::Streams::new(
+            std::path::Path::new("unused"),
+            "n".into(),
+            crate::engine::log::StreamRules::default(),
+            clock.clone(),
+        ),
         messages,
         node,
         drain,

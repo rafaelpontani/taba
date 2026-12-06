@@ -235,11 +235,16 @@ pub struct RunningNode {
     /// The AMQP port and the AMQP TLS port, if `gateway.amqp.enabled` (the TLS one only with a certificate).
     amqp_addr: Option<SocketAddr>,
     amqps_addr: Option<SocketAddr>,
+    /// The Kafka port and the Kafka TLS port, if `gateway.kafka.enabled` (the TLS one only with a certificate).
+    kafka_addr: Option<SocketAddr>,
+    kafkas_addr: Option<SocketAddr>,
     cancel: CancellationToken,
     tasks: JoinSet<io::Result<()>>,
     drain: Arc<DrainController>,
     /// The message engine: when the node stops, it lets go of the topic databases.
     messages: Arc<Messages>,
+    /// The stream engine: when the node stops, its partitions go to disk and their files are let go.
+    streams: Arc<crate::engine::log::Streams>,
     /// `drain.on-stop`: on stopping, the in-memory messages go to disk.
     drain_on_stop: bool,
     /// The manager of this node's volatile queues (only in a cluster).
@@ -264,6 +269,11 @@ impl RunningNode {
     /// The node in the cluster; only exists in `mode=production` with a `Transport`.
     pub fn cluster(&self) -> Option<&Arc<ClusterService>> {
         self.cluster.as_ref()
+    }
+
+    /// The engine of the `stream` topics (doc 53).
+    pub fn streams(&self) -> &Arc<crate::engine::log::Streams> {
+        &self.streams
     }
 
     /// The `id`s of the volatile queues this node manages right now (doc 15, section 14.5); empty outside
@@ -318,6 +328,16 @@ impl RunningNode {
         self.amqps_addr
     }
 
+    /// The Kafka port actually opened; `None` with `gateway.kafka.enabled` off.
+    pub fn kafka_addr(&self) -> Option<SocketAddr> {
+        self.kafka_addr
+    }
+
+    /// The Kafka TLS port actually opened; `None` without `gateway.kafka.tls.cert-file`.
+    pub fn kafkas_addr(&self) -> Option<SocketAddr> {
+        self.kafkas_addr
+    }
+
     /// This node's S3 backup; `None` without `backup.s3.bucket`.
     pub fn backup(&self) -> Option<&Arc<Backup>> {
         self.backup.as_ref()
@@ -352,6 +372,8 @@ impl RunningNode {
         // The engine and the cluster hold each other, so the files would stay open until the process ends: a node
         // started on the same disk in the same process (the tests) could not move them.
         self.messages.release_files();
+        let streams = self.streams.clone();
+        let _ = tokio::task::spawn_blocking(move || streams.close()).await;
     }
 }
 
@@ -403,6 +425,24 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
                 gateway::connection::tls_acceptor(cert, key).map_err(NodeError::Gateway)?;
             Some((
                 bind("of the AMQP TLS gateway", deps.bind_ip, amqp.tls_port).await?,
+                acceptor,
+            ))
+        }
+        _ => None,
+    };
+    // The Kafka gateway: its own port, and a TLS one with a certificate (doc 39).
+    let kafka = &config.gateway.kafka;
+    let kafka_listener = if kafka.enabled {
+        Some(bind("of the Kafka gateway", deps.bind_ip, kafka.port).await?)
+    } else {
+        None
+    };
+    let kafkas = match (kafka.enabled, &kafka.tls_cert_file, &kafka.tls_key_file) {
+        (true, Some(cert), Some(key)) => {
+            let acceptor =
+                gateway::connection::tls_acceptor(cert, key).map_err(NodeError::Gateway)?;
+            Some((
+                bind("of the Kafka TLS gateway", deps.bind_ip, kafka.tls_port).await?,
                 acceptor,
             ))
         }
@@ -489,12 +529,45 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
             shared.set_failed();
         }));
     }
+    let streams = crate::engine::log::Streams::new(
+        &config.storage.dir,
+        shared.node_id(),
+        crate::engine::log::StreamRules::from_config(&config),
+        deps.clock.clone(),
+    );
+    {
+        let shared = shared.clone();
+        streams.on_failure(Arc::new(move || {
+            tracing::error!("disk full or corrupt stream segment: the node goes to `failed`");
+            shared.set_failed();
+        }));
+        // A new or grown stream: the replicas' fetchers look again at once.
+        let weak = Arc::downgrade(&streams);
+        topics.on_event(Arc::new(move |event| {
+            if let crate::engine::topics::TopicEvent::Saved(definition) = event
+                && definition.stream().is_some()
+                && let Some(streams) = weak.upgrade()
+            {
+                streams.topics_changed();
+            }
+        }));
+        // The partitions go with the topic.
+        let weak = Arc::downgrade(&streams);
+        topics.on_removed(Arc::new(move |names| {
+            if let Some(streams) = weak.upgrade() {
+                for name in names {
+                    streams.remove_topic(name);
+                }
+            }
+        }));
+    }
     let drain = DrainController::new(
         shared.clone(),
         messages.clone(),
         deps.clock.clone(),
         config.drain.timeout,
     );
+    drain.set_streams(streams.clone());
 
     let addr_of = |l: &TcpListener| {
         l.local_addr().map_err(|source| NodeError::Bind {
@@ -551,6 +624,10 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
             (version_store, Vec::new()),
         )
     });
+    if let Some((service, _)) = &cluster_node {
+        // The streams' partitions live on the ring and replicate by fetch (doc 53).
+        crate::cluster::streams::attach(service, &streams, config.write.commit_timeout);
+    }
     // The optional S3 backup: without `backup.s3.bucket` none of this exists and the node is the usual one.
     let backup_parts = match (&config.backup.s3, &cluster_node) {
         (Some(s3), Some((service, _))) => {
@@ -568,6 +645,7 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
                 disk: disk_store,
                 topics: topics.clone(),
                 tokens: auth.tokens.clone(),
+                streams: streams.clone(),
                 clock: deps.clock.clone(),
                 shared: shared.clone(),
                 topology,
@@ -596,6 +674,7 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         backup: backup.clone(),
         topics,
         messages,
+        streams: streams.clone(),
         drain: drain.clone(),
         cluster: cluster_node.as_ref().map(|(service, _)| service.clone()),
         replicated: attached.as_ref().map(|a| a.replication.messages.clone()),
@@ -767,6 +846,64 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
             });
         }
     }
+    let (mut kafka_addr, mut kafkas_addr) = (None, None);
+    let mut kafka_tasks = Vec::new();
+    if kafka_listener.is_some() || kafkas.is_some() {
+        let settings = &config.gateway.kafka;
+        let limits = gateway::connection::Limits {
+            max_connections: settings.max_connections,
+            accept_rate: settings.accept_rate,
+            drain_timeout: config.drain.timeout,
+            node: shared.node_id(),
+        };
+        let messages = state.messages.clone();
+        let draining: Arc<dyn Fn() -> bool + Send + Sync> =
+            Arc::new(move || messages.is_draining());
+        let listeners = [
+            kafka_listener.map(|l| (l, None, settings.advertised_address.clone())),
+            kafkas.map(|(l, a)| (l, Some(a), settings.tls_advertised_address.clone())),
+        ];
+        for (listener, tls, advertised) in listeners.into_iter().flatten() {
+            let addr = addr_of(&listener)?;
+            if tls.is_some() {
+                kafkas_addr = Some(addr);
+            } else {
+                kafka_addr = Some(addr);
+            }
+            // Without an advertised address: the address listened on, or `localhost` when it is every address.
+            let (host, port) = advertised
+                .as_deref()
+                .and_then(gateway::kafka::split_address)
+                .unwrap_or_else(|| {
+                    let host = if addr.ip().is_unspecified() {
+                        "localhost".to_owned()
+                    } else {
+                        addr.ip().to_string()
+                    };
+                    (host, addr.port())
+                });
+            let protocol = Arc::new(gateway::kafka::Kafka::new(
+                gateway::backend::Backend::new(client_router.clone()),
+                state.streams.clone(),
+                state.auth.clone(),
+                gateway::kafka::Settings {
+                    advertised_host: host,
+                    advertised_port: port,
+                    max_request_bytes: usize::try_from(settings.max_request_bytes)
+                        .unwrap_or(usize::MAX),
+                    max_inflight: settings.max_inflight,
+                    auto_create_topics: settings.auto_create_topics,
+                    auth_enabled: state.auth.enabled,
+                    dead_letter_suffix: config.topics.dead_letter_suffix.clone(),
+                },
+            ));
+            let (limits, draining, cancel) = (limits.clone(), draining.clone(), cancel.clone());
+            kafka_tasks.push(async move {
+                gateway::connection::serve(listener, protocol, limits, tls, draining, cancel).await;
+                Ok(())
+            });
+        }
+    }
     serve(client, client_router, client_addr.port(), None);
     serve(
         operations,
@@ -789,6 +926,9 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         );
     }
     for task in amqp_tasks {
+        tasks.spawn(task);
+    }
+    for task in kafka_tasks {
         tasks.spawn(task);
     }
     if let Some(store) = tls.clone() {
@@ -862,6 +1002,77 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         let (cancel, node) = (cancel.clone(), shared.node_id());
         tasks.spawn(async move {
             sweeper.run_sweeper(cancel, node).await;
+            Ok(())
+        });
+    }
+    {
+        // The streams' periodic work: the groups' offsets every `stream.commit.interval`, the retention every
+        // `stream.retention.interval` and, with `stream.flush.interval`, the `fsync`.
+        let (cancel, streams, topics) = (cancel.clone(), streams.clone(), state_topics.clone());
+        let (clock, rules) = (deps.clock.clone(), streams.rules().clone());
+        tasks.spawn(async move {
+            let mut ticker = tokio::time::interval(rules.commit_interval);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let (mut last_retention, mut last_flush) =
+                (tokio::time::Instant::now(), tokio::time::Instant::now());
+            loop {
+                tokio::select! {
+                    () = cancel.cancelled() => return Ok(()),
+                    _ = ticker.tick() => {}
+                }
+                let now = tokio::time::Instant::now();
+                let retention = now.duration_since(last_retention) >= rules.retention_interval;
+                let flush = rules
+                    .flush_interval
+                    .is_some_and(|every| now.duration_since(last_flush) >= every);
+                if retention {
+                    last_retention = now;
+                }
+                if flush {
+                    last_flush = now;
+                }
+                let (streams, topics) = (streams.clone(), topics.clone());
+                let now_ms = clock.now_millis();
+                let _ = tokio::task::spawn_blocking(move || {
+                    streams.maintain(
+                        &|name| topics.definition(name).map(Arc::new),
+                        now_ms,
+                        retention,
+                        flush,
+                    );
+                })
+                .await;
+            }
+        });
+    }
+    {
+        // The compacted streams (D327): apart from the other periodic work, because a pass may take long.
+        let (cancel, streams, topics) = (cancel.clone(), streams.clone(), state_topics.clone());
+        let (clock, every) = (deps.clock.clone(), streams.rules().compaction_interval);
+        tasks.spawn(async move {
+            let mut ticker = tokio::time::interval(every);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            ticker.reset();
+            loop {
+                tokio::select! {
+                    () = cancel.cancelled() => return Ok(()),
+                    _ = ticker.tick() => {}
+                }
+                let (streams, topics) = (streams.clone(), topics.clone());
+                let now_ms = clock.now_millis();
+                let _ = tokio::task::spawn_blocking(move || {
+                    streams.compact(&|name| topics.definition(name).map(Arc::new), now_ms);
+                })
+                .await;
+            }
+        });
+    }
+    if cluster_node.is_some() {
+        let (cancel, streams, topics) = (cancel.clone(), streams.clone(), state_topics.clone());
+        tasks.spawn(async move {
+            streams
+                .run_fetchers(Arc::new(move || topics.streams()), cancel)
+                .await;
             Ok(())
         });
     }
@@ -962,6 +1173,7 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         cluster = %cluster_addr,
         gateway = ?gateway_addr,
         amqp = ?amqp_addr,
+        kafka = ?kafka_addr,
         "node is up"
     );
     Ok(RunningNode {
@@ -975,10 +1187,13 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         gateway_addr,
         amqp_addr,
         amqps_addr,
+        kafka_addr,
+        kafkas_addr,
         cancel,
         tasks,
         drain,
         messages: state_messages,
+        streams,
         drain_on_stop: config.drain.on_stop,
         volatile,
         otlp,
