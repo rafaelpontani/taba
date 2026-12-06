@@ -10,7 +10,7 @@
 
 O **Taba** é uma **suíte de mensageria feita para ser eficiente**: filas (como o SQS), filas FIFO, pub/sub (como o SNS) e streams (como o Kafka) na mesma API HTTP, a partir de **uma única imagem Docker** e **sem dependências externas** (sem coordenador, sem banco de dados, sem broker à parte). Ele **se gerencia sozinho**: adicione um nó e o cluster se rebalanceia; retire um e ele entrega o seu trabalho antes de sair, sem downtime; um nó que falha é excluído por votação e volta sozinho. Toda mensagem é replicada entre os nós e mantida em memória, com **backup contínuo no S3**. Vêm junto um **Helm chart**, uma **interface de terminal** e pacotes publicados.
 
-**Traga o código que você já tem.** Uma aplicação escrita para o **AWS SDK (SQS e SNS)**, para um **client de RabbitMQ (AMQP 0-9-1)** ou para um **client do Kafka** roda no Taba **sem mudar o código**: mudam o endereço e as configurações da conexão ([como](#mantenha-o-seu-código-sqs-sns-e-clients-de-rabbitmq)).
+**Traga o código que você já tem.** Uma aplicação escrita para o **AWS SDK (SQS e SNS)**, para um **client de RabbitMQ (AMQP 0-9-1)** ou para um **client do Kafka** roda no Taba **sem mudar o código**: mudam o endereço e as configurações da conexão ([como](#mantenha-o-seu-código-sqs-sns-e-clients-de-rabbitmq-e-kafka)).
 
 O objetivo é fazer o trabalho de um broker de mensagens com **poucos recursos**: pouca CPU e memória por mensagem, poucas máquinas e pouco tempo gasto para operar. Se você quer fugir da cobrança por mensagem, de um cluster de brokers para operar ou da dependência de uma nuvem, o Taba é para você.
 
@@ -23,7 +23,7 @@ O Taba é antes de tudo um **broker de mensagens** (filas, FIFO, pub/sub e strea
 
 Use os streams pela API nativa, por **clients do Kafka** (pelo [gateway Kafka](doc/pt-BR/39-gateway.md#kafka)) ou como **filas stream do RabbitMQ** por AMQP 0-9-1 ([como](doc/pt-BR/39-gateway.md#filas-do-tipo-stream)). Eles são novos e têm limites: sem compressão e sem transações, sem processamento de streams próprio, e as operações de stream só em parte dos conectores ([os limites](doc/pt-BR/53-streams.md#limites-e-o-que-ainda-não-foi-feito)).
 
-Os números de filas deste README comparam o Taba com brokers de mensagens; um stream é outro trabalho, medido contra o Kafka no [guia de benchmark](doc/pt-BR/38-benchmarks.md#pelo-gateway-kafka).
+Os números de [Desempenho](#desempenho) são de streams, pelo gateway Kafka; as filas contra o RabbitMQ e o NATS, e os clusters de três nós, estão no [guia do benchmark](doc/pt-BR/38-benchmarks.md#resultados).
 
 ## Em resumo
 
@@ -35,11 +35,11 @@ Os números de filas deste README comparam o Taba com brokers de mensagens; um s
 | **Durabilidade** | Cada mensagem é confirmada por um **quorum** de nós (3 cópias por padrão) e copiada **continuamente para o S3** (AWS, SeaweedFS, MinIO, Ceph...) |
 | **Implantação** | Uma imagem Docker (58 MB), Docker Compose ou o **Helm chart** em `oci://ghcr.io/rafaelpontani/charts/taba` |
 | **Operação** | `taba-cli`, uma linha de comando com **interface de terminal em tela cheia** (saúde do cluster, tópicos, gráficos das filas), além de métricas Prometheus e OpenTelemetry |
-| **Compatibilidade** | Aplicações escritas para o **AWS SDK (SQS e SNS)**, para um **client de RabbitMQ (AMQP 0-9-1)** ou para um **[client do Kafka](doc/pt-BR/39-gateway.md#kafka)** se conectam sem mudar o código ([SQS e SNS](#use-o-aws-sdk-sem-mudar-o-seu-código), [AMQP 0-9-1](#use-um-client-de-rabbitmq-amqp-0-9-1)) |
+| **Compatibilidade** | Aplicações escritas para o **AWS SDK (SQS e SNS)**, para um **client de RabbitMQ (AMQP 0-9-1)** ou para um **client do Kafka** se conectam sem mudar o código ([SQS e SNS](#use-o-aws-sdk-sem-mudar-o-seu-código), [AMQP 0-9-1](#use-um-client-de-rabbitmq-amqp-0-9-1), [Kafka](#use-um-client-do-kafka)) |
 | **Clientes** | HTTP simples, de qualquer linguagem; conectores prontos para **Java, C#/.NET, Python, PHP, Ruby, Node.js, Go e Rust** (publicados no crates.io, nuget.org, npm, PyPI, RubyGems, Maven Central e Go module proxy: [pacotes oficiais](#pacotes-oficiais)), todos sem dependências, além de um driver para o [OpenMessaging Benchmark](connectors/omb/README.md) |
 | **Licença** | Servidor AGPLv3, conectores Apache-2.0 |
 
-## Mantenha o seu código: SQS, SNS e clients de RabbitMQ
+## Mantenha o seu código: SQS, SNS e clients de RabbitMQ e Kafka
 
 Trocar de broker costuma significar reescrever cada produtor e cada consumidor. Trocar para o Taba não: o nó fala os protocolos que as suas aplicações já usam, e toda fila ou stream que elas criam é um tópico comum do Taba, replicada por quórum e com backup no S3.
 
@@ -47,7 +47,7 @@ Trocar de broker costuma significar reescrever cada produtor e cada consumidor. 
 |---|---|---|
 | **Amazon SQS e SNS**, pelo AWS SDK (C#, Java, Python, Node.js, Go, Rust) | `AWS_ENDPOINT_URL_SQS=http://taba:9324` | O endpoint e a chave de acesso ([como](#use-o-aws-sdk-sem-mudar-o-seu-código)) |
 | **RabbitMQ**, por um client AMQP 0-9-1 (`RabbitMQ.Client`, `amqp-client`, `pika`, `amqplib`, `amqp091-go`, `lapin`) | `amqp://qualquer-usuario:<token>@taba:5672/` | A URI; a senha é um token do Taba ([como](#use-um-client-de-rabbitmq-amqp-0-9-1)) |
-| **Kafka**, pelos clients nativos | `bootstrap.servers=taba:9092`, `compression.type=none` | O endereço, SASL/PLAIN com um token do Taba, sem compressão e sem transações ([como](doc/pt-BR/39-gateway.md#kafka)) |
+| **Kafka**, pelos clients nativos | `bootstrap.servers=taba:9092`, `compression.type=none` | O endereço, SASL/PLAIN com um token do Taba, sem compressão e sem transações ([como](#use-um-client-do-kafka)) |
 | Nada ainda | `http://taba:8080`, ou um conector em oito linguagens | Você começa pela API nativa ([como](#experimente-em-um-minuto)) |
 
 - **Mais rápido que o broker que ele substitui.** Nos mesmos 4 núcleos, uma aplicação de RabbitMQ publicando pelo gateway AMQP do Taba chegou a **21 mil mensagens por segundo, 1,5 vez o próprio RabbitMQ** (13,9 mil), com p99 menor a 10 mil por segundo ([a medição](doc/pt-BR/38-benchmarks.md#pelo-gateway-amqp)).
@@ -76,17 +76,11 @@ Amazon SQS, Amazon SNS e RabbitMQ são marcas dos seus donos; o Taba não tem v�
 
 ## Desempenho
 
-Medido com o [OpenMessaging Benchmark](https://github.com/openmessaging/benchmark) contra o RabbitMQ (fila de quórum), um broker da mesma classe, numa máquina só, com os mesmos limites de CPU e memória para os dois e toda escrita confirmada depois do `fsync`: um nó com 4 núcleos e 3 GB, e um cluster de três nós com 2 núcleos e 1,5 GB cada. Mensagens de 1 KB, cada uma consumida e confirmada.
+O Taba (streams, pelo gateway Kafka) contra o Kafka 3.8 e o RabbitMQ 3.13, medidos com o [OpenMessaging Benchmark](https://github.com/openmessaging/benchmark): um nó com 4 núcleos e 3 GB, os mesmos limites para todos, mensagens de 1 KB.
 
-![Vazão máxima, mensagens de 1 KB: Taba 29 mil mensagens por segundo em um nó e 10 mil em três nós; RabbitMQ 15 mil e 5,6 mil](doc/diagrams/img/pt-BR/bench-throughput.svg)
+![Taba, Kafka e RabbitMQ em um nó. Vazão máxima: 141 mil, 182 mil e 13,9 mil mensagens por segundo. A 10.000 mensagens por segundo: latência (p50) 1 ms, 2 ms e 612 ms; CPU 0,43, 1,48 e 2,50 núcleos; memória máxima 135 MB, 1.323 MB e 958 MB. Memória parado: 22 MB, 271 MB e 199 MB. Subida de um nó: 3 s, 19 s e 13 s. Destaques: 3 a 6 vezes menos CPU, 7 a 10 vezes menos memória no pico, 3 s para subir um nó, 10 vezes a vazão do RabbitMQ](doc/diagrams/img/pt-BR/bench-overview.svg)
 
-![Latência ponta a ponta a 10.000 mensagens por segundo: Taba p50 2 ms e p99 17 ms em um nó, p50 232 ms e p99 1,5 s em três nós; RabbitMQ p50 517 ms e p99 1 s em um nó, p50 1,2 s e p99 2 s em três nós](doc/diagrams/img/pt-BR/bench-latency.svg)
-
-- **Vazão:** o Taba consome **2 vezes** mais mensagens por segundo que o RabbitMQ em um nó (29.200 contra 14.800) e **1,8 vez** em três nós (10.000 contra 5.600).
-- **Latência:** a 10.000 mensagens por segundo fixas, uma mensagem leva **2 ms** (p50) da publicação à entrega em um nó, contra 517 ms; em três nós, 232 ms contra 1,2 s, e ali o RabbitMQ não acompanha a taxa (5.900 por segundo).
-- **Memória parada:** 21 MB em um nó e 87 MB nos três nós, contra 227 MB e 534 MB.
-
-O NATS JetStream, o outro broker da mesma classe, também está na rodada, com a mesma garantia (`sync_interval: always`, um fsync por mensagem): nesta máquina ele falha acima de cerca de 380 mensagens por segundo, porque cada fsync trava o servidor e o cliente desiste depois de 2 s, então os gráficos o deixam fora das barras e dizem isso. São números de uma rodada local (2026-11-03, um notebook; três rodadas do Taba em três nós na taxa máxima, com a mediana), úteis para comparar os sistemas entre si, não como números absolutos. Todos os gráficos, o método e como rodar você mesmo estão no [guia do benchmark](doc/pt-BR/38-benchmarks.md#resultados).
+Rodada num notebook, com os mesmos limites para todos: indica a ordem de grandeza. [Números completos, limitações e como reproduzir →](doc/pt-BR/38-benchmarks.md#resultados)
 
 ## Veja funcionando
 
@@ -161,7 +155,7 @@ Sistemas da mesma classe, os brokers de mensagens (os streams são [outro trabal
 
 **Minha aplicação que usa RabbitMQ pode usar o Taba?** Sim, com o gateway AMQP 0-9-1 do nó: você aponta a URI de conexão para o Taba, com um token do Taba como senha, e mantém o código ([como, com exemplos em seis linguagens](#use-um-client-de-rabbitmq-amqp-0-9-1)). Ele cobre filas de trabalho, exchanges `direct`, `fanout`, `topic` e `headers`, publisher confirms, dead-letter e TTL. Uma fila do Taba não mantém a ordem de uma fila do RabbitMQ, e prioridades e transações são recusadas; as filas stream são streams do Taba com uma partição. O `taba gateway check-amqp` avisa antes de você migrar.
 
-**Minha aplicação que usa Kafka pode usar o Taba?** Sim, com o gateway Kafka do nó, sobre os tópicos stream: você aponta o `bootstrap.servers` para o Taba, com um token do Taba como senha do SASL/PLAIN, e desliga a compressão. Transações são recusadas; o que é atendido está no [doc 39](doc/pt-BR/39-gateway.md#kafka).
+**Minha aplicação que usa Kafka pode usar o Taba?** Sim, com o gateway Kafka do nó, sobre os tópicos stream: você aponta o `bootstrap.servers` para o Taba, com um token do Taba como senha do SASL/PLAIN, e desliga a compressão ([como, com exemplos](#use-um-client-do-kafka)). Transações são recusadas; o que é atendido está no [doc 39](doc/pt-BR/39-gateway.md#kafka).
 
 **Está em produção?** Sim. Toda versão é publicada no Docker Hub, GHCR, crates.io, nuget.org, npm, PyPI, RubyGems, Maven Central, Go module proxy, registries do Terraform e do OpenTofu e GitHub Releases ([pacotes oficiais](#pacotes-oficiais)), assinada e com proveniência ([Verificando um release](#verificando-um-release)).
 
@@ -176,10 +170,10 @@ O que limita um cluster Taba é o hardware que você dá a ele, não um número 
 
 O que o Taba não faz:
 
-- **Não fala todo protocolo:** o Taba fala HTTP, **SQS e SNS** ([abaixo](#use-o-aws-sdk-sem-mudar-o-seu-código)), **AMQP 0-9-1** ([abaixo](#use-um-client-de-rabbitmq-amqp-0-9-1)) e **[Kafka](doc/pt-BR/39-gateway.md#kafka)**, cada gateway com os seus limites. MQTT, STOMP, AMQP 1.0 e o protocolo RabbitMQ Stream não são atendidos.
+- **Não fala todo protocolo:** o Taba fala HTTP, **SQS e SNS** ([abaixo](#use-o-aws-sdk-sem-mudar-o-seu-código)), **AMQP 0-9-1** ([abaixo](#use-um-client-de-rabbitmq-amqp-0-9-1)) e **Kafka** ([abaixo](#use-um-client-do-kafka)), cada gateway com os seus limites. MQTT, STOMP, AMQP 1.0 e o protocolo RabbitMQ Stream não são atendidos.
 - **Não é uma plataforma de processamento de streams:** os streams guardam e releem registros ([Filas e streams](#filas-e-streams)), mas não há transações, compressão nem processamento dos registros no servidor.
 - **Fora do escopo por enquanto:** interface web, autenticação avançada (OAuth/OIDC) e multirregião.
-- **Ainda por vir:** os pacotes dos conectores Java, Node.js, Python, Go, PHP e Ruby (hoje os arquivos do Node.js, Python, Ruby, Java e PHP vão anexados a cada [Release](https://github.com/rafaelpontani/taba/releases) e o Go é lido do repositório: [como instalar](doc/pt-BR/21-conectores.md#usar-os-conectores-antes-de-publicados)). Veja o [roadmap](doc/pt-BR/32-roadmap.md) e os [problemas conhecidos](doc/pt-BR/36-problemas-conhecidos.md).
+- **Ainda por vir:** o conector PHP no Packagist (hoje o pacote dele vai anexado a cada [Release](https://github.com/rafaelpontani/taba/releases)). Veja o [roadmap](doc/pt-BR/32-roadmap.md) e os [problemas conhecidos](doc/pt-BR/36-problemas-conhecidos.md).
 
 ## Desenvolva em um nó
 
@@ -253,11 +247,11 @@ Qualquer parâmetro do nó vai em `config`, num arquivo de values (por exemplo `
 
 ## A API em quatro chamadas
 
-Tudo é HTTP. O contrato formal (OpenAPI) ainda não está definido; as chamadas abaixo estão descritas na [referência da API de cliente](doc/pt-BR/16-api-cliente.md).
+Tudo é HTTP. O contrato formal é o documento OpenAPI [openapi/client.json](openapi/client.json), gerado das rotas e navegável no [site](https://rafaelpontani.github.io/taba/pt-BR/api/client); as chamadas abaixo estão descritas na [referência da API de cliente](doc/pt-BR/16-api-cliente.md).
 
 | O que você quer | Chamada |
 |---|---|
-| Criar um tópico (Fila ou Distribuidor) | `POST /topics` |
+| Criar um tópico (Fila, Distribuidor ou Stream) | `POST /topics` |
 | Publicar uma mensagem | `POST /topics/{topic}/messages` |
 | Receber mensagens (long polling de até 20 s) | `GET /topics/{topic}/messages` |
 | Confirmar o consumo (ack) | `DELETE /topics/{topic}/messages/{id}` |
@@ -382,8 +376,6 @@ resource "taba_token" "orders_app" {
 **Provider Pulumi.** O [`connectors/pulumi`](connectors/pulumi/README.md) é o mesmo provider para o Pulumi, com SDKs para TypeScript/JavaScript, Python, .NET e Go (`pulumi-taba`, `pulumi-taba`, `Taba.Pulumi` e um módulo Go): filas, distribuidores e tokens de acesso como código, com `preview`, detecção de desvio, import e o mesmo `forceDestroy` e `createOrUpdate`. É publicado no npm, PyPI, nuget.org e Go module proxy e empacotado em cada [Release](https://github.com/rafaelpontani/taba/releases) ([o guia](doc/pt-BR/41-pulumi.md)).
 
 As outras linguagens (C e C++ ficam adiados, sem data) usam o próprio cliente HTTP. O desenho está no [guia dos conectores](doc/pt-BR/21-conectores.md).
-
-> As versões base são propostas e podem mudar até serem confirmadas (pendência D68, veja as [pendências](doc/pt-BR/31-pendencias.md)).
 
 ## Use o AWS SDK sem mudar o seu código
 
@@ -629,6 +621,101 @@ Antes de mover um RabbitMQ que já roda, confira as definições dele:
 ```bash
 rabbitmqctl export_definitions /tmp/definitions.json
 docker run --rm -v /tmp/definitions.json:/definitions.json rafaelpontani/taba gateway check-amqp /definitions.json
+```
+
+## Use um client do Kafka
+
+Uma aplicação escrita para o **Kafka** pode rodar no Taba **mudando só as configurações da conexão**. O nó tem um gateway que fala o protocolo do Kafka sobre os [tópicos stream](doc/pt-BR/53-streams.md): um tópico do Kafka é um stream do Taba, particionado, replicado por quórum, lido por offset ou por grupos de consumidores e com backup no S3. Um registro produzido por um client do Kafka é lido por um consumidor nativo do stream, e o contrário também, porque o stream guarda o lote byte a byte. O gateway faz parte do nó e da imagem, **desligado por padrão** (`gateway.kafka.enabled`), na porta `9092`, e a senha é um **token do Taba**:
+
+```
+bootstrap.servers=taba.example.com:9092
+security.protocol=SASL_PLAINTEXT          # SASL_SSL por um balanceador com TLS
+sasl.mechanism=PLAIN
+sasl.jaas.config=... username="qualquer" password="<token do Taba>";
+compression.type=none
+```
+
+**Vantagens**
+- **Sem mudar o código, sem client novo:** `kafka-clients` 3.x e 4.x (Java), `Confluent.Kafka` (C#), `rdkafka` (Rust), `franz-go` (Go), `kafka-python` e `kafkajs` (Node.js) rodam os mesmos cenários contra o Taba e contra o Apache Kafka 3.9 e 4.1 nos [testes de contrato dos brokers](connectors/gateway-contract-broker/README.md).
+- **Poucos recursos:** num nó com 4 núcleos e 3 GB, o Taba usa **2,7 vezes menos CPU** que o Kafka para uma vazão próxima da dele, **22 MB de memória parado contra 271 MB**, e um nó fica pronto em **3 s contra 19 s** ([Desempenho](#desempenho)).
+- **Nenhum broker para operar:** sem controladores e sem líderes de partição para mover por comando. As partições de um stream ficam no anel de hash como qualquer tópico, e o cluster as move quando um nó entra ou sai.
+- **Filas e streams no mesmo cluster:** os mesmos tokens, o mesmo `taba-cli`, as mesmas métricas e o mesmo backup no S3 para os dois.
+
+**Limitações** (todas no [doc 39](doc/pt-BR/39-gateway.md#diferenças-do-kafka))
+- **Sem compressão e sem transações:** um lote comprimido é recusado (use `compression.type=none`; o `franz-go` e alguns frameworks comprimem por padrão), e um `transactional.id` também. O produtor idempotente funciona.
+- **Um broker só nos metadados:** todo nó anuncia o endereço do balanceador (`gateway.kafka.advertised-address`), e qualquer nó atende qualquer partição.
+- **A divisão de um grupo é a do Taba** (partição `p` para o membro `p % n`): o assignor do client não escolhe.
+- `DescribeGroups`, `ListGroups`, `DescribeConfigs`, `DeleteRecords` e as APIs de ACL e de cota não são atendidas, então o `kafka-consumer-groups.sh` e ferramentas parecidas não funcionam. Um tópico só é criado automaticamente com `gateway.kafka.auto-create-topics`.
+- Só um stream é um tópico do Kafka: as filas e os distribuidores não aparecem por esta porta.
+
+### Rode com Kafka
+
+Com o [cluster do Docker Compose](#experimente-em-um-minuto) o gateway **já vem ligado**, em `localhost:9092` (o HAProxy na frente dos três nós), com o token raiz como senha. É só para experimentar:
+
+```bash
+docker compose up -d
+export TOKEN=$(docker compose run --rm --entrypoint cat taba-cli /secrets/root-token)   # Git Bash: prefixe MSYS_NO_PATHCONV=1
+docker compose run --rm taba-cli topic create orders --type stream --partitions 3
+```
+
+Ou um nó para desenvolvimento (sem autenticação, então sem as configurações de SASL; nunca deve ficar exposto a uma rede):
+
+```bash
+docker run -d --name taba-dev -p 8080:8080 -p 9092:9092 \
+  -e TABA_REPLICATION_FACTOR=1 -e TABA_GATEWAY_KAFKA_ENABLED=true -e TABA_GATEWAY_KAFKA_ADVERTISED_ADDRESS=localhost:9092 \
+  rafaelpontani/taba
+```
+
+Com o [chart do Helm](#rode-no-kubernetes-helm), `--set gateway.kafka.enabled=true` abre a porta nos pods e cria o Service `<release>-kafka`, que os nós anunciam; `gateway.kafka.advertisedAddress` dá no lugar dele o endereço externo de um `LoadBalancer`. Todas as chaves estão na [configuração](doc/pt-BR/22-configuracao.md) e no [chart](doc/pt-BR/34-chart-helm.md).
+
+### Conecte um client do Kafka
+
+Em todos os exemplos o tópico se chama `orders`: é o tópico do Kafka e também o nome do stream do Taba, criado acima.
+
+```python
+# Python (confluent-kafka)
+import os
+from confluent_kafka import Consumer, Producer
+
+conf = {"bootstrap.servers": "localhost:9092", "security.protocol": "SASL_PLAINTEXT",
+        "sasl.mechanism": "PLAIN", "sasl.username": "taba", "sasl.password": os.environ["TOKEN"]}
+producer = Producer({**conf, "compression.type": "none"})
+producer.produce("orders", key=b"customer-42", value=b'{"order": 9001}')
+producer.flush()
+
+consumer = Consumer({**conf, "group.id": "billing", "auto.offset.reset": "earliest"})
+consumer.subscribe(["orders"])
+record = consumer.poll(10)
+print(record.value())
+consumer.close()                                             # confirma o offset do grupo
+```
+
+```java
+// Java (org.apache.kafka:kafka-clients)
+Properties props = new Properties();
+props.put("bootstrap.servers", "localhost:9092");
+props.put("security.protocol", "SASL_PLAINTEXT");
+props.put("sasl.mechanism", "PLAIN");
+props.put("sasl.jaas.config", "org.apache.kafka.common.security.plain.PlainLoginModule required username=\"taba\" password=\"" + System.getenv("TOKEN") + "\";");
+props.put("compression.type", "none");
+try (Producer<String, String> producer = new KafkaProducer<>(props, new StringSerializer(), new StringSerializer())) {
+    producer.send(new ProducerRecord<>("orders", "customer-42", "hello")).get();
+}
+```
+
+```javascript
+// Node.js (kafkajs)
+import { Kafka } from "kafkajs";
+const kafka = new Kafka({ brokers: ["localhost:9092"], sasl: { mechanism: "plain", username: "taba", password: process.env.TOKEN } });
+const producer = kafka.producer();
+await producer.connect();
+await producer.send({ topic: "orders", messages: [{ key: "customer-42", value: "hello" }] });
+```
+
+E os mesmos registros sem nenhum client do Kafka, pela API nativa (ler uma partição não move nenhum offset):
+
+```bash
+taba-cli consume orders --partition 0 --from earliest
 ```
 
 ## Como funciona por dentro

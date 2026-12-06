@@ -4,7 +4,7 @@ resumo: "O benchmark comparativo local (bench/run.sh): o OpenMessaging Benchmark
 tipo: guia
 status: parcial
 verificado-em: 2026-12-06 @ 05972ae
-fontes: [bench/cluster-trend.sh, bench/profile.sh, bench/profile.awk, bench/run.sh, bench/remote.sh, bench/remote.env.example, bench/lib.sh, bench/report.mjs, bench/charts.mjs, doc/diagrams/scripts/generate-bench.mjs, bench/Dockerfile.runner, bench/run.test.mjs, bench/remote.test.mjs, bench/report.test.mjs, bench/test.sh, connectors/omb/OMB_VERSION]
+fontes: [bench/cluster-trend.sh, bench/profile.sh, bench/profile.awk, bench/run.sh, bench/remote.sh, bench/remote.env.example, bench/lib.sh, bench/report.mjs, bench/charts.mjs, doc/diagrams/scripts/generate-bench.mjs, doc/diagrams/scripts/generate-perf.mjs, bench/Dockerfile.runner, bench/run.test.mjs, bench/remote.test.mjs, bench/report.test.mjs, bench/test.sh, connectors/omb/OMB_VERSION]
 ---
 
 # Benchmarks
@@ -175,6 +175,8 @@ A memória máxima é o maior valor da soma dos contêineres do servidor na cél
 Em um nó o Kafka tem 29 % mais vazão máxima, usando 2,7 vezes a CPU do Taba. Em três nós o Taba tem mais vazão máxima e acompanha o workload com chaves, mas **a latência a 10.000 msg/s e no fan-out é várias vezes a do Kafka** ([PRB-156](31-pendencias.md)). A coluna `fsync` não foi medida. A CPU de três células de três nós do Taba não foi amostrada ([PRB-157](31-pendencias.md)).
 
 Os dados são `doc/diagrams/data/bench-results-kafka.json` (o `summary.json` da pasta) e os gráficos saem deles com `node doc/diagrams/scripts/generate-bench.mjs --set=kafka`. Nas células de três nós do Taba sem a CPU e a memória amostradas ([PRB-157](31-pendencias.md)), as barras de mensagens por núcleo e de memória faltam.
+
+A seção Desempenho do README (`bench-overview.svg`) põe os números de um nó do Taba e do Kafka desta rodada ao lado dos do RabbitMQ da [rodada do gateway AMQP](#pelo-gateway-amqp), como faz a home do site: quem a desenha é o `node doc/diagrams/scripts/generate-perf.mjs`, e os números dele são mantidos iguais aos da home.
 
 ![Vazão máxima](../diagrams/img/pt-BR/bench-kafka-throughput.svg)
 
