@@ -28,7 +28,7 @@ impl Memory {
 
 struct Wait;
 impl Waiting for Wait {
-    fn finish(self: Box<Self>, _delivered: bool) {}
+    fn finish(self: Box<Self>, _delivered: bool, _expired: bool) {}
 }
 
 fn message(body: String) -> Delivered {

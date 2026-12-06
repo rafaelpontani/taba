@@ -5,6 +5,7 @@ The same scenario, run against a real Taba by **every connector** (C#, Java, Nod
 ```
 connectors/contract/run.sh                # all eight, then the eight talking to each other
 connectors/contract/run.sh node python    # only these (no cross-language step)
+connectors/rust/contract/run.sh stream    # one connector, the stream scenario
 connectors/node/contract/run.sh           # one connector alone (starts its own node)
 ```
 
@@ -15,6 +16,7 @@ Needs Docker. `run.sh` starts **one Taba node** from the image `taba:local` (bui
 | Scenario | What |
 |---|---|
 | `scenarios/core.scn` (every connector) | topics (create, get, list, update, delete, the `404`/`409`/`400` errors); create or update with `PUT` (the outcome, what is left out going back to the default, `topic.immutable-mismatch`, `recreate` `if-empty` and `always`) and the `DELETE` with `ifEmpty`; publish, consume, `changeVisibility`, `ack`; the same in batch (one result per item, a bad item or an old receipt failing alone, the order of a FIFO group); text with accents, JSON and bytes coming back byte for byte; FIFO (duplicate reported, order inside a group); distributor; consuming with a handler (deleted, failed, kept, **invisibility renewed** while a slow handler holds the message); `subscribe` (acknowledges what the handler accepted, gives back what it refused); a **long polling cancelled** from outside; a wrong token and a refused connection (`client.network`) |
+| `scenarios/stream.scn` (the connectors that have streams: Rust and C# so far, D294) | stream topics (doc 53): create with partitions and the `400`s; one record with key, headers, partition and `acks` (`leader`, `none`); a JSON batch with a partition per item; the partition of a key computed by the connector (murmur2) is the one the server chose; reading by partition and offset, `from=earliest`, `416 stream.offset-out-of-range` and the `partition` a stream of several needs; the idempotent producer (RecordBatch bytes numbered by the connector, the same batch sent again answered `200` with `duplicate` and the same offsets, a gap `409 stream.out-of-order-sequence`); a consumer group (the member's partitions, a commit through the ack route, `PUT /offsets` back to the start, the receipt of an ended lease `409 message.stale-receipt`, `autoCommit`, leaving the group) and each partition's committed offset |
 | `scenarios/cross-*.scn` (all eight together) | `setup` creates one queue per connector and a distributor over them; every connector **publishes** a text with accents, a JSON and bytes to the distributor; every connector **drains its own queue** and finds what each of the eight published, exactly |
 
 A line the connector cannot do is printed as `SKIP`, never silently ignored (today: `cancelConsume` in Rust, whose client is synchronous and has no cancellation, and the `slow` mode of `handle` in PHP, which runs one thread and cannot renew the invisibility while a handler runs; the PHP driver takes the message out of the queue before printing the `SKIP`, so the next lines still hold).
@@ -52,6 +54,18 @@ op key=value key=value ... [as=name] [=> expectation expectation ...]
 | `subscribe` | `topic count timeout visibility [failFirst=true]` | `count bodies` |
 | `cancelConsume` | `topic after` | `cancelled fast` |
 | `drain` | `topic count timeout` | `count bodies` (sorted) |
+| `createStream` | `name partitions ttl maxBytes` | the fields of `createTopic` and `partitions` |
+| `partitionOf` | `key partitions` (computed by the connector, no call) | `partition` |
+| `publishRecord` | `topic body` (raw JSON) `[groupId] [partition] [headers=k:v,...] [acks]` | `status partition offset id` |
+| `publishRecords` | `topic texts [groupId] [partition] [headers] [acks]` (a JSON batch) | `count statuses` |
+| `produce` | `topic texts [groupId] [partition]`: a new idempotent producer sends them | `batches` and, of the first batch, `status partition base last duplicate` |
+| `newProducer` | `topic` | `id` |
+| `produceRaw` | `topic partition producer sequence texts`: one RecordBatch with that producer and sequence | `status partition base last duplicate` |
+| `readPartition` | `topic [partition] [offset | from] [max] [wait]` | `count bodies nextOffset` and, of the first record, `id offset partition receiptToken header.<name>` |
+| `consumeGroup` | `topic group member [reset] [autoCommit] [max] [wait]` | the fields of `readPartition` (no `nextOffset`) and `partitions` |
+| `resetOffsets` | `topic group to` | `offsets` (`partition:offset,...`) |
+| `leaveGroup` | `topic group member` | |
+| `partitions` | `topic group` | `count committed` (`partition:offset` of each partition where `group` committed) |
 
 `bodies` is the text of each message separated by `,`; a message whose content type is `application/octet-stream` shows as `b64:<base64>`. `handle` is consuming **with a handler** (`consume_with`, `consumeWith`, `consume(topic, handler)`...), so `slow` only works if the connector renews the invisibility by itself.
 

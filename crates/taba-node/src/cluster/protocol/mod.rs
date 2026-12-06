@@ -242,6 +242,13 @@ pub enum Request {
     Departed,
     /// `POST /cluster/topics/{topic}/prune`: empties the queue on this node. Idempotent by `prune_id`.
     Prune { topic: String, prune_id: String },
+    /// `POST /cluster/streams/call`: an operation of a stream partition's primary (doc 53), the JSON of an
+    /// `engine::log::StreamCall`; the answer is a [`Response::Json`] with the `StreamReply`. Only for a node that
+    /// knows streams (the type is only defined when every member does).
+    StreamCall(serde_json::Value),
+    /// `POST /cluster/streams/fetch`: a replica asks a primary for what its partitions have after its offsets
+    /// (doc 53, replication by fetch), waiting up to `waitMs` when there is nothing.
+    StreamFetch(crate::engine::log::FetchRequest),
 }
 
 impl Request {
@@ -361,6 +368,8 @@ impl Request {
             Request::BackupStatus => "backup-status",
             Request::Departed => "departed",
             Request::Prune { .. } => "prune",
+            Request::StreamCall(_) => "stream-call",
+            Request::StreamFetch(_) => "stream-fetch",
         }
     }
 }
@@ -396,6 +405,8 @@ pub enum Response {
     Backup(serde_json::Value),
     /// A small JSON answer (the result of a prune).
     Json(serde_json::Value),
+    /// What a primary returned to a replica's fetch.
+    StreamFetched(crate::engine::log::FetchReply),
 }
 
 fn invalid(field: &str, code: ErrorCode, message: &str) -> TabaError {

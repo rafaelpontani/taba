@@ -3,7 +3,7 @@ título: Roadmap
 resumo: O que já está pronto (a versão 0.1) e o que vem a seguir, em marcos — versionamento do contrato de cliente, demais conectores, publicação, Kubernetes, operação — com as pendências que cada marco fecha.
 tipo: referência
 status: parcial
-verificado-em: 2026-11-18 @ 351d6d5
+verificado-em: 2026-12-05 @ ac45aee
 fontes: [connectors/README.md, doc/pt-BR/30-decisoes.md, doc/pt-BR/31-pendencias.md]
 ---
 
@@ -98,9 +98,21 @@ As pendências "sem bloqueio" de [31-pendencias.md](31-pendencias.md) são, em s
 | **Job de integração no CI** 🟡 | Os testes de contrato dos conectores rodam no `ci.yml` em todo pull request para `release` ✅; `connectors/csharp/scripts/integration.sh` e `validate.sh` continuam só à mão ⬜ |
 | **Traduções** 🟡 | ✅ `doc/en-US/` espelha `doc/pt-BR/`. ⬜ Outras pastas de idioma ao lado delas; toda mudança vale para todas ([24-convencoes.md](24-convencoes.md#documentação-em-vários-idiomas)) |
 
+### Marco 7 — Tópicos do tipo stream
+
+O tipo stream ([53-streams.md](53-streams.md), D287 a D309). As fases 1 a 5 estão feitas no servidor ✅: o log das partições em disco, publicação e leitura por offset num nó e por um distribuidor, réplica por fetch com o quórum, o anel (entradas, drain, reinício) e os grupos de consumidores. As fases 6 a 9 estão feitas ✅: os conectores Rust e C# e as ferramentas, o gateway Kafka ([39-gateway.md](39-gateway.md#kafka), D321 a D325) e as filas stream do RabbitMQ ([39-gateway.md](39-gateway.md#filas-do-tipo-stream), D326). O que falta, em ordem:
+
+| Fase | Detalhe | Fecha |
+|---|---|---|
+| 6 — Conectores e ferramentas ✅ | Conectores Rust e C# (D294), `taba-cli`, Terraform, Pulumi, o chart Helm e o `validate.sh` | — |
+| 7 — Gateway Kafka ✅ | O protocolo do Kafka numa porta do nó, com o contrato de seis linguagens rodado contra o Kafka 3.9 e 4.1 e contra o Taba; produzir num distribuidor continua aberto (D303, PRB-147) | — |
+| 8 — Streams do RabbitMQ ✅ | `x-queue-type: stream` no gateway AMQP (D302, D326), com o `streams.scn` no contrato das seis linguagens | PRB-148 |
+| 9 — Backup em S3 e camadas ✅ | Os streams no backup, o armazenamento em camadas e a compactação por chave (D327 a D330) | PRB-149, PRB-150, PRB-151, PRB-152 |
+| 10 — Benchmark final 🟡 | ✅ O OMB contra o gateway Kafka e contra o Kafka, com um e três nós ([38-benchmarks.md](38-benchmarks.md)). ⬜ O driver OMB do Taba em modo stream e as operações de stream nos outros seis conectores | PRB-131, PRB-135, PRB-136, PRB-137, PRB-155 |
+
 ## Fora do escopo (por enquanto)
 
-Interface gráfica de administração; autenticação avançada (OAuth/OIDC, política por operação); os protocolos MQTT e Kafka (o AMQP 0-9-1 tem um gateway, [39-gateway.md](39-gateway.md#amqp-0-9-1), e o MQTT é o próximo sobre a base dele, D250); processamento de streams e reprocessamento do histórico; **multi-região**; os conectores **C** e **C++** (fase 2 do marco 2, D68.4). Itens fora do escopo podem ser reavaliados.
+Interface gráfica de administração; autenticação avançada (OAuth/OIDC, política por operação); o protocolo MQTT (o AMQP 0-9-1 tem um gateway, [39-gateway.md](39-gateway.md#amqp-0-9-1), e o MQTT é o próximo sobre a base dele, D250; o protocolo do Kafka também tem um gateway, [39-gateway.md](39-gateway.md#kafka)); processamento de streams (ler o histórico de novo é o que um tópico stream faz, marco 7); **multi-região**; os conectores **C** e **C++** (fase 2 do marco 2, D68.4). Itens fora do escopo podem ser reavaliados.
 
 ## Fontes e provas
 

@@ -61,7 +61,7 @@ A client never knows more than what the API answered, so the checker only demand
 | A node that accepts and never answers | `set_silent` |
 | The wall clock jumps 8 s (the 5 s invisibility ends, the deadlines of the messages move; the monotonic clock of `write.pending.ttl` does not) | `ManualClock::jump` |
 
-The faults go on past the 2.5 s until a publication is confirmed (a run that starts with the primary of every first publication mute would otherwise end with nothing to check). The nodes run with a `write.pending.ttl` of 10 s, twice the 5 s a call to a mute node waits. At the end the publishers stop, every fault is healed (`heal_all`), the wall clock jumps until the invisibility of what was handed out during a fault ends, and the consumers drain the queues. Then the history is checked against what each node declared lost.
+A run draws 12 faults, and each lasts until the clients went on for a drawn number of logical instants, not for a time. The faults go on past the 12 until a publication is confirmed (a run that starts with the primary of every first publication mute would otherwise end with nothing to check). The nodes run with a `write.pending.ttl` of 10 s, twice the 5 s a call to a mute node waits. At the end the publishers stop, every fault is healed (`heal_all`), the wall clock jumps until the invisibility of what was handed out during a fault ends, and the consumers drain the queues. Then the history is checked against what each node declared lost.
 
 **The same seed draws the same faults in the same order.** The interleaving with the clients runs in real time and is not repeatable bit by bit, so a failing seed may need a few runs to fail again; the failure message prints the seed, the counts and the list of faults.
 

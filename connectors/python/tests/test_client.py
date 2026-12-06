@@ -883,7 +883,7 @@ class AsyncTests(unittest.IsolatedAsyncioTestCase):
             nonlocal rounds
             rounds += 1
             if rounds > 2:
-                await asyncio.sleep(30)
+                await asyncio.Event().wait()  # until the renewal is cancelled
 
         def renewals() -> List[Any]:
             return [r for r in self.server.requests if r.method == "PUT"]

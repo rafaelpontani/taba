@@ -1542,7 +1542,8 @@
         "description": "The kind of a topic.",
         "enum": [
           "queue",
-          "distributor"
+          "distributor",
+          "stream"
         ]
       }
     },

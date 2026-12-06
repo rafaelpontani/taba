@@ -1,5 +1,6 @@
 //! Topics (doc 19b, section 18.11.4).
 
+use taba_client::stream::StreamRequest;
 use taba_client::{Nullable, TopicRequest, TopicUpdate};
 
 use super::{call, emit, number, one_of, paged, pairs};
@@ -11,7 +12,7 @@ pub fn commands() -> Vec<Command> {
         Command {
             path: &["topic", "create"],
             args: "<name>",
-            summary: "Creates a topic (POST /topics). --type is required. --or-update declares it (PUT):                       creates or brings it to the options given, the others back to the default.",
+            summary: "Creates a topic (POST /topics). --type is required (queue, distributor or stream; a stream takes                       --partitions and --max-bytes). --or-update declares it (PUT):                       creates or brings it to the options given, the others back to the default.",
             min_pos: 1,
             max_pos: 1,
             opts: vec![
@@ -24,6 +25,8 @@ pub fn commands() -> Vec<Command> {
                 val("max-message-bytes"),
                 val("ttl"),
                 val("max-deliveries"),
+                val("partitions"),
+                val("max-bytes"),
                 flag("or-update"),
                 val("recreate"),
                 flag("yes"),
@@ -69,6 +72,8 @@ pub fn commands() -> Vec<Command> {
                 val("max-message-bytes"),
                 val("ttl"),
                 val("max-deliveries"),
+                val("partitions"),
+                val("max-bytes"),
             ],
             run: update,
         },
@@ -81,12 +86,103 @@ pub fn commands() -> Vec<Command> {
             opts: vec![flag("yes"), flag("if-empty")],
             run: delete,
         },
+        Command {
+            path: &["topic", "partitions"],
+            args: "<name>",
+            summary: "Shows the partitions of a stream (GET /topics/{topic}/partitions): primary, replicas, first and                       end offsets and the lag of each consumer group.",
+            min_pos: 1,
+            max_pos: 1,
+            opts: vec![],
+            run: partitions,
+        },
+        Command {
+            path: &["topic", "reset-offsets"],
+            args: "<name>",
+            summary: "Moves a consumer group of a stream (PUT /topics/{topic}/offsets): --to earliest, latest or an                       RFC 3339 instant, or --offset partition=offset (repeatable); its leases end.",
+            min_pos: 1,
+            max_pos: 1,
+            opts: vec![val("consumer-group"), val("to"), val("offset")],
+            run: reset_offsets,
+        },
     ]
 }
 
+fn partitions(ctx: &mut Ctx<'_>, p: &Parsed) -> Result<(), CliError> {
+    let client = ctx.api_client()?;
+    let c = call(
+        ctx,
+        "GET",
+        format!(
+            "/topics/{}/partitions",
+            taba_client::http::percent_encode(&p.positional[0])
+        ),
+    );
+    emit(ctx, &client.call(&c)?.text())
+}
+
+fn reset_offsets(ctx: &mut Ctx<'_>, p: &Parsed) -> Result<(), CliError> {
+    let group = p
+        .value("consumer-group")
+        .ok_or_else(|| CliError::usage("--consumer-group is required"))?;
+    let target = match (p.value("to"), pairs(p, "offset")?) {
+        (Some(to), offsets) if offsets.is_empty() => {
+            format!("\"to\":{}", taba_client::json::quote(to))
+        }
+        (None, offsets) if !offsets.is_empty() => {
+            let mut items = Vec::new();
+            for (partition, offset) in offsets {
+                let (Ok(partition), Ok(offset)) = (partition.parse::<u32>(), offset.parse::<u64>())
+                else {
+                    return Err(CliError::usage(
+                        "--offset must have the form partition=offset (numbers)",
+                    ));
+                };
+                items.push(format!("\"{partition}\":{offset}"));
+            }
+            format!("\"offsets\":{{{}}}", items.join(","))
+        }
+        _ => {
+            return Err(CliError::usage(
+                "give --to (earliest, latest or an instant) or --offset partition=offset, not both",
+            ))
+        }
+    };
+    let client = ctx.api_client()?;
+    let c = call(
+        ctx,
+        "PUT",
+        format!(
+            "/topics/{}/offsets",
+            taba_client::http::percent_encode(&p.positional[0])
+        ),
+    )
+    .json_body(format!(
+        "{{\"consumerGroup\":{},{target}}}",
+        taba_client::json::quote(group)
+    ));
+    emit(ctx, &client.call(&c)?.text())
+}
+
 fn create(ctx: &mut Ctx<'_>, p: &Parsed) -> Result<(), CliError> {
-    let topic_type = one_of(p, "type", &["queue", "distributor"])?
-        .ok_or_else(|| CliError::usage("--type is required (queue or distributor)"))?;
+    let topic_type = one_of(p, "type", &["queue", "distributor", "stream"])?
+        .ok_or_else(|| CliError::usage("--type is required (queue, distributor or stream)"))?;
+    let stream = topic_type == "stream";
+    if !stream && (p.has_values("partitions") || p.has_values("max-bytes")) {
+        return Err(CliError::usage(
+            "--partitions and --max-bytes only apply to a stream",
+        ));
+    }
+    if stream
+        && (p.flag("volatile")
+            || p.flag("fifo")
+            || p.has_values("idle-timeout")
+            || p.has_values("max-deliveries")
+            || p.has_values("prefix"))
+    {
+        return Err(CliError::usage(
+            "--volatile, --fifo, --idle-timeout, --max-deliveries and --prefix do not apply to a stream",
+        ));
+    }
     let request = TopicRequest {
         name: p.positional[0].clone(),
         topic_type,
@@ -99,14 +195,27 @@ fn create(ctx: &mut Ctx<'_>, p: &Parsed) -> Result<(), CliError> {
         ttl: number(p, "ttl")?,
         max_deliveries: number(p, "max-deliveries")?,
     };
+    let (create_body, put_body) = if stream {
+        let request = StreamRequest {
+            name: request.name.clone(),
+            partitions: number(p, "partitions")?.map(|n| u32::try_from(n).unwrap_or(u32::MAX)),
+            ttl: request.ttl,
+            max_bytes: number(p, "max-bytes")?,
+            max_message_bytes: request.max_message_bytes,
+            tags: request.tags.clone(),
+        };
+        (request.to_json(), request.to_put_json())
+    } else {
+        (request.to_json(), request.to_put_json())
+    };
     if p.flag("or-update") {
-        return create_or_update(ctx, p, &request);
+        return create_or_update(ctx, p, &request.name, put_body);
     }
     if p.value("recreate").is_some() {
         return Err(CliError::usage("--recreate only goes with --or-update"));
     }
     let client = ctx.api_client()?;
-    let mut c = call(ctx, "POST", "/topics").json_body(request.to_json());
+    let mut c = call(ctx, "POST", "/topics").json_body(create_body);
     c.recover = vec![(409, "topic.already-exists")];
     let mut reply = client.call(&c)?;
     if reply.recovered {
@@ -125,14 +234,18 @@ fn create(ctx: &mut Ctx<'_>, p: &Parsed) -> Result<(), CliError> {
 /// `PUT /topics/{topic}`: the topic goes to standard output as in `create`, and the outcome (`created`,
 /// `updated` or `recreated`) to the error output, so a pipe still reads only the topic. The `200` does not
 /// tell "changed" from "the same": both are `updated`.
-fn create_or_update(ctx: &mut Ctx<'_>, p: &Parsed, request: &TopicRequest) -> Result<(), CliError> {
+fn create_or_update(
+    ctx: &mut Ctx<'_>,
+    p: &Parsed,
+    name: &str,
+    body: String,
+) -> Result<(), CliError> {
     let recreate = one_of(p, "recreate", &["if-empty", "always"])?;
     if recreate.as_deref() == Some("always") {
         ctx.require_confirmation(
             p.flag("yes"),
             &format!(
-                "If an immutable option differs, `{}` is recreated and all its messages are lost. Go on?",
-                request.name
+                "If an immutable option differs, `{name}` is recreated and all its messages are lost. Go on?"
             ),
         )?;
     }
@@ -140,12 +253,9 @@ fn create_or_update(ctx: &mut Ctx<'_>, p: &Parsed, request: &TopicRequest) -> Re
     let mut c = call(
         ctx,
         "PUT",
-        format!(
-            "/topics/{}",
-            taba_client::http::percent_encode(&request.name)
-        ),
+        format!("/topics/{}", taba_client::http::percent_encode(name)),
     )
-    .json_body(request.to_put_json());
+    .json_body(body);
     if let Some(value) = &recreate {
         c = c.query("recreate", value);
     }
@@ -238,7 +348,24 @@ fn update(ctx: &mut Ctx<'_>, p: &Parsed) -> Result<(), CliError> {
         ttl: nullable(p, "ttl")?,
         max_deliveries: nullable(p, "max-deliveries")?,
     };
-    let body = update.to_json();
+    let mut body = update.to_json();
+    let mut stream_fields = Vec::new();
+    if let Some(n) = number(p, "partitions")? {
+        stream_fields.push(format!("\"partitions\":{n}"));
+    }
+    match nullable(p, "max-bytes")? {
+        Nullable::Keep => {}
+        Nullable::Default => stream_fields.push("\"maxBytes\":null".to_owned()),
+        Nullable::Set(n) => stream_fields.push(format!("\"maxBytes\":{n}")),
+    }
+    if !stream_fields.is_empty() {
+        let joined = stream_fields.join(",");
+        body = if body == "{}" {
+            format!("{{{joined}}}")
+        } else {
+            format!("{},{joined}}}", body.trim_end_matches('}'))
+        };
+    }
     if body == "{}" {
         return Err(CliError::usage(
             "nothing to change: give at least one option (--tag, --ttl, ...)",

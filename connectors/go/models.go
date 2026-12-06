@@ -10,7 +10,7 @@ import (
 type Topic struct {
 	ID   string
 	Name string
-	// Type is "queue" or "distributor".
+	// Type is "queue", "distributor" or "stream".
 	Type string
 	// CreatedAt is the creation date, as RFC 3339 text.
 	CreatedAt string
@@ -29,6 +29,10 @@ type Topic struct {
 	// DeadLetter is true only on a dead-letter queue, whose Source is the queue it belongs to.
 	DeadLetter *bool
 	Source     string
+	// Partitions and MaxBytes (stream only, doc 53): the number of partitions and the size kept per partition
+	// (nil when there is no limit).
+	Partitions *int
+	MaxBytes   *int
 	// Raw is the topic JSON, as the server returned it (with the effective values, in "effective").
 	Raw string
 }
@@ -44,7 +48,7 @@ type Page struct {
 // TopicRequest is POST /topics. Only what was filled in is sent.
 type TopicRequest struct {
 	Name string
-	// Type is "queue" or "distributor".
+	// Type is "queue", "distributor" or "stream".
 	Type string
 	Tags map[string]string
 	// Prefixes (distributor only) are the name prefixes of the queues each publication is copied to.
@@ -55,6 +59,9 @@ type TopicRequest struct {
 	MaxMessageBytes *int
 	TTL             *int
 	MaxDeliveries   *int
+	// Partitions and MaxBytes apply only to a stream (doc 53); Partitions only grows.
+	Partitions *int
+	MaxBytes   *int
 }
 
 // Recreate is what CreateOrUpdateTopic does when the topic exists with another type, fifo or volatile (fields that
@@ -100,6 +107,9 @@ type TopicUpdate struct {
 	MaxMessageBytes *NullableInt
 	TTL             *NullableInt
 	MaxDeliveries   *NullableInt
+	// Partitions (stream only) only grows; MaxBytes (stream only) can go back to no limit with ClearInt().
+	Partitions *int
+	MaxBytes   *NullableInt
 }
 
 // ConsumeOptions are the consume options. The connector sends only what was set: whatever is nil takes the
@@ -241,7 +251,7 @@ func parseTopic(raw []byte) (Topic, error) {
 		return Topic{}, invalid("topic", err)
 	}
 	t := Topic{Raw: string(raw)}
-	var errs [14]error
+	var errs [16]error
 	t.ID, _, errs[0] = f.str("id")
 	t.Name, _, errs[1] = f.str("name")
 	t.Type, _, errs[2] = f.str("type")
@@ -258,6 +268,8 @@ func parseTopic(raw []byte) (Topic, error) {
 	t.MaxDeliveries, errs[11] = f.integer("maxDeliveries")
 	t.DeadLetter, errs[12] = f.boolean("deadLetter")
 	t.Source, _, errs[13] = f.str("source")
+	t.Partitions, errs[14] = f.integer("partitions")
+	t.MaxBytes, errs[15] = f.integer("maxBytes")
 	if err := firstError(errs[:]...); err != nil {
 		return Topic{}, invalid("topic", err)
 	}

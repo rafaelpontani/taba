@@ -26,3 +26,4 @@ admin-token
 doc/plans/*
 
 /bench/results
+/bench/remote.env

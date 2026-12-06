@@ -69,7 +69,7 @@ const TABS: TabDef[] = [
     label: { root: 'Documentation', 'pt-BR': 'Documentação' },
     groups: [
       { label: { root: 'Getting started', 'pt-BR': 'Começando' }, items: ['README', '01', '02', '03', '28', '29'] },
-      { label: { root: 'Using Taba', 'pt-BR': 'Usando o Taba' }, items: ['09', '10', '11', '12', '37'] },
+      { label: { root: 'Using Taba', 'pt-BR': 'Usando o Taba' }, items: ['09', '53', '10', '11', '12', '37'] },
       { label: { root: 'Clients and protocols', 'pt-BR': 'Clientes e protocolos' }, items: ['21', '39', '20', '20b'] },
       { label: { root: 'Reference', 'pt-BR': 'Referência' }, items: ['15', '16', '17', '19', '22'] },
       {

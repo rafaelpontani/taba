@@ -130,6 +130,12 @@ func topicFields(o *jsonObject, r *TopicRequest) {
 	if r.MaxDeliveries != nil {
 		o.put("maxDeliveries", *r.MaxDeliveries)
 	}
+	if r.Partitions != nil {
+		o.put("partitions", *r.Partitions)
+	}
+	if r.MaxBytes != nil {
+		o.put("maxBytes", *r.MaxBytes)
+	}
 }
 
 func getTopicCall(name string) *apiCall {
@@ -178,6 +184,10 @@ func updateTopicCall(name string, u *TopicUpdate) (*apiCall, error) {
 	nullable(&o, "maxMessageBytes", u.MaxMessageBytes)
 	nullable(&o, "ttl", u.TTL)
 	nullable(&o, "maxDeliveries", u.MaxDeliveries)
+	if u.Partitions != nil {
+		o.put("partitions", *u.Partitions)
+	}
+	nullable(&o, "maxBytes", u.MaxBytes)
 	return (&apiCall{method: "PATCH", path: "/topics/" + segment(name)}).withJSON(o.bytes()), nil
 }
 

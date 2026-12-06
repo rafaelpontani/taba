@@ -8,6 +8,10 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use taba_client::base64;
+use taba_client::stream::{
+    self, Acks, BatchProducer, GroupOptions, ReadOptions, Record, ResetTo, StartAt, StreamMessage,
+    StreamRequest,
+};
 use taba_client::{
     BatchMessage, BatchResult, Client, Config, ConsumeError, ConsumeOptions, Error, Message,
     Nullable, PublishOptions, PublishResponse, Recreate, Topic, TopicOutcome, TopicRequest,
@@ -307,6 +311,18 @@ fn supported(op: &str) -> bool {
             | "handle"
             | "subscribe"
             | "drain"
+            | "createStream"
+            | "partitionOf"
+            | "publishRecord"
+            | "publishRecords"
+            | "produce"
+            | "newProducer"
+            | "produceRaw"
+            | "readPartition"
+            | "consumeGroup"
+            | "resetOffsets"
+            | "leaveGroup"
+            | "partitions"
     )
 }
 
@@ -353,9 +369,9 @@ fn run(op: &str, c: &Client, p: &Fields) -> Result<Fields, Error> {
                 },
             )
             .map(|t| topic_fields(&t)),
-        "deleteTopic" if flag(p, "ifEmpty") == Some(true) => c
-            .delete_topic_if_empty(&get("name"))
-            .map(|_| Fields::new()),
+        "deleteTopic" if flag(p, "ifEmpty") == Some(true) => {
+            c.delete_topic_if_empty(&get("name")).map(|_| Fields::new())
+        }
         "deleteTopic" => c.delete_topic(&get("name")).map(|_| Fields::new()),
 
         "publishText" => c
@@ -528,6 +544,217 @@ fn run(op: &str, c: &Client, p: &Fields) -> Result<Fields, Error> {
             Ok(fields(&[
                 ("count", seen.len().to_string()),
                 ("bodies", seen.join(",")),
+            ]))
+        }
+        _ => run_stream(op, c, p),
+    }
+}
+
+// ---- stream topics (doc 53) -----------------------------------------------------------------------------
+
+fn record_of(p: &Fields, body: &str, content_type: &str) -> Record {
+    let mut record = Record::new(body.as_bytes()).content_type(content_type);
+    if let Some(key) = p.get("groupId") {
+        record = record.group_id(key);
+    }
+    if let Some(partition) = num(p, "partition") {
+        record = record.partition(partition);
+    }
+    for (name, value) in tags(p, "headers").unwrap_or_default() {
+        record = record.header(&name, &value);
+    }
+    record
+}
+
+fn acks_of(p: &Fields) -> Acks {
+    match p.get("acks").map(String::as_str) {
+        Some("leader") => Acks::Leader,
+        Some("none") => Acks::None,
+        _ => Acks::Quorum,
+    }
+}
+
+fn texts_of(p: &Fields) -> Vec<Record> {
+    p.get("texts")
+        .map(String::as_str)
+        .unwrap_or("")
+        .split(',')
+        .filter(|t| !t.is_empty())
+        .map(|t| record_of(p, t, "text/plain; charset=utf-8"))
+        .collect()
+}
+
+fn render_record(record: &StreamMessage) -> String {
+    String::from_utf8_lossy(&record.body).into_owned()
+}
+
+fn records_fields(records: &[StreamMessage]) -> Fields {
+    let bodies: Vec<String> = records.iter().map(render_record).collect();
+    let mut out = fields(&[
+        ("count", records.len().to_string()),
+        ("bodies", bodies.join(",")),
+    ]);
+    if let Some(first) = records.first() {
+        out.extend(fields(&[
+            ("id", first.id.clone()),
+            ("offset", first.offset.to_string()),
+            ("partition", first.partition.to_string()),
+            (
+                "receiptToken",
+                first.receipt_token.clone().unwrap_or_default(),
+            ),
+        ]));
+        for (name, value) in &first.headers {
+            out.insert(format!("header.{name}"), value.clone().unwrap_or_default());
+        }
+    }
+    out
+}
+
+fn produced_fields(produced: &stream::Produced) -> Fields {
+    let (base, last) = produced.offsets.first().copied().unwrap_or_default();
+    fields(&[
+        ("status", produced.status.to_string()),
+        ("partition", produced.partition.to_string()),
+        ("id", text(produced.id.clone())),
+        ("offset", text(produced.offset)),
+        ("base", base.to_string()),
+        ("last", last.to_string()),
+        ("duplicate", produced.duplicate.to_string()),
+    ])
+}
+
+fn run_stream(op: &str, c: &Client, p: &Fields) -> Result<Fields, Error> {
+    let get = |key: &str| p.get(key).cloned().unwrap_or_default();
+    match op {
+        "createStream" => {
+            let topic = c.create_stream(&StreamRequest {
+                partitions: num(p, "partitions"),
+                ttl: num(p, "ttl"),
+                max_bytes: num(p, "maxBytes"),
+                ..StreamRequest::new(&get("name"))
+            })?;
+            let mut out = topic_fields(&topic);
+            let partitions = taba_client::json::Fields::parse(&topic.raw)
+                .ok()
+                .and_then(|f| f.unsigned("partitions"));
+            out.insert("partitions".to_owned(), text(partitions));
+            Ok(out)
+        }
+        "partitionOf" => Ok(fields(&[(
+            "partition",
+            stream::partition_of(get("key").as_bytes(), num(p, "partitions").unwrap_or(1))
+                .to_string(),
+        )])),
+        "publishRecord" => c
+            .publish_record(
+                &get("topic"),
+                &record_of(p, &get("body"), "application/json"),
+                acks_of(p),
+            )
+            .map(|r| produced_fields(&r)),
+        "publishRecords" => c
+            .publish_records(&get("topic"), &texts_of(p), acks_of(p))
+            .map(|r| batch_fields(&r)),
+        // The idempotent producer: one batch per partition, numbered by the connector.
+        "produce" => {
+            let mut producer = c.idempotent_producer(&get("topic"))?;
+            let produced = producer.send(c, &texts_of(p))?;
+            let mut out = produced.first().map(produced_fields).unwrap_or_default();
+            out.insert("batches".to_owned(), produced.len().to_string());
+            Ok(out)
+        }
+        "newProducer" => c
+            .idempotent_producer(&get("topic"))
+            .map(|producer| fields(&[("id", producer.producer_id().to_string())])),
+        // One batch with the given producer and sequence, to send the same batch twice or leave a gap.
+        "produceRaw" => {
+            let records = texts_of(p);
+            let bytes = stream::encode_batch(
+                records.iter(),
+                0,
+                Some(BatchProducer {
+                    id: num(p, "producer").unwrap_or(-1),
+                    epoch: 0,
+                    base_sequence: num(p, "sequence").unwrap_or(0),
+                }),
+            );
+            c.publish_batch_bytes(
+                &get("topic"),
+                num(p, "partition"),
+                bytes,
+                Acks::Quorum,
+                true,
+            )
+            .map(|r| produced_fields(&r))
+        }
+        "readPartition" => {
+            let start = match (num(p, "offset"), p.get("from").map(String::as_str)) {
+                (Some(offset), _) => Some(StartAt::Offset(offset)),
+                (None, Some("earliest")) => Some(StartAt::Earliest),
+                (None, Some("latest")) => Some(StartAt::Latest),
+                (None, Some(instant)) => Some(StartAt::Time(instant.to_owned())),
+                (None, None) => None,
+            };
+            let page = c.read_partition(
+                &get("topic"),
+                &ReadOptions {
+                    partition: num(p, "partition"),
+                    start,
+                    max_messages: num(p, "max"),
+                    wait_time: num(p, "wait"),
+                },
+            )?;
+            let mut out = records_fields(&page.messages);
+            out.insert("nextOffset".to_owned(), page.next_offset.to_string());
+            Ok(out)
+        }
+        "consumeGroup" => {
+            let page = c.consume_group(
+                &get("topic"),
+                &GroupOptions {
+                    consumer_group: get("group"),
+                    consumer_id: get("member"),
+                    auto_offset_reset: p.get("reset").cloned(),
+                    auto_commit: flag(p, "autoCommit").unwrap_or(false),
+                    max_messages: num(p, "max"),
+                    wait_time: num(p, "wait"),
+                },
+            )?;
+            let mut out = records_fields(&page.messages);
+            let partitions: Vec<String> = page.partitions.iter().map(u32::to_string).collect();
+            out.insert("partitions".to_owned(), partitions.join(","));
+            Ok(out)
+        }
+        "resetOffsets" => {
+            let to = match get("to").as_str() {
+                "earliest" => ResetTo::Earliest,
+                "latest" => ResetTo::Latest,
+                instant => ResetTo::Time(instant.to_owned()),
+            };
+            let offsets = c.reset_offsets(&get("topic"), &get("group"), &to)?;
+            let list: Vec<String> = offsets.iter().map(|(p, o)| format!("{p}:{o}")).collect();
+            Ok(fields(&[("offsets", list.join(","))]))
+        }
+        "leaveGroup" => c
+            .leave_group(&get("topic"), &get("group"), &get("member"))
+            .map(|_| Fields::new()),
+        // Each partition's committed offset for `group`, as partition:offset.
+        "partitions" => {
+            let partitions = c.partitions(&get("topic"))?;
+            let group = get("group");
+            let committed: Vec<String> = partitions
+                .iter()
+                .filter_map(|info| {
+                    info.groups
+                        .iter()
+                        .find(|(name, _, _)| *name == group)
+                        .map(|(_, offset, _)| format!("{}:{offset}", info.partition))
+                })
+                .collect();
+            Ok(fields(&[
+                ("count", partitions.len().to_string()),
+                ("committed", committed.join(",")),
             ]))
         }
         _ => Ok(Fields::new()),

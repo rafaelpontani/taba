@@ -12,6 +12,7 @@ pub mod json;
 pub mod testing;
 pub mod transport;
 
+pub use client::stream;
 pub use client::{
     BatchMessage, BatchResult, Call, Client, Config, ConsumeError, ConsumeOptions, Delivery, Error,
     HandlerError, Message, Nullable, Page, PublishOptions, PublishResponse, Recreate, Reply, Topic,

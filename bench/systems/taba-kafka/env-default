@@ -1,0 +1,2 @@
+# Default of the stream: no periodic fsync; the durability comes from the replicas (doc 53).
+TABA_STORAGE_DB_SYNCHRONOUS=NORMAL

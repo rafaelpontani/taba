@@ -21,6 +21,29 @@ fn the_key_layout_follows_the_documented_one() {
     assert_eq!(topic_of(&jrn), Some(("pedidos", "tid-1")));
 }
 
+/// UC: UC-BKP-005, UC-LOG-040
+#[test]
+fn a_stream_segment_name_says_what_it_covers() {
+    let segment = StreamSegment {
+        first: 100,
+        last: 249,
+        newest: 1_765_000_000_000,
+        epoch: 3,
+    };
+    let key = stream_segment("events", "tid-1", 2, segment);
+    assert_eq!(
+        key,
+        "streams/events/tid-1/2/00000000000000000100_249_1765000000000_3.seg"
+    );
+    assert_eq!(parse_stream_segment(&key), Some(segment));
+    let offsets = stream_offsets("events", "tid-1", 2);
+    assert_eq!(offsets, "streams/events/tid-1/2/offsets.json");
+    assert_eq!(parse_stream_segment(&offsets), None);
+    assert_eq!(parse_stream_segment("streams/e/t/0/5_4_1_1.seg"), None);
+    assert!(key.starts_with(&partition_prefix("events", "tid-1", 2)));
+    assert!(key.starts_with(&stream_prefix("events", "tid-1")));
+}
+
 /// UC: UC-BKP-005
 #[test]
 fn segments_of_a_recreated_topic_do_not_share_a_prefix_with_the_old_one() {

@@ -1,0 +1,15 @@
+# Consumer groups: a member subscribes, reads from the start (auto.offset.reset=earliest), commits and leaves; the next
+# member of the group continues from the committed offsets. `values` are compared sorted (partitions interleave).
+createTopic name={p}-g partitions=2
+produce topic={p}-g partition=0 value=a0 => offset=0
+produce topic={p}-g partition=0 value=a1 => offset=1
+produce topic={p}-g partition=1 value=b0 => offset=0
+groupConsume topic={p}-g group={p}-grp count=3 => values=a0,a1,b0
+committed topic={p}-g partition=0 group={p}-grp => offset=2
+committed topic={p}-g partition=1 group={p}-grp => offset=1
+produce topic={p}-g partition=1 value=b1 => offset=1
+groupConsume topic={p}-g group={p}-grp count=1 => values=b1
+committed topic={p}-g partition=1 group={p}-grp => offset=2
+# A group that never committed has no offset (-1).
+committed topic={p}-g partition=0 group={p}-other => offset=-1
+deleteTopic name={p}-g

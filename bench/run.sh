@@ -11,6 +11,7 @@
 #   bench/run.sh --dry-run                        # imprime o plano e termina
 #   bench/run.sh --allow-small                    # roda abaixo do mínimo (só para testar o script; números sem valor)
 #   bench/run.sh --report-only bench/results/<pasta>
+#   bench/run.sh --target ssh --host user@ip ...  # runs on another machine over SSH (bench/remote.sh, bench/remote.env)
 # O resultado de uma máquina local serve para comparar os sistemas entre si, na mesma máquina e na mesma rodada; não é
 # número absoluto.
 set -euo pipefail
@@ -31,7 +32,26 @@ MIN_CPUS=4
 MIN_GB=7
 ALLOW_SMALL=0
 
-usage() { sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+
+# --target ssh: the same run on another machine. bench/remote.sh copies the code there, runs this script on it and brings
+# the results back; every other option goes through unchanged.
+TARGET=local
+REMOTE_ARGS=()
+PASS_ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --target) TARGET="$2"; shift 2 ;;
+    --host|--ssh-opts|--remote-dir) REMOTE_ARGS+=("$1" "$2"); shift 2 ;;
+    *) PASS_ARGS+=("$1"); shift ;;
+  esac
+done
+case "$TARGET" in
+  local) [ ${#REMOTE_ARGS[@]} -eq 0 ] || bench_die "${REMOTE_ARGS[0]} needs --target ssh" ;;
+  ssh) exec bash "$BENCH_DIR/remote.sh" run ${REMOTE_ARGS[@]+"${REMOTE_ARGS[@]}"} -- ${PASS_ARGS[@]+"${PASS_ARGS[@]}"} ;;
+  *) bench_die "unknown target: $TARGET (local, ssh)" ;;
+esac
+set -- ${PASS_ARGS[@]+"${PASS_ARGS[@]}"}
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -148,7 +168,8 @@ for p in "${PAIRS[@]}"; do
   estimate=$((estimate + $(bench_estimate_minutes 1 "$n_dur" "$(cell_workloads "${p%%:*}" "${p#*:}" | wc -l)" "$ROUNDS" "$DURATION" "$WARMUP")))
 done
 
-commit="$((cd "$BENCH_REPO_ROOT" && git rev-parse --short HEAD) 2>/dev/null || echo unknown)"
+# On a remote run the code arrives without .git: bench/remote.sh passes the commit.
+commit="${BENCH_COMMIT:-$( (cd "$BENCH_REPO_ROOT" && git rev-parse --short HEAD) 2>/dev/null || echo unknown)}"
 omb_commit="$(tr -d '[:space:]' < "$BENCH_REPO_ROOT/connectors/omb/OMB_VERSION")"
 [ -n "$OUTPUT" ] || OUTPUT="$BENCH_DIR/results/$(date +%Y%m%d-%H%M%S)-$commit"
 
@@ -198,7 +219,7 @@ export BENCH_RUNNER_IMAGE="taba-bench-runner:local"
 bench_log "Imagem do executor ($BENCH_RUNNER_IMAGE, OMB $omb_commit)"
 docker build -q -f "$BENCH_DIR_NATIVE/Dockerfile.runner" --build-arg "OMB_COMMIT=$omb_commit" -t "$BENCH_RUNNER_IMAGE" "$(bench_hostpath "$BENCH_REPO_ROOT")" >/dev/null
 case " $SYSTEMS " in
-  *" taba "*|*" taba-amqp "*)
+  *" taba "*|*" taba-amqp "*|*" taba-kafka "*)
     if [ -z "$TABA_IMAGE" ]; then
       TABA_IMAGE="taba:bench-$commit"
       bench_log "Imagem do Taba ($TABA_IMAGE, construída do commit atual)"
@@ -213,6 +234,7 @@ cpu_model="$(docker run --rm "$BENCH_RUNNER_IMAGE" "grep -m1 'model name' /proc/
 {
   printf '{\n'
   printf '  "date": "%s",\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  printf '  "target": "%s",\n' "${BENCH_TARGET:-local}"
   printf '  "taba_commit": "%s",\n' "$commit"
   printf '  "omb_commit": "%s",\n' "$omb_commit"
   printf '  "taba_image": "%s",\n' "${TABA_IMAGE:-}"

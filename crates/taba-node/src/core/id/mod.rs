@@ -136,5 +136,38 @@ pub fn unix_millis_of(s: &str) -> Option<u64> {
     Some(secs * 1000 + u64::from(nanos) / 1_000_000)
 }
 
+/// Largest offset a stream record id can carry (62 bits).
+pub const MAX_RECORD_OFFSET: u64 = (1 << 62) - 1;
+/// Largest partition a stream record id can carry (12 bits).
+pub const MAX_RECORD_PARTITION: u32 = (1 << 12) - 1;
+
+/// The id of a stream record (D291), never stored: a GUID v7 whose instant is the record's timestamp, whose `rand_a`
+/// (12 bits) is the partition and whose `rand_b` (62 bits) is the offset. The same record always gets the same id, it
+/// sorts by time like every other id, and [`parse_record_id`] gives the partition and offset back.
+pub fn record_id(unix_millis: u64, partition: u32, offset: u64) -> String {
+    let mut bytes = [0u8; 16];
+    bytes[..6].copy_from_slice(&unix_millis.to_be_bytes()[2..]);
+    let partition = partition.min(MAX_RECORD_PARTITION);
+    bytes[6] = 0x70 | ((partition >> 8) as u8 & 0x0f);
+    bytes[7] = partition as u8;
+    let offset = offset.min(MAX_RECORD_OFFSET);
+    bytes[8..].copy_from_slice(&offset.to_be_bytes());
+    bytes[8] = 0x80 | (bytes[8] & 0x3f);
+    format_id(Uuid::from_bytes(bytes))
+}
+
+/// The partition and offset inside a stream record id ([`record_id`]); `None` if `s` is not a GUID v7.
+pub fn parse_record_id(s: &str) -> Option<(u32, u64)> {
+    if !is_guid_v7(s) {
+        return None;
+    }
+    let bytes = *Uuid::parse_str(s).ok()?.as_bytes();
+    let partition = (u32::from(bytes[6] & 0x0f) << 8) | u32::from(bytes[7]);
+    let mut offset = [0u8; 8];
+    offset.copy_from_slice(&bytes[8..]);
+    offset[0] &= 0x3f;
+    Some((partition, u64::from_be_bytes(offset)))
+}
+
 #[cfg(test)]
 mod tests;

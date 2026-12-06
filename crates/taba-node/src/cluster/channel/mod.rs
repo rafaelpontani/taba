@@ -430,7 +430,7 @@ impl Channels {
 
     /// Queues the signal for all the peers and waits for the `confirm`s (up to `timeout`). It is what the node that
     /// just became ready uses: the others need to know before it starts serving.
-    pub async fn broadcast_confirmed(&self, signal: Signal, timeout: Duration) {
+    pub async fn broadcast_confirmed(&self, signal: Signal, timeout: Duration) -> bool {
         let peers: Vec<Arc<Peer>> = self.lock().values().cloned().collect();
         let mut waiting: Vec<(Arc<Peer>, u64)> = Vec::new();
         for peer in peers {
@@ -443,10 +443,11 @@ impl Channels {
             !peer.removed.load(Ordering::SeqCst) && peer.lock().queue.contains(*seq)
         }) {
             if Instant::now() >= deadline || self.service.cancel_token().is_cancelled() {
-                return;
+                return false;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        true
     }
 
     // ---- Opening the connection ----

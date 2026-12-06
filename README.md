@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="doc/diagrams/img/en-US/hero.gif" width="100%" alt="Taba: efficient open-source messaging (queues, FIFO and pub/sub) that scales and manages itself, from a single Docker image. Animation: 3 nodes, each drawn as a 3-story building. Several producers come and go and publish messages; each message has a primary node, which replicates it to the other two, and every node is the primary of some of them. Consumers arrive later, read asynchronously and confirm with an ack.">
+  <img src="doc/diagrams/img/en-US/hero.gif" width="100%" alt="Taba: efficient open-source messaging (queues, FIFO, pub/sub and streams) that scales and manages itself, from a single Docker image. Animation: 3 nodes, each drawn as a 3-story building. Several producers come and go and publish messages; each message has a primary node, which replicates it to the other two, and every node is the primary of some of them. Consumers arrive later, read asynchronously and confirm with an ack.">
 </p>
 
 🇺🇸 **English** | 🇧🇷 [Português (Brasil)](README-pt-BR.md)
@@ -8,54 +8,51 @@
 
 [![Release](https://github.com/rafaelpontani/taba/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/rafaelpontani/taba/actions/workflows/release.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/rafaelpontani/taba/badge)](https://scorecard.dev/viewer/?uri=github.com/rafaelpontani/taba) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16831/badge)](https://www.bestpractices.dev/projects/16831) [![SLSA provenance](https://img.shields.io/badge/SLSA-provenance-blue)](#verifying-a-release)
 
-**Taba** is a **messaging suite built for efficiency**: queues (like SQS), FIFO queues and pub/sub (like SNS) behind one HTTP API, from **a single Docker image** and with **no external dependencies** (no coordinator, no database, no separate broker). It **manages itself**: add a node and the cluster rebalances; remove one and it hands its work over before leaving, with no downtime; a node that fails is voted out and rejoins by itself. Every message is replicated across nodes and kept in memory, with a **continuous backup to S3**. A **Helm chart**, a **terminal UI** and published packages come with it.
+**Taba** is a **messaging suite built for efficiency**: queues (like SQS), FIFO queues, pub/sub (like SNS) and streams (like Kafka) behind one HTTP API, from **a single Docker image** and with **no external dependencies** (no coordinator, no database, no separate broker). It **manages itself**: add a node and the cluster rebalances; remove one and it hands its work over before leaving, with no downtime; a node that fails is voted out and rejoins by itself. Every message is replicated across nodes and kept in memory, with a **continuous backup to S3**. A **Helm chart**, a **terminal UI** and published packages come with it.
 
-**Bring the code you already have.** An application written for the **AWS SDK (SQS and SNS)** or for a **RabbitMQ client (AMQP 0-9-1)** runs on Taba **without changing a line**: you change the endpoint, not the code ([how](#keep-your-code-sqs-sns-and-rabbitmq-clients)).
+**Bring the code you already have.** An application written for the **AWS SDK (SQS and SNS)**, for a **RabbitMQ client (AMQP 0-9-1)** or for a **Kafka client** runs on Taba **without changing its code**: you change the address and the settings of the connection ([how](#keep-your-code-sqs-sns-and-rabbitmq-clients)).
 
 Its goal is to do the work of a message broker with **few resources**: little CPU and memory per message, few machines, and little time spent operating it. If you want to get away from per-message billing, from a cluster of brokers to operate, or from depending on a cloud, Taba is for you.
 
-## Messaging, not streaming
+## Queues and streams
 
-Taba belongs to the class of **message brokers** (RabbitMQ, NATS JetStream, SQS), not to the class of **streaming platforms** (Kafka, Redpanda, Pulsar). They solve different problems, so this README compares Taba only with systems of its own class.
+Taba is first a **message broker** (queues, FIFO and pub/sub), and it also has **streams**: partitioned, replicated logs with offsets and consumer groups, in the same cluster, with the same API and the same tokens ([stream topics](doc/en-US/53-streams.md)). They are for different jobs:
 
-**Why the two cannot be compared.** A streaming platform is an append-only log split into partitions. A consumer does not take a message: it reads the log from a position (an offset) and moves that position forward. That is why it is so fast at writing bytes and replaying them: the broker only appends and reads in sequence, and almost all the work around each message is left to the application:
+- **A queue** does the work around each message in the broker: it records the delivery, waits for the ack, redelivers on the deadline, counts the attempts and moves the message to a dead-letter queue.
+- **A stream** only appends and reads in sequence. A record stays after it is read, each reader keeps its position (an offset), so the history can be read again, by as many consumer groups as needed. Confirming and retrying are the application's job.
 
-- **Confirming one message and not the next.** The offset is one number per partition: confirming message 10 confirms 1 to 9. A message that failed in the middle has to be handled by the application, or it blocks the partition.
-- **Redelivering only the one that failed, and sending it to a dead-letter queue** after a number of attempts: the application writes this logic (retry topics, a dead-letter topic).
-- **Spreading the load:** the number of consumers that work in parallel is capped by the number of partitions; more consumers than partitions stay idle.
-- **Expiring a single message, or hiding it for a while** (visibility): the log only expires whole segments, by age or size.
+Use the streams from the native API, from **Kafka clients** (through the [Kafka gateway](doc/en-US/39-gateway.md#kafka)) or as **RabbitMQ stream queues** over AMQP 0-9-1 ([how](doc/en-US/39-gateway.md#stream-queues)). They are new, with limits: no compression and no transactions, no stream processing of their own, and stream operations in only part of the connectors ([the limits](doc/en-US/53-streams.md#limits-and-what-is-not-done-yet)).
 
-A broker does that work itself, for each message: it records the delivery, waits for the ack, redelivers on the deadline, counts the attempts and moves the message to a dead-letter queue. Measuring both on the same workload compares a log with nothing to do against a broker doing the work the log leaves to the application. The throughput numbers come out of different jobs, so neither one says which system is faster for a queue.
-
-That is why Taba is measured [against brokers of the same class](doc/en-US/38-benchmarks.md#what-the-comparison-measures). If what you need is to replay history or process streams, a streaming platform is the right tool; if you need queues, FIFO and pub/sub with each message handled on its own, Taba is.
+The queue numbers of this README compare Taba with message brokers; a stream is another job, measured against Kafka in the [benchmark guide](doc/en-US/38-benchmarks.md#through-the-kafka-gateway).
 
 ## At a glance
 
 | | |
 |---|---|
-| **Topics** | Queues (one consumer per message, redelivery when not confirmed, dead-letter), **FIFO** queues (order per group and deduplication) and distributors (pub/sub by name prefix) |
+| **Topics** | Queues (one consumer per message, redelivery when not confirmed, dead-letter), **FIFO** queues (order per group and deduplication), distributors (pub/sub by name prefix) and **streams** (partitioned logs read by offset) |
 | **Cluster** | 3 or more identical nodes, **no coordinator and no single point of failure**. A node that fails is voted out; when it recovers it rejoins by itself |
 | **Scaling** | **Horizontal**, in both directions: a new node takes its share of the topics; a leaving node drains first. Autoscaling with KEDA on Kubernetes |
 | **Durability** | Each message is confirmed by a **quorum** of nodes (3 copies by default) and backed up **continuously to S3** (AWS, SeaweedFS, MinIO, Ceph...) |
 | **Deployment** | One Docker image (58 MB), Docker Compose, or the **Helm chart** at `oci://ghcr.io/rafaelpontani/charts/taba` |
 | **Operation** | `taba-cli`, a command line with a **full-screen terminal UI** (cluster health, topics, queue charts), plus Prometheus and OpenTelemetry metrics |
-| **Compatibility** | Applications written for the **AWS SDK (SQS and SNS)** or for a **RabbitMQ client (AMQP 0-9-1)** connect with no code change: only the endpoint changes ([SQS and SNS](#use-the-aws-sdk-without-changing-your-code), [AMQP 0-9-1](#use-a-rabbitmq-client-amqp-0-9-1)) |
+| **Compatibility** | Applications written for the **AWS SDK (SQS and SNS)**, for a **RabbitMQ client (AMQP 0-9-1)** or for a **[Kafka client](doc/en-US/39-gateway.md#kafka)** connect with no code change ([SQS and SNS](#use-the-aws-sdk-without-changing-your-code), [AMQP 0-9-1](#use-a-rabbitmq-client-amqp-0-9-1)) |
 | **Clients** | Plain HTTP from any language; ready connectors for **Java, C#/.NET, Python, PHP, Ruby, Node.js, Go and Rust** (published on crates.io, nuget.org, npm, PyPI, RubyGems, Maven Central and the Go module proxy: [official packages](#official-packages)), all with no dependencies, plus a driver for the [OpenMessaging Benchmark](connectors/omb/README.md) |
 | **License** | Server AGPLv3, connectors Apache-2.0 |
 
 ## Keep your code: SQS, SNS and RabbitMQ clients
 
-Moving to another broker usually means rewriting every producer and every consumer. Moving to Taba does not: the node speaks the wire protocols your applications already use, and every queue they create is an ordinary Taba queue, replicated by quorum and backed up to S3.
+Moving to another broker usually means rewriting every producer and every consumer. Moving to Taba does not: the node speaks the wire protocols your applications already use, and every queue or stream they create is an ordinary Taba topic, replicated by quorum and backed up to S3.
 
 | Your application uses | Point it at Taba | What changes |
 |---|---|---|
 | **Amazon SQS and SNS**, through the AWS SDK (C#, Java, Python, Node.js, Go, Rust) | `AWS_ENDPOINT_URL_SQS=http://taba:9324` | The endpoint and the access key ([how](#use-the-aws-sdk-without-changing-your-code)) |
 | **RabbitMQ**, through an AMQP 0-9-1 client (`RabbitMQ.Client`, `amqp-client`, `pika`, `amqplib`, `amqp091-go`, `lapin`) | `amqp://any-user:<token>@taba:5672/` | The URI; the password is a Taba token ([how](#use-a-rabbitmq-client-amqp-0-9-1)) |
+| **Kafka**, through its native clients | `bootstrap.servers=taba:9092`, `compression.type=none` | The address, SASL/PLAIN with a Taba token, no compression and no transactions ([how](doc/en-US/39-gateway.md#kafka)) |
 | Nothing yet | `http://taba:8080`, or a connector in eight languages | You start with the native API ([how](#try-it-in-a-minute)) |
 
 - **Faster than the broker it replaces.** On the same 4 cores, a RabbitMQ application publishing through the AMQP gateway of Taba reached **21,000 messages per second, 1.5 times RabbitMQ itself** (13,900), with a lower p99 latency at 10,000 per second ([the run](doc/en-US/38-benchmarks.md#through-the-amqp-gateway)).
 - **Proven against the original.** The same scenarios run with the native client of each language against Taba and against the reference: RabbitMQ 3.13 and 4.4 for AMQP, the ElasticMQ and moto emulators for SQS and SNS. Every line has to pass on both ([AMQP](connectors/gateway-contract-broker/README.md), [SQS and SNS](connectors/gateway-contract/README.md)).
-- **No surprise in production.** What has no faithful translation (a FIFO SNS topic, a RabbitMQ priority queue or stream) is **refused with an explicit error** when it is declared, never accepted and quietly degraded. Before migrating from RabbitMQ, `taba gateway check-amqp` reads the definitions you exported and lists what would be refused.
+- **No surprise in production.** What has no faithful translation (a FIFO SNS topic, a RabbitMQ priority queue, a Kafka transaction) is **refused with an explicit error** when it is declared, never accepted and quietly degraded. Before migrating from RabbitMQ, `taba gateway check-amqp` reads the definitions you exported and lists what would be refused.
 - **Nothing more to run.** The gateways are inside every node, in the same image: no sidecar, no proxy, no state of their own. Any node serves any connection.
 - **One system, several doors.** The queues an SDK or a RabbitMQ client creates are seen by `taba-cli`, the terminal UI, the metrics and the native connectors, so you can migrate one service at a time.
 
@@ -131,14 +128,14 @@ The client API is also at `http://localhost:8080` for any HTTP client (with `Aut
 
 ## Taba vs. the alternatives
 
-Systems of the same class, the message brokers ([why streaming platforms are not here](#messaging-not-streaming)):
+Systems of the same class, the message brokers (streams are [another job](#queues-and-streams)):
 
 | | **Taba** | SQS + SNS | RabbitMQ | NATS JetStream |
 |---|---|---|---|---|
 | **Where it runs** | Anywhere: machine, VM, Docker, Kubernetes | AWS only | Wherever you host it, or as a managed service | Wherever you host it, or as a managed service |
 | **What to run** | The same image on 3 nodes (1 for dev) | Nothing (managed) | A broker (more nodes for high availability) | A server (3 or more for replicated streams) |
 | **Queue and pub/sub** | In the same HTTP API | Two separate services | Queues and exchanges | Subjects, streams and consumers |
-| **Protocols your code already speaks** | HTTP, **SQS and SNS** (AWS SDK) and **AMQP 0-9-1** (RabbitMQ clients) | SQS and SNS | AMQP 0-9-1, and others by plugin (MQTT, STOMP, AMQP 1.0) | NATS, and MQTT |
+| **Protocols your code already speaks** | HTTP, **SQS and SNS** (AWS SDK), **AMQP 0-9-1** (RabbitMQ clients) and **Kafka** | SQS and SNS | AMQP 0-9-1, and others by plugin (MQTT, STOMP, AMQP 1.0) | NATS, and MQTT |
 | **Work per message** | Ack, redelivery, dead-letter and expiry per message, in the broker | Per message, in the service | Ack, redelivery and dead-letter per message, in the broker | Ack and redelivery per message; no dead-letter queue (an advisory when the attempts run out) |
 | **High availability** | Built in: replication by quorum, vote and automatic rejoin | Managed by AWS | Quorum queues on a cluster | Streams replicated by Raft |
 | **Scaling** | Add or remove a node: it rebalances by itself | Automatic (managed) | Nodes in the cluster; queue leaders rebalanced by command | Servers in the cluster; streams placed when created and moved by command |
@@ -162,7 +159,9 @@ Systems of the same class, the message brokers ([why streaming platforms are not
 
 **Can my application that uses Amazon SQS or SNS use Taba?** Yes, with the gateway of the node: you change the endpoint of the SDK and keep the code ([how, with examples in six languages](#use-the-aws-sdk-without-changing-your-code)). It covers SQS (standard and FIFO) and SNS topics that publish to those queues; what is not covered is listed there.
 
-**Can my RabbitMQ application use Taba?** Yes, with the AMQP 0-9-1 gateway of the node: you point the connection URI at Taba, with a Taba token as the password, and keep the code ([how, with examples in six languages](#use-a-rabbitmq-client-amqp-0-9-1)). It covers work queues, `direct`, `fanout`, `topic` and `headers` exchanges, publisher confirms, dead-letter and TTL. A Taba queue does not keep the order of a RabbitMQ queue, and priorities, streams and transactions are refused: `taba gateway check-amqp` tells you before you migrate.
+**Can my RabbitMQ application use Taba?** Yes, with the AMQP 0-9-1 gateway of the node: you point the connection URI at Taba, with a Taba token as the password, and keep the code ([how, with examples in six languages](#use-a-rabbitmq-client-amqp-0-9-1)). It covers work queues, `direct`, `fanout`, `topic` and `headers` exchanges, publisher confirms, dead-letter and TTL. A Taba queue does not keep the order of a RabbitMQ queue, and priorities and transactions are refused; stream queues are Taba streams of one partition. `taba gateway check-amqp` tells you before you migrate.
+
+**Can my Kafka application use Taba?** Yes, with the Kafka gateway of the node, over the stream topics: you point `bootstrap.servers` at Taba, with a Taba token as the SASL/PLAIN password, and turn compression off. Transactions are refused; what is served is listed in [doc 39](doc/en-US/39-gateway.md#kafka).
 
 **Is it in production?** Yes. Every version is published to Docker Hub, GHCR, crates.io, nuget.org, npm, PyPI, RubyGems, Maven Central, the Go module proxy, the Terraform and OpenTofu registries and GitHub Releases ([official packages](#official-packages)), signed and with provenance ([Verifying a release](#verifying-a-release)).
 
@@ -177,8 +176,8 @@ What limits a Taba cluster is the hardware you give it, not a fixed number:
 
 What Taba does not do:
 
-- **Not every protocol:** Taba speaks HTTP, **SQS and SNS** ([below](#use-the-aws-sdk-without-changing-your-code)) and **AMQP 0-9-1** ([below](#use-a-rabbitmq-client-amqp-0-9-1)), each gateway with its limits. MQTT, STOMP, AMQP 1.0 and the Kafka protocol are not served.
-- **Not a streaming platform:** stream processing and replaying message history are out of scope ([Messaging, not streaming](#messaging-not-streaming)). For queues and pub/sub, yes; for re-reading the past, no.
+- **Not every protocol:** Taba speaks HTTP, **SQS and SNS** ([below](#use-the-aws-sdk-without-changing-your-code)), **AMQP 0-9-1** ([below](#use-a-rabbitmq-client-amqp-0-9-1)) and **[Kafka](doc/en-US/39-gateway.md#kafka)**, each gateway with its limits. MQTT, STOMP, AMQP 1.0 and the RabbitMQ Stream protocol are not served.
+- **Not a stream processing platform:** the streams keep and replay records ([Queues and streams](#queues-and-streams)), but there are no transactions, no compression and no processing of the records in the server.
 - **Out of scope for now:** a web interface, advanced authentication (OAuth/OIDC) and multi-region.
 - **Still to come:** the packages of the Java, Node.js, Python, Go, PHP and Ruby connectors (today the files of Node.js, Python, Ruby, Java and PHP are attached to each [Release](https://github.com/rafaelpontani/taba/releases) and Go is read from the repository: [how to install](doc/en-US/21-connectors.md#using-the-connectors-before-they-are-published)). See the [roadmap](doc/en-US/32-roadmap.md) and the [known issues](doc/en-US/36-known-issues.md).
 
@@ -524,7 +523,7 @@ amqp://any-user:<Taba token>@taba.example.com:5672/
 
 **Limitations** (each refusal is an explicit error that names the argument, never silently ignored; all of them in [doc 39](doc/en-US/39-gateway.md#differences-from-rabbitmq))
 - **A Taba queue does not keep the order of a RabbitMQ queue**: the messages are spread over the cluster. An application that depends on order (one consumer with `prefetch 1` is the usual sign) processes in another order without any error. A FIFO queue keeps the order per group, but cannot be declared through AMQP.
-- Priorities (`x-max-priority`), streams, length limits (`x-max-length`), `x-single-active-consumer`, transactions (`tx.select`), direct reply-to, plugin exchange types and `alternate-exchange` are **refused**.
+- Priorities (`x-max-priority`), length limits (`x-max-length`), `x-single-active-consumer`, transactions (`tx.select`), direct reply-to, plugin exchange types and `alternate-exchange` are **refused**. [Stream queues](doc/en-US/39-gateway.md#stream-queues) (`x-queue-type: stream`) are served, with one partition and a required prefetch.
 - The dead-letter goes to one queue through the default exchange (`x-dead-letter-exchange: ""`), declared before its source; an expired message is deleted, not dead-lettered. `x-message-ttl` starts at 60 s, and a queue without `x-delivery-limit` takes 1000 deliveries (RabbitMQ 4 takes 20).
 - There are no users and no virtual hosts: the password is a token, with its permissions and topic prefixes, and the only vhost is `/`. Policies are not read: declare the arguments.
 

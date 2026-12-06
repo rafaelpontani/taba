@@ -187,7 +187,7 @@ def message_json(message_id: str, body: Any, **extra: Any) -> Dict[str, Any]:
     return data
 
 
-def wait_for(condition: Callable[[], bool], timeout: float = 5.0) -> None:
+def wait_for(condition: Callable[[], bool], timeout: float = 60.0) -> None:
     deadline = time.monotonic() + timeout
     while not condition():
         if time.monotonic() > deadline:

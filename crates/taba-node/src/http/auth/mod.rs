@@ -176,6 +176,24 @@ impl Auth {
         }
     }
 
+    /// Who a token presented outside HTTP is (the SASL password of the Kafka gateway): with the authentication off,
+    /// [`Principal::Open`]; otherwise the root token or a valid work token, and `None` for anything else.
+    pub fn principal_for(&self, presented: Option<&str>) -> Option<Principal> {
+        if !self.enabled {
+            return Some(Principal::Open);
+        }
+        let presented = presented?.trim();
+        if presented.is_empty() {
+            return None;
+        }
+        if self.root.matches(presented) {
+            return Some(Principal::Root);
+        }
+        self.tokens
+            .authenticate(presented)
+            .map(|record| Principal::Token(Arc::new(record)))
+    }
+
     /// The token from the `Authorization: Bearer <token>` header.
     fn principal(&self, headers: &HeaderMap) -> Option<Principal> {
         self.principal_of(headers, true)
@@ -250,6 +268,12 @@ fn need(method: &Method, route: &str) -> Option<Need> {
             Some(Need::Permission(Permission::Publish))
         }
         "/topics/{topic}/messages/batch" => Some(Need::Permission(Permission::Publish)),
+        // Streams (doc 53): a producer id is for publishing; the partitions are a read of the topic; moving a group
+        // is managing it; giving a lease back is consuming.
+        "/topics/{topic}/producers" => Some(Need::Permission(Permission::Publish)),
+        "/topics/{topic}/partitions" if method == Method::GET => Some(Need::Any),
+        "/topics/{topic}/offsets" => Some(Need::Permission(Permission::Manage)),
+        "/topics/{topic}/leases/{consumerId}" => Some(Need::Permission(Permission::Consume)),
         "/topics/{topic}/messages"
         | "/topics/{topic}/messages/{id}"
         | "/topics/{topic}/messages/{id}/visibility"

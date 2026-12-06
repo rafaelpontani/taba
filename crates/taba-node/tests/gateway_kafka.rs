@@ -1,0 +1,833 @@
+//! The Kafka gateway against a real node (doc 39, "Kafka"), with the protocol written by hand on the gateway's own
+//! codec: the port only opens with `gateway.kafka.enabled`, the metadata shows the streams with one broker, a batch
+//! produced is fetched back as it was written, the idempotent producer, the offsets, the consumer groups on the
+//! stream's groups, SASL/PLAIN with a Taba token and the topic administration. The native clients run the full
+//! contract in `connectors/gateway-contract-broker`.
+
+mod common;
+
+use common::TestNode;
+use serde_json::{Value, json};
+use taba_node::engine::log::{JsonRecord, encode_json_records};
+use taba_node::gateway::kafka::codec::{Reader, Writer};
+use taba_node::gateway::kafka::error;
+use taba_node::storage::log::batch::crc32c;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+const ROOT: &str = "raiz-raiz-raiz-raiz-raiz-raiz-raiz-0001";
+
+mod api {
+    pub const PRODUCE: i16 = 0;
+    pub const FETCH: i16 = 1;
+    pub const LIST_OFFSETS: i16 = 2;
+    pub const METADATA: i16 = 3;
+    pub const OFFSET_COMMIT: i16 = 8;
+    pub const OFFSET_FETCH: i16 = 9;
+    pub const FIND_COORDINATOR: i16 = 10;
+    pub const JOIN_GROUP: i16 = 11;
+    pub const HEARTBEAT: i16 = 12;
+    pub const LEAVE_GROUP: i16 = 13;
+    pub const SYNC_GROUP: i16 = 14;
+    pub const SASL_HANDSHAKE: i16 = 17;
+    pub const API_VERSIONS: i16 = 18;
+    pub const CREATE_TOPICS: i16 = 19;
+    pub const DELETE_TOPICS: i16 = 20;
+    pub const INIT_PRODUCER_ID: i16 = 22;
+    pub const SASL_AUTHENTICATE: i16 = 36;
+    pub const CREATE_PARTITIONS: i16 = 37;
+}
+
+async fn kafka_node() -> TestNode {
+    TestNode::builder()
+        .env("TABA_GATEWAY_KAFKA_ENABLED", "true")
+        .env("TABA_GATEWAY_KAFKA_PORT", "0")
+        .start()
+        .await
+}
+
+struct Client {
+    stream: TcpStream,
+    next: i32,
+}
+
+impl Client {
+    async fn connect(node: &TestNode) -> Self {
+        let addr = node.node.kafka_addr().expect("the Kafka port is open");
+        Self {
+            stream: TcpStream::connect(addr).await.unwrap(),
+            next: 1,
+        }
+    }
+
+    async fn send(&mut self, api: i16, version: i16, body: &[u8]) -> i32 {
+        let correlation = self.next;
+        self.next += 1;
+        let mut w = Writer::new();
+        w.i16(api)
+            .i16(version)
+            .i32(correlation)
+            .nullable_string(Some("test"), false)
+            .raw(body);
+        let mut frame = (w.buf.len() as i32).to_be_bytes().to_vec();
+        frame.extend_from_slice(&w.buf);
+        self.stream.write_all(&frame).await.unwrap();
+        correlation
+    }
+
+    /// The next response: its correlation id and body; `None` when the server closed the connection.
+    async fn receive(&mut self) -> Option<(i32, Vec<u8>)> {
+        let mut size = [0u8; 4];
+        let read = tokio::time::timeout(
+            common::events::SAFETY_NET,
+            self.stream.read_exact(&mut size),
+        )
+        .await
+        .expect("the server answers");
+        read.ok()?;
+        let mut body = vec![0u8; i32::from_be_bytes(size) as usize];
+        self.stream.read_exact(&mut body).await.ok()?;
+        let correlation = i32::from_be_bytes(body[..4].try_into().unwrap());
+        Some((correlation, body[4..].to_vec()))
+    }
+
+    async fn call(&mut self, api: i16, version: i16, body: &[u8]) -> Vec<u8> {
+        let sent = self.send(api, version, body).await;
+        let (got, body) = self.receive().await.expect("a response");
+        assert_eq!(got, sent, "the answers keep the order of the requests");
+        body
+    }
+}
+
+async fn create_stream(node: &TestNode, name: &str, partitions: u32) {
+    let response = node
+        .client
+        .post(node.client_url("/topics"))
+        .json(&json!({ "name": name, "type": "stream", "partitions": partitions }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 201, "{}", response.text().await.unwrap());
+}
+
+fn batch(texts: &[&str]) -> Vec<u8> {
+    let records: Vec<JsonRecord> = texts
+        .iter()
+        .map(|t| JsonRecord {
+            body: format!("\"{t}\"").into_bytes(),
+            content_type: None,
+            group_id: None,
+            headers: Vec::new(),
+            tombstone: false,
+        })
+        .collect();
+    encode_json_records(&records, 1_700_000_000_000)
+}
+
+/// Sets the idempotent producer fields of a batch and computes its CRC again.
+fn idempotent(mut bytes: Vec<u8>, producer: i64, sequence: i32) -> Vec<u8> {
+    bytes[43..51].copy_from_slice(&producer.to_be_bytes());
+    bytes[51..53].copy_from_slice(&0i16.to_be_bytes());
+    bytes[53..57].copy_from_slice(&sequence.to_be_bytes());
+    let crc = crc32c(&bytes[21..]);
+    bytes[17..21].copy_from_slice(&crc.to_be_bytes());
+    bytes
+}
+
+fn produce_body(topic: &str, partition: i32, acks: i16, records: &[u8]) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.nullable_string(None, false).i16(acks).i32(5000);
+    w.array_len(1, false).string(topic, false);
+    w.array_len(1, false).i32(partition).bytes(records, false);
+    w.buf
+}
+
+/// Produce v8 of one partition: (error, base offset).
+async fn produce(client: &mut Client, topic: &str, partition: i32, records: &[u8]) -> (i16, i64) {
+    let body = client
+        .call(
+            api::PRODUCE,
+            8,
+            &produce_body(topic, partition, -1, records),
+        )
+        .await;
+    let mut r = Reader::new(&body);
+    assert_eq!(r.array_len(false).unwrap(), Some(1));
+    assert_eq!(r.string(false).unwrap(), topic);
+    assert_eq!(r.array_len(false).unwrap(), Some(1));
+    assert_eq!(r.i32().unwrap(), partition);
+    (r.i16().unwrap(), r.i64().unwrap())
+}
+
+struct Fetched {
+    error: i16,
+    high_watermark: i64,
+    records: Vec<u8>,
+}
+
+/// Fetch v11 of one partition.
+async fn fetch(
+    client: &mut Client,
+    topic: &str,
+    partition: i32,
+    offset: i64,
+    wait_ms: i32,
+) -> Fetched {
+    let mut w = Writer::new();
+    w.i32(-1)
+        .i32(wait_ms)
+        .i32(1)
+        .i32(1 << 20)
+        .i8(0)
+        .i32(0)
+        .i32(-1);
+    w.array_len(1, false).string(topic, false);
+    w.array_len(1, false)
+        .i32(partition)
+        .i32(-1)
+        .i64(offset)
+        .i64(-1)
+        .i32(1 << 20);
+    w.array_len(0, false).string("", false);
+    let body = client.call(api::FETCH, 11, &w.buf).await;
+    let mut r = Reader::new(&body);
+    let _throttle = r.i32().unwrap();
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    let _session = r.i32().unwrap();
+    assert_eq!(r.array_len(false).unwrap(), Some(1));
+    r.string(false).unwrap();
+    assert_eq!(r.array_len(false).unwrap(), Some(1));
+    assert_eq!(r.i32().unwrap(), partition);
+    let error = r.i16().unwrap();
+    let high_watermark = r.i64().unwrap();
+    let _last_stable = r.i64().unwrap();
+    let _log_start = r.i64().unwrap();
+    let _aborted = r.array_len(false).unwrap();
+    let _preferred = r.i32().unwrap();
+    let records = r
+        .nullable_bytes(false)
+        .unwrap()
+        .unwrap_or_default()
+        .to_vec();
+    Fetched {
+        error,
+        high_watermark,
+        records,
+    }
+}
+
+/// UC: UC-GTW-042
+#[tokio::test]
+async fn the_kafka_port_only_opens_with_the_gateway_on() {
+    let node = TestNode::single().await;
+    assert!(node.node.kafka_addr().is_none());
+}
+
+/// UC: UC-GTW-042
+#[tokio::test]
+async fn the_metadata_shows_the_streams_with_one_broker() {
+    let node = kafka_node().await;
+    create_stream(&node, "orders", 3).await;
+    let queue = node
+        .client
+        .post(node.client_url("/topics"))
+        .json(&json!({ "name": "jobs", "type": "queue" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(queue.status(), 201);
+    let mut client = Client::connect(&node).await;
+    let mut w = Writer::new();
+    w.null_array(false).bool(false).bool(false).bool(false);
+    let body = client.call(api::METADATA, 8, &w.buf).await;
+    let mut r = Reader::new(&body);
+    let _throttle = r.i32().unwrap();
+    let brokers = r
+        .array(false, |r| {
+            let id = r.i32()?;
+            let host = r.string(false)?;
+            let port = r.i32()?;
+            let _rack = r.nullable_string(false)?;
+            Ok((id, host, port))
+        })
+        .unwrap();
+    let addr = node.node.kafka_addr().unwrap();
+    assert_eq!(
+        brokers,
+        vec![(0, addr.ip().to_string(), i32::from(addr.port()))]
+    );
+    assert_eq!(r.nullable_string(false).unwrap().as_deref(), Some("taba"));
+    assert_eq!(r.i32().unwrap(), 0);
+    let topics = r
+        .array(false, |r| {
+            let code = r.i16()?;
+            let name = r.string(false)?;
+            let _internal = r.bool()?;
+            let partitions = r.array(false, |r| {
+                let _code = r.i16()?;
+                let index = r.i32()?;
+                let leader = r.i32()?;
+                let _epoch = r.i32()?;
+                r.array(false, Reader::i32)?;
+                r.array(false, Reader::i32)?;
+                r.array(false, Reader::i32)?;
+                Ok((index, leader))
+            })?;
+            let _ops = r.i32()?;
+            Ok((code, name, partitions))
+        })
+        .unwrap();
+    // Only the streams: the queue is not a Kafka topic.
+    assert_eq!(
+        topics,
+        vec![(
+            error::NONE,
+            "orders".to_owned(),
+            vec![(0, 0), (1, 0), (2, 0)]
+        )]
+    );
+    // A topic asked for by name that does not exist, with the auto-creation off.
+    let mut w = Writer::new();
+    w.array_len(1, false)
+        .string("missing", false)
+        .bool(true)
+        .bool(false)
+        .bool(false);
+    let body = client.call(api::METADATA, 8, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    r.array(false, |r| {
+        r.i32()?;
+        r.string(false)?;
+        r.i32()?;
+        r.nullable_string(false)?;
+        Ok(())
+    })
+    .unwrap();
+    r.nullable_string(false).unwrap();
+    r.i32().unwrap();
+    assert_eq!(r.array_len(false).unwrap(), Some(1));
+    assert_eq!(r.i16().unwrap(), error::UNKNOWN_TOPIC_OR_PARTITION);
+    // FindCoordinator: the one broker.
+    let mut w = Writer::new();
+    w.string("g", false).i8(0);
+    let body = client.call(api::FIND_COORDINATOR, 2, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    r.nullable_string(false).unwrap();
+    assert_eq!(r.i32().unwrap(), 0);
+}
+
+/// UC: UC-GTW-043, UC-GTW-044
+#[tokio::test]
+async fn a_batch_produced_is_fetched_back_as_written_and_listed_by_offset() {
+    let node = kafka_node().await;
+    create_stream(&node, "orders", 2).await;
+    let mut client = Client::connect(&node).await;
+    let first = batch(&["a", "b"]);
+    assert_eq!(
+        produce(&mut client, "orders", 1, &first).await,
+        (error::NONE, 0)
+    );
+    assert_eq!(
+        produce(&mut client, "orders", 1, &batch(&["c"])).await,
+        (error::NONE, 2)
+    );
+    // A partition the stream does not have.
+    assert_eq!(
+        produce(&mut client, "orders", 7, &batch(&["x"])).await.0,
+        error::UNKNOWN_TOPIC_OR_PARTITION
+    );
+    assert_eq!(
+        produce(&mut client, "missing", 0, &batch(&["x"])).await.0,
+        error::UNKNOWN_TOPIC_OR_PARTITION
+    );
+
+    let fetched = fetch(&mut client, "orders", 1, 0, 0).await;
+    assert_eq!(fetched.error, error::NONE);
+    assert_eq!(fetched.high_watermark, 3);
+    // The batch on disk is the client's, with the offset and the leader epoch the primary gave it.
+    assert_eq!(fetched.records[16..first.len()], first[16..]);
+    assert_eq!(
+        i64::from_be_bytes(fetched.records[..8].try_into().unwrap()),
+        0
+    );
+
+    // At the end, the fetch waits `max_wait_ms` and comes back empty: the answer is the signal.
+    let empty = fetch(&mut client, "orders", 1, 3, 300).await;
+    assert_eq!((empty.error, empty.records.len()), (error::NONE, 0));
+    // A fetch that waits gets the records a produce on another connection writes (whether it was already waiting or
+    // not: either way the answer has them).
+    let mut producer = Client::connect(&node).await;
+    let waiting = tokio::spawn(async move {
+        let fetched = fetch(&mut client, "orders", 0, 0, 10_000).await;
+        (fetched, client)
+    });
+    assert_eq!(
+        produce(&mut producer, "orders", 0, &batch(&["late"]))
+            .await
+            .0,
+        error::NONE
+    );
+    let (woken, mut client) = waiting.await.unwrap();
+    assert!(!woken.records.is_empty());
+    // Outside the log.
+    assert_eq!(
+        fetch(&mut client, "orders", 1, 99, 0).await.error,
+        error::OFFSET_OUT_OF_RANGE
+    );
+
+    // ListOffsets v5: earliest and latest.
+    let mut w = Writer::new();
+    w.i32(-1).i8(0).array_len(1, false).string("orders", false);
+    w.array_len(2, false)
+        .i32(1)
+        .i32(-1)
+        .i64(-2)
+        .i32(1)
+        .i32(-1)
+        .i64(-1);
+    let body = client.call(api::LIST_OFFSETS, 5, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    r.array_len(false).unwrap();
+    r.string(false).unwrap();
+    let offsets = r
+        .array(false, |r| {
+            let p = r.i32()?;
+            let code = r.i16()?;
+            let _ts = r.i64()?;
+            let offset = r.i64()?;
+            let _epoch = r.i32()?;
+            Ok((p, code, offset))
+        })
+        .unwrap();
+    assert_eq!(offsets, vec![(1, error::NONE, 0), (1, error::NONE, 3)]);
+
+    // acks=0 has no answer at all: the next answer is the next request's.
+    producer
+        .send(
+            api::PRODUCE,
+            8,
+            &produce_body("orders", 0, 0, &batch(&["fire"])),
+        )
+        .await;
+    let versions = producer.send(api::API_VERSIONS, 0, &[]).await;
+    assert_eq!(producer.receive().await.unwrap().0, versions);
+}
+
+/// UC: UC-GTW-043
+#[tokio::test]
+async fn an_idempotent_producer_writes_a_repeated_batch_once() {
+    let node = kafka_node().await;
+    create_stream(&node, "orders", 1).await;
+    let mut client = Client::connect(&node).await;
+    let mut w = Writer::new();
+    w.nullable_string(None, false).i32(60_000);
+    let body = client.call(api::INIT_PRODUCER_ID, 1, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    let producer = r.i64().unwrap();
+    assert!(producer > 0);
+    let first = idempotent(batch(&["a", "b"]), producer, 0);
+    assert_eq!(
+        produce(&mut client, "orders", 0, &first).await,
+        (error::NONE, 0)
+    );
+    // The same batch again (a retry): no new records, the same answer.
+    assert_eq!(
+        produce(&mut client, "orders", 0, &first).await.0,
+        error::NONE
+    );
+    assert_eq!(
+        fetch(&mut client, "orders", 0, 0, 0).await.high_watermark,
+        2
+    );
+    // A gap in the sequence.
+    let gap = idempotent(batch(&["z"]), producer, 9);
+    assert_eq!(
+        produce(&mut client, "orders", 0, &gap).await.0,
+        error::OUT_OF_ORDER_SEQUENCE_NUMBER
+    );
+    // A transactional producer is refused.
+    let mut w = Writer::new();
+    w.nullable_string(Some("tx"), false).i32(60_000);
+    let body = client.call(api::INIT_PRODUCER_ID, 1, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    assert_eq!(
+        r.i16().unwrap(),
+        error::TRANSACTIONAL_ID_AUTHORIZATION_FAILED
+    );
+}
+
+fn subscription(topics: &[&str]) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.i16(0);
+    w.array(topics, false, |w, t| {
+        w.string(t, false);
+    });
+    w.nullable_bytes(None, false);
+    w.buf
+}
+
+/// JoinGroup v5: (error, generation, member).
+async fn join(client: &mut Client, group: &str, member: &str) -> (i16, i32, String) {
+    let mut w = Writer::new();
+    w.string(group, false)
+        .i32(30_000)
+        .i32(60_000)
+        .string(member, false);
+    w.nullable_string(None, false).string("consumer", false);
+    w.array_len(1, false)
+        .string("range", false)
+        .bytes(&subscription(&["orders"]), false);
+    let body = client.call(api::JOIN_GROUP, 5, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    let code = r.i16().unwrap();
+    let generation = r.i32().unwrap();
+    let _protocol = r.string(false).unwrap();
+    let leader = r.string(false).unwrap();
+    let member = r.string(false).unwrap();
+    if code == error::NONE {
+        assert_eq!(leader, member, "every member is told it leads");
+    }
+    (code, generation, member)
+}
+
+async fn heartbeat(client: &mut Client, group: &str, generation: i32, member: &str) -> i16 {
+    let mut w = Writer::new();
+    w.string(group, false)
+        .i32(generation)
+        .string(member, false)
+        .nullable_string(None, false);
+    let body = client.call(api::HEARTBEAT, 3, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    r.i16().unwrap()
+}
+
+/// SyncGroup v3: the partitions of `orders` this member got.
+async fn sync(client: &mut Client, group: &str, generation: i32, member: &str) -> (i16, Vec<i32>) {
+    let mut w = Writer::new();
+    w.string(group, false)
+        .i32(generation)
+        .string(member, false)
+        .nullable_string(None, false);
+    w.array_len(0, false);
+    let body = client.call(api::SYNC_GROUP, 3, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    let code = r.i16().unwrap();
+    let assignment = r.bytes(false).unwrap();
+    if code != error::NONE {
+        return (code, Vec::new());
+    }
+    let mut a = Reader::new(assignment);
+    a.i16().unwrap();
+    let topics = a
+        .array(false, |r| {
+            Ok((r.string(false)?, r.array(false, Reader::i32)?))
+        })
+        .unwrap();
+    (code, topics.into_iter().flat_map(|(_, p)| p).collect())
+}
+
+/// UC: UC-GTW-045, UC-GTW-046
+#[tokio::test]
+async fn kafka_members_share_a_group_and_commit_its_offsets() {
+    let node = kafka_node().await;
+    create_stream(&node, "orders", 4).await;
+    let mut one = Client::connect(&node).await;
+    let mut two = Client::connect(&node).await;
+    let (code, gen_one, m1) = join(&mut one, "billing", "").await;
+    assert_eq!(code, error::NONE);
+    let (_, gen_two, m2) = join(&mut two, "billing", "").await;
+    assert_ne!(gen_one, gen_two, "a new member is a new generation");
+    // The first member finds out at its heartbeat and joins again.
+    assert_eq!(
+        heartbeat(&mut one, "billing", gen_one, &m1).await,
+        error::REBALANCE_IN_PROGRESS
+    );
+    let (_, again, _) = join(&mut one, "billing", &m1).await;
+    assert_eq!(again, gen_two);
+    let (_, mut first) = sync(&mut one, "billing", again, &m1).await;
+    let (_, second) = sync(&mut two, "billing", gen_two, &m2).await;
+    assert_eq!(first.len(), 2);
+    assert_eq!(second.len(), 2);
+    first.extend(&second);
+    first.sort_unstable();
+    assert_eq!(
+        first,
+        vec![0, 1, 2, 3],
+        "the partitions are divided, none twice"
+    );
+    assert_eq!(
+        heartbeat(&mut two, "billing", gen_two, &m2).await,
+        error::NONE
+    );
+    assert_eq!(
+        heartbeat(&mut two, "billing", gen_two, "stranger").await,
+        error::UNKNOWN_MEMBER_ID
+    );
+
+    // OffsetCommit v7 and OffsetFetch v5.
+    create_stream_records(&node, &mut one).await;
+    let mut w = Writer::new();
+    w.string("billing", false)
+        .i32(again)
+        .string(&m1, false)
+        .nullable_string(None, false);
+    w.array_len(1, false).string("orders", false);
+    w.array_len(1, false)
+        .i32(2)
+        .i64(1)
+        .i32(-1)
+        .nullable_string(None, false);
+    let body = one.call(api::OFFSET_COMMIT, 7, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    r.array_len(false).unwrap();
+    r.string(false).unwrap();
+    r.array_len(false).unwrap();
+    assert_eq!((r.i32().unwrap(), r.i16().unwrap()), (2, error::NONE));
+    let mut w = Writer::new();
+    w.string("billing", false)
+        .array_len(1, false)
+        .string("orders", false);
+    w.array(&[2i32, 3], false, |w, p| {
+        w.i32(*p);
+    });
+    let body = one.call(api::OFFSET_FETCH, 5, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    r.array_len(false).unwrap();
+    r.string(false).unwrap();
+    let offsets = r
+        .array(false, |r| {
+            let p = r.i32()?;
+            let o = r.i64()?;
+            let _epoch = r.i32()?;
+            let _meta = r.nullable_string(false)?;
+            let code = r.i16()?;
+            Ok((p, o, code))
+        })
+        .unwrap();
+    assert_eq!(offsets, vec![(2, 1, error::NONE), (3, -1, error::NONE)]);
+    // The committed offset is the Taba group's.
+    let partitions: Value = node
+        .client
+        .get(node.client_url("/topics/orders/partitions"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        partitions["partitions"][2]["groups"]["billing"]["committed"],
+        1
+    );
+
+    // The second member leaves (v3): the first one is told at its heartbeat.
+    let mut w = Writer::new();
+    w.string("billing", false)
+        .array_len(1, false)
+        .string(&m2, false)
+        .nullable_string(None, false);
+    let body = two.call(api::LEAVE_GROUP, 3, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    assert_eq!(
+        heartbeat(&mut one, "billing", again, &m1).await,
+        error::REBALANCE_IN_PROGRESS
+    );
+
+    // A null list of topics (every topic, v2 and later) gives the partitions where the group has an offset, even
+    // with no member left on this node.
+    let mut w = Writer::new();
+    w.string("billing", false).null_array(false);
+    let body = one.call(api::OFFSET_FETCH, 5, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    let every = r
+        .array(false, |r| {
+            let name = r.string(false)?;
+            let partitions = r.array(false, |r| {
+                let p = r.i32()?;
+                let o = r.i64()?;
+                let _epoch = r.i32()?;
+                let _meta = r.nullable_string(false)?;
+                let _code = r.i16()?;
+                Ok((p, o))
+            })?;
+            Ok((name, partitions))
+        })
+        .unwrap();
+    assert_eq!(every, vec![("orders".to_owned(), vec![(2, 1)])]);
+}
+
+/// Two records in partition 2 of `orders`, so an offset can be committed there.
+async fn create_stream_records(_node: &TestNode, client: &mut Client) {
+    assert_eq!(
+        produce(client, "orders", 2, &batch(&["a", "b"])).await.0,
+        error::NONE
+    );
+}
+
+/// UC: UC-GTW-047
+#[tokio::test]
+async fn with_authentication_sasl_plain_carries_the_token() {
+    let node = TestNode::builder()
+        .env("TABA_GATEWAY_KAFKA_ENABLED", "true")
+        .env("TABA_GATEWAY_KAFKA_PORT", "0")
+        .env("TABA_AUTH_ROOT_TOKEN", ROOT)
+        .production()
+        .start()
+        .await;
+    // Before SASL, only ApiVersions is answered; anything else closes the connection.
+    let mut client = Client::connect(&node).await;
+    client.call(api::API_VERSIONS, 3, &[0, 0, 0]).await;
+    let mut w = Writer::new();
+    w.null_array(false).bool(false).bool(false).bool(false);
+    client.send(api::METADATA, 8, &w.buf).await;
+    assert!(client.receive().await.is_none(), "closed");
+
+    for (token, expected) in [
+        ("wrong", error::SASL_AUTHENTICATION_FAILED),
+        (ROOT, error::NONE),
+    ] {
+        let mut client = Client::connect(&node).await;
+        let mut w = Writer::new();
+        w.string("PLAIN", false);
+        let body = client.call(api::SASL_HANDSHAKE, 1, &w.buf).await;
+        assert_eq!(Reader::new(&body).i16().unwrap(), error::NONE);
+        let mut w = Writer::new();
+        w.bytes(format!("\0app\0{token}").as_bytes(), false);
+        let body = client.call(api::SASL_AUTHENTICATE, 1, &w.buf).await;
+        assert_eq!(Reader::new(&body).i16().unwrap(), expected);
+        if expected == error::NONE {
+            let mut w = Writer::new();
+            w.null_array(false).bool(false).bool(false).bool(false);
+            let body = client.call(api::METADATA, 8, &w.buf).await;
+            assert!(!body.is_empty());
+        }
+    }
+}
+
+/// UC: UC-GTW-048
+#[tokio::test]
+async fn topics_are_created_grown_and_deleted_as_streams() {
+    let node = kafka_node().await;
+    let mut client = Client::connect(&node).await;
+    let create = |name: &str| {
+        let mut w = Writer::new();
+        w.array_len(1, false).string(name, false).i32(2).i16(3);
+        w.array_len(0, false);
+        w.array_len(1, false)
+            .string("retention.ms", false)
+            .nullable_string(Some("60000"), false);
+        w.i32(5000).bool(false);
+        w.buf
+    };
+    let created = |body: &[u8]| {
+        let mut r = Reader::new(body);
+        r.i32().unwrap();
+        r.array_len(false).unwrap();
+        r.string(false).unwrap();
+        r.i16().unwrap()
+    };
+    assert_eq!(
+        created(&client.call(api::CREATE_TOPICS, 4, &create("kt")).await),
+        error::NONE
+    );
+    assert_eq!(
+        created(&client.call(api::CREATE_TOPICS, 4, &create("kt")).await),
+        error::TOPIC_ALREADY_EXISTS
+    );
+    // A Kafka name with dots is the topic with `_`, and keeps its name in the tag `kafka.name`.
+    assert_eq!(
+        created(
+            &client
+                .call(api::CREATE_TOPICS, 4, &create("orders.created"))
+                .await
+        ),
+        error::NONE
+    );
+    let dotted: Value = node
+        .client
+        .get(node.client_url("/topics/orders_created"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(dotted["tags"]["kafka.name"], json!("orders.created"));
+    assert_eq!(
+        produce(&mut client, "orders.created", 0, &batch(&["a"])).await,
+        (error::NONE, 0)
+    );
+    let topic: Value = node
+        .client
+        .get(node.client_url("/topics/kt"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            topic["type"].clone(),
+            topic["partitions"].clone(),
+            topic["ttl"].clone()
+        ),
+        (json!("stream"), json!(2), json!(60))
+    );
+
+    let grow = |count: i32| {
+        let mut w = Writer::new();
+        w.array_len(1, false)
+            .string("kt", false)
+            .i32(count)
+            .null_array(false);
+        w.i32(5000).bool(false);
+        w.buf
+    };
+    let grown = |body: &[u8]| {
+        let mut r = Reader::new(body);
+        r.i32().unwrap();
+        r.array_len(false).unwrap();
+        r.string(false).unwrap();
+        r.i16().unwrap()
+    };
+    assert_eq!(
+        grown(&client.call(api::CREATE_PARTITIONS, 1, &grow(4)).await),
+        error::NONE
+    );
+    assert_eq!(
+        grown(&client.call(api::CREATE_PARTITIONS, 1, &grow(3)).await),
+        error::INVALID_PARTITIONS
+    );
+
+    let mut w = Writer::new();
+    w.array_len(1, false).string("kt", false).i32(5000);
+    let body = client.call(api::DELETE_TOPICS, 3, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    r.array_len(false).unwrap();
+    r.string(false).unwrap();
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    let gone = node
+        .client
+        .get(node.client_url("/topics/kt"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(gone.status(), 404);
+}

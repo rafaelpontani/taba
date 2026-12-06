@@ -61,6 +61,8 @@ pub enum TopicType {
     Queue,
     /// Copies each message to the queues whose name starts with one of its prefixes.
     Distributor,
+    /// A partitioned log read by offset: reading does not remove.
+    Stream,
 }
 
 /// The limits in force for a queue: its own value, or the node default where it has none.
@@ -76,7 +78,7 @@ pub struct TopicEffective {
     pub max_deliveries: u64,
 }
 
-/// A topic: a queue (with its dead-letter queue) or a distributor.
+/// A topic: a queue (with its dead-letter queue), a distributor or a stream.
 #[derive(ToSchema)]
 #[schema(rename_all = "camelCase")]
 #[allow(dead_code)]
@@ -100,12 +102,22 @@ pub struct Topic {
     pub idle_timeout: Option<u64>,
     /// Queue only. Immutable.
     pub fifo: Option<bool>,
-    /// Queue only: `null` means the node default (`message.max-bytes`).
+    /// Queue and stream: `null` means the node default (`message.max-bytes`).
     pub max_message_bytes: Option<u64>,
-    /// Queue only: `null` means the node default (14 days).
+    /// Queue and stream: `null` means the node default (14 days).
     pub ttl: Option<u64>,
     /// Queue only: `null` means the node default (10).
     pub max_deliveries: Option<u64>,
+    /// Stream only.
+    pub partitions: Option<u32>,
+    /// Stream only: bytes kept per partition; `null` is no limit by size.
+    pub max_bytes: Option<u64>,
+    /// Stream only: `delete`, `compact` or `compact,delete`.
+    pub cleanup_policy: Option<String>,
+    /// Tiered stream only: seconds kept on disk.
+    pub local_ttl: Option<u64>,
+    /// Tiered stream only: bytes kept on disk per partition.
+    pub local_max_bytes: Option<u64>,
     /// Queue only: the values that apply.
     pub effective: Option<TopicEffective>,
     /// Only on a dead-letter queue, where it is `true`. A dead-letter queue is read-only and follows its source.
@@ -143,12 +155,22 @@ pub struct TopicCreateRequest {
     pub idle_timeout: Option<u64>,
     /// Queue only. Immutable. Needs `replication.factor` of at least 2.
     pub fifo: Option<bool>,
-    /// Queue only: 1 up to `message.hard-limit`.
+    /// Queue and stream: 1 up to `message.hard-limit`.
     pub max_message_bytes: Option<u64>,
-    /// Queue only: 60 to 31536000 seconds.
+    /// Queue and stream: 60 to 31536000 seconds.
     pub ttl: Option<u64>,
     /// Queue only: 1 to 1000.
     pub max_deliveries: Option<u64>,
+    /// Stream only: 1 to 1000. Default `stream.partitions.default`.
+    pub partitions: Option<u32>,
+    /// Stream only: bytes kept per partition.
+    pub max_bytes: Option<u64>,
+    /// Stream only: `delete` (default), `compact` or `compact,delete`. Immutable.
+    pub cleanup_policy: Option<String>,
+    /// Stream only, with the S3 backup: seconds kept on disk; below `ttl`.
+    pub local_ttl: Option<u64>,
+    /// Stream only, with the S3 backup: bytes kept on disk per partition; below `maxBytes`.
+    pub local_max_bytes: Option<u64>,
 }
 
 /// Body of `PUT /topics/{topic}`: the whole declared state, without `name` (it is the path's). What is absent goes
@@ -170,12 +192,22 @@ pub struct TopicPutRequest {
     pub idle_timeout: Option<u64>,
     /// Queue only. Changing it needs `recreate`. Needs `replication.factor` of at least 2.
     pub fifo: Option<bool>,
-    /// Queue only: 1 up to `message.hard-limit`.
+    /// Queue and stream: 1 up to `message.hard-limit`.
     pub max_message_bytes: Option<u64>,
-    /// Queue only: 60 to 31536000 seconds.
+    /// Queue and stream: 60 to 31536000 seconds.
     pub ttl: Option<u64>,
     /// Queue only: 1 to 1000.
     pub max_deliveries: Option<u64>,
+    /// Stream only: 1 to 1000; only goes up.
+    pub partitions: Option<u32>,
+    /// Stream only: bytes kept per partition.
+    pub max_bytes: Option<u64>,
+    /// Stream only: `delete` (default), `compact` or `compact,delete`.
+    pub cleanup_policy: Option<String>,
+    /// Stream only, with the S3 backup: seconds kept on disk; below `ttl`.
+    pub local_ttl: Option<u64>,
+    /// Stream only, with the S3 backup: bytes kept on disk per partition; below `maxBytes`.
+    pub local_max_bytes: Option<u64>,
 }
 
 /// Body of `PATCH /topics/{topic}`: only what is sent changes. `tags` replaces the whole map, and `null` in
@@ -193,6 +225,14 @@ pub struct TopicUpdateRequest {
     pub max_message_bytes: Option<u64>,
     pub ttl: Option<u64>,
     pub max_deliveries: Option<u64>,
+    /// Stream only: only goes up.
+    pub partitions: Option<u32>,
+    /// Stream only.
+    pub max_bytes: Option<u64>,
+    /// Tiered stream only.
+    pub local_ttl: Option<u64>,
+    /// Tiered stream only.
+    pub local_max_bytes: Option<u64>,
 }
 
 // ---------------------------------------------------------------------------------------------------------------

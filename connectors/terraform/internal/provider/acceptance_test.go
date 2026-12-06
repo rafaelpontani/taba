@@ -70,7 +70,7 @@ func accTopicsGone(t *testing.T) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
 		c := accClient(t)
 		for _, rs := range s.RootModule().Resources {
-			if rs.Type != "taba_queue" && rs.Type != "taba_distributor" {
+			if rs.Type != "taba_queue" && rs.Type != "taba_distributor" && rs.Type != "taba_stream" {
 				continue
 			}
 			_, err := c.GetTopic(accContext(t), rs.Primary.Attributes["name"])
@@ -330,6 +330,68 @@ resource "taba_distributor" "d" {
 					resource.TestCheckResourceAttr("taba_distributor.d", "prefixes.#", "1"),
 					resource.TestCheckResourceAttr("taba_distributor.d", "tags.owner", "platform"),
 				),
+			},
+		},
+	})
+}
+
+// UC: UC-IAC-036
+func TestAccStream(t *testing.T) {
+	accOnly(t)
+	name := accName(t, "stream")
+	id := &accSameValue{}
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { accPreCheck(t) },
+		ProtoV6ProviderFactories: accProviders,
+		CheckDestroy:             accTopicsGone(t),
+		Steps: []resource.TestStep{
+			{
+				Config: fmt.Sprintf(`
+resource "taba_stream" "s" {
+  name       = %q
+  partitions = 3
+  ttl        = 3600
+}`, name),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					id.keep("taba_stream.s", "id"),
+					resource.TestCheckResourceAttr("taba_stream.s", "partitions", "3"),
+					resource.TestCheckResourceAttr("taba_stream.s", "ttl", "3600"),
+					resource.TestCheckNoResourceAttr("taba_stream.s", "max_bytes"),
+				),
+			},
+			{
+				ResourceName:            "taba_stream.s",
+				ImportState:             true,
+				ImportStateId:           name,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"create_or_update", "force_destroy"},
+			},
+			{
+				// More partitions and a size limit change the stream in place; it keeps its id.
+				Config: fmt.Sprintf(`
+resource "taba_stream" "s" {
+  name          = %q
+  partitions    = 6
+  max_bytes     = 1048576
+  tags          = { owner = "platform" }
+  force_destroy = true
+}`, name),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					id.equal("taba_stream.s", "id", true),
+					resource.TestCheckResourceAttr("taba_stream.s", "partitions", "6"),
+					resource.TestCheckResourceAttr("taba_stream.s", "max_bytes", "1048576"),
+					resource.TestCheckNoResourceAttr("taba_stream.s", "ttl"),
+				),
+			},
+			{
+				// Fewer partitions are refused at the plan.
+				Config: fmt.Sprintf(`
+resource "taba_stream" "s" {
+  name          = %q
+  partitions    = 2
+  force_destroy = true
+}`, name),
+				ExpectError: regexp.MustCompile("only grow"),
 			},
 		},
 	})

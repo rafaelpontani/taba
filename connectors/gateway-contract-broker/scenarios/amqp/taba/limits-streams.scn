@@ -1,0 +1,3 @@
+# A stream queue is durable. Only Taba runs this line: RabbitMQ 3.13 refuses it the same way, but RabbitMQ 4.4 refuses any
+# transient queue that is not exclusive first, with another error (541).
+declareQueue name={p}-stream-transient args=x-queue-type:str:stream => error=406 closed=channel

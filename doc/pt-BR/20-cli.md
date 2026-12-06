@@ -3,7 +3,7 @@ título: Linhas de comando (`taba` e `taba-cli`)
 resumo: As duas CLIs do projeto — o `taba` (sobe o nó e cria segredos) e o `taba-cli` (cliente — tópicos, mensagens, tokens, saúde, drain; perfis, saída, códigos de saída, TUI, imagem e build).
 tipo: referência
 status: estável
-verificado-em: 2026-11-07 @ d79a140
+verificado-em: 2026-12-05
 fontes: [crates/taba-node/src/cli/mod.rs, crates/taba-node/src/main.rs, crates/taba-node/src/secrets, connectors/rust/cli/src, connectors/rust/cli/Dockerfile, connectors/rust/cli/scripts]
 ---
 
@@ -77,19 +77,21 @@ Não existem `--url` nem `--token` nos comandos: a conexão se escolhe pelo **pe
 
 | Comando | Rota | Opções |
 |---|---|---|
-| `topic create <nome>` | `POST /topics` | `--type queue\|distributor` (**obrigatório**), `--tag k=v` (repetível), `--prefix p` (repetível), `--volatile`, `--idle-timeout s`, `--fifo`, `--max-message-bytes n`, `--ttl s`, `--max-deliveries n` |
+| `topic create <nome>` | `POST /topics` | `--type queue\|distributor\|stream` (**obrigatório**), `--tag k=v` (repetível), `--prefix p` (repetível), `--volatile`, `--idle-timeout s`, `--fifo`, `--max-message-bytes n`, `--ttl s`, `--max-deliveries n`; para um [stream](53-streams.md), `--partitions n` e `--max-bytes n` (erro de uso, `2`, em outro tipo, como `--volatile`, `--fifo`, `--idle-timeout`, `--max-deliveries` e `--prefix` num stream) |
 | `topic create <nome> --or-update` | [`PUT /topics/{topic}`](16-api-cliente.md#criar-ou-atualizar-um-tópico-put-topicstopic) | As mesmas opções, como declaração: cria o tópico ou o leva às opções dadas, e o que **ficou de fora volta ao padrão** (substituição completa, ao contrário do `update`). Outro `--type`, `--fifo` ou `--volatile` é `409 topic.immutable-mismatch`, a não ser com `--recreate if-empty` (só quando a fila e a sua dead-letter estão vazias, senão `409 topic.not-empty`) ou `--recreate always` (**descarta as mensagens**; pede confirmação como o `delete`, `--yes` pula). O tópico vai para a saída padrão como no `create`, e `created`, `updated` ou `recreated` para a saída de erro (`updated` também quando nada mudou); `--recreate` sem `--or-update` é erro de uso (`2`) |
 | `topic list` | `GET /topics` | `--name`, `--sort`, `--limit`, `--cursor`, `--all` (percorre todas as páginas) |
 | `topic get <nome>` | `GET /topics/{topic}` | — |
-| `topic update <nome>` | `PATCH` | `--tag` (substitui o mapa) ou `--clear-tags`, `--prefix`/`--clear-prefixes`, `--idle-timeout`, `--max-message-bytes`/`--ttl`/`--max-deliveries` (`n` ou `default`). Só o que foi dado é enviado |
-| `topic delete <nome>` | `DELETE` | `--yes` (sem ele, num terminal, pede confirmação; fora de um terminal, recusa com `2`). Remove **todas as mensagens**. `--if-empty` só remove uma fila (e a sua dead-letter) sem nenhuma mensagem: senão `409 topic.not-empty` e o tópico fica |
+| `topic update <nome>` | `PATCH` | `--tag` (substitui o mapa) ou `--clear-tags`, `--prefix`/`--clear-prefixes`, `--idle-timeout`, `--max-message-bytes`/`--ttl`/`--max-deliveries` (`n` ou `default`); num stream, `--partitions n` (só aumenta) e `--max-bytes` (`n` ou `default`). Só o que foi dado é enviado |
+| `topic delete <nome>` | `DELETE` | `--yes` (sem ele, num terminal, pede confirmação; fora de um terminal, recusa com `2`). Remove **todas as mensagens**. `--if-empty` só remove uma fila (e a sua dead-letter) sem nenhuma mensagem: senão `409 topic.not-empty` e o tópico fica; um stream, só quando nenhuma partição retém registro |
+| `topic partitions <nome>` | `GET /topics/{topic}/partitions` | As partições de um stream: primário, réplicas, primeiro e último offset, e o offset confirmado e o atraso de cada grupo de consumidores |
+| `topic reset-offsets <nome>` | `PUT /topics/{topic}/offsets` | `--consumer-group g` (obrigatório) e `--to earliest\|latest\|<instante RFC 3339>` ou `--offset p=o` (repetível). Imprime os offsets que o grupo ganhou |
 
 **Mensagens:**
 
 | Comando | Rota | Opções |
 |---|---|---|
-| `publish <tópico> [corpo]` | `POST …/messages` | O corpo vem de **um** destes: o argumento, `--file`, `--stdin`. `--content-type`, atalhos `--json`/`--text`, `--group-id`, `--deduplication-id`, `--id-only`, `--count n` (repete a publicação n vezes: teste leve de carga). **Não valida o corpo** (o servidor responde `validation.invalid-body`). Depois de `502`/`504` fora da FIFO **não repete sozinho** |
-| `consume <tópico>` | `GET …/messages` | `--max`, `--visibility`, `--wait` (até 20), `--auto-create` (+ `--persistent`, `--idle-timeout`, `--fifo`, `--tag`; só valem com `--auto-create`), `--ack` (confirma cada mensagem logo depois de imprimi-la), `--exit-empty` (código `6` se vazia). Com `-o raw`, só o `body`, um por linha |
+| `publish <tópico> [corpo]` | `POST …/messages` | O corpo vem de **um** destes: o argumento, `--file`, `--stdin`. `--content-type`, atalhos `--json`/`--text`, `--group-id`, `--deduplication-id`, `--id-only`, `--count n` (repete a publicação n vezes: teste leve de carga). **Não valida o corpo** (o servidor responde `validation.invalid-body`). Depois de `502`/`504` fora da FIFO **não repete sozinho**. Num stream, `--group-id` é a chave, e `--partition p`, `--header k=v` (repetível) e `--acks quorum\|leader\|none` vão com o registro (`--deduplication-id` com eles é erro de uso) |
+| `consume <tópico>` | `GET …/messages` | `--max`, `--visibility`, `--wait` (até 20), `--auto-create` (+ `--persistent`, `--idle-timeout`, `--fifo`, `--tag`; só valem com `--auto-create`), `--ack` (confirma cada mensagem logo depois de imprimi-la), `--exit-empty` (código `6` se vazia). Com `-o raw`, só o `body`, um por linha. Num stream: `--partition p` com `--offset o` ou `--from earliest\|latest\|<instante>` lê uma partição e não move nada; `--consumer-group g --consumer-id c` (com `--auto-offset-reset`, `--auto-commit`) lê como membro de um grupo, e `--ack` confirma o último registro de cada partição |
 | `subscribe <tópico>` | `GET` em laço + `DELETE` | Long polling contínuo (`--wait`, padrão 20), uma mensagem por vez (`--max`, padrão 1). `--exec <comando>` roda o comando com o corpo na entrada padrão e **confirma só se sair com `0`**. Ack que chega tarde (`409`/`404`) é ignorado. `--limit n`; `Ctrl+C` encerra |
 | `ack <tópico> <id>` | `DELETE` | `--receipt <receiptToken>` (obrigatório) |
 | `visibility <tópico> <id>` | `PUT …/visibility` | `--receipt` e `--seconds` (obrigatórios; `0` devolve na hora) |

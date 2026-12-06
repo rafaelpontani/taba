@@ -437,15 +437,10 @@ async fn with_authentication_the_key_and_the_service_of_the_signature_decide_wha
                 .await
                 .unwrap()
         };
-        let mut response = attempt().await;
-        for _ in 0..100 {
-            if response.status() == 201 {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            response = attempt().await;
-        }
-        assert_eq!(response.status(), 201);
+        let response = common::cluster::eventually_some("the token to be created", || async {
+            Some(attempt().await).filter(|r| r.status() == 201)
+        })
+        .await;
         response.json::<Value>().await.unwrap()["token"]
             .as_str()
             .unwrap()
@@ -481,9 +476,8 @@ async fn with_authentication_the_key_and_the_service_of_the_signature_decide_wha
     .unwrap();
 
     // The file is read again by the node: wait until the first key is known.
-    let mut created = (0, String::new());
-    for _ in 0..100 {
-        created = signed_sns(
+    let created = common::cluster::eventually_some("the node to read the keys", || async {
+        let answer = signed_sns(
             &node,
             "KEYALL",
             "secret-all",
@@ -491,12 +485,9 @@ async fn with_authentication_the_key_and_the_service_of_the_signature_decide_wha
             "Action=CreateTopic&Name=signed-t",
         )
         .await;
-        if created.0 == 200 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    assert_eq!(created.0, 200, "{}", created.1);
+        Some(answer).filter(|a| a.0 == 200)
+    })
+    .await;
     let topic = element(&created.1, "TopicArn").unwrap().to_owned();
     assert!(
         topic.contains(REGION),

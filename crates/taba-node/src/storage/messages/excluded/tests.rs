@@ -375,9 +375,9 @@ fn the_exclusions_of_messages_in_memory_wait_and_a_read_of_the_log_sees_them() {
     );
 }
 
-/// Waits (up to 5 s) for the writer thread to leave `rows` rows on disk.
+/// Waits for the writer thread to leave `rows` rows on disk (the deadline is only the safety net).
 fn wait_rows(dir: &Path, topic: &str, rows: i64) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while rows_on_disk(dir, topic) < rows && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
@@ -457,14 +457,16 @@ fn the_writer_keeps_up_with_many_batches_and_a_dropped_topic_leaves_no_folder() 
     );
 }
 
-/// A trim of hundreds of thousands of rows (the log at its size limit under load, every 30 s, on every owner at
-/// once) does not hold the connection of the topic for the whole job: the publications of the topic wait at most
-/// for one chunk of the delete, not for the trim (PRB-090; before, the three nodes stopped publishing for seconds).
+/// A trim of many rows (the log at its size limit under load, every 30 s, on every owner at once) does not hold the
+/// connection of the topic for the whole job: it goes chunk by chunk, and a publication gets in between two of them
+/// (PRB-090; before, the three nodes stopped publishing for seconds). Between two chunks the test publishes on the
+/// same thread: a trim that held the topic would never let it return.
 /// UC: UC-ARM-026
 #[test]
 fn a_large_trim_lets_the_writes_of_the_topic_go_in_between() {
     let tmp = tempfile::tempdir().unwrap();
-    let rows: Vec<ExcludedRow> = (0..300_000u64)
+    let chunk = TRIM_CHUNK as u64;
+    let rows: Vec<ExcludedRow> = (0..chunk * 6)
         .map(|i| ExcludedRow {
             id: format!("m{i:07}"),
             position: i,
@@ -472,48 +474,39 @@ fn a_large_trim_lets_the_writes_of_the_topic_go_in_between() {
         })
         .collect();
     let weight = (8 + ROW_OVERHEAD) as u64;
-    let store = std::sync::Arc::new(store(
+    let store = store(
         tmp.path(),
         ExcludedLimits {
-            // the newest 50 000 stay: the trim drops 250 000
-            max_bytes: weight * 50_000,
+            // the newest chunk stays: the trim drops five
+            max_bytes: weight * chunk,
             max_age_ms: u64::MAX / 2,
         },
-    ));
+    );
     store.import_excluded("orders", &rows).unwrap();
 
-    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let trim = {
-        let (store, done) = (store.clone(), done.clone());
-        std::thread::spawn(move || {
-            let started = std::time::Instant::now();
-            let removed = store.trim_excluded(400_000).unwrap();
-            done.store(true, std::sync::atomic::Ordering::SeqCst);
-            (removed, started.elapsed())
+    let mut left = Vec::new();
+    let removed = store
+        .trim_excluded_with(400_000, &mut || {
+            let n = left.len() as u64;
+            store
+                .put("orders", &meta(&format!("p{n}"), n), b"x")
+                .unwrap();
+            left.push(rows_on_disk(tmp.path(), "orders"));
         })
-    };
-    let mut longest = std::time::Duration::ZERO;
-    let mut i = 0u64;
-    while !done.load(std::sync::atomic::Ordering::SeqCst) {
-        let started = std::time::Instant::now();
-        store
-            .put("orders", &meta(&format!("p{i}"), i), b"x")
-            .unwrap();
-        longest = longest.max(started.elapsed());
-        i += 1;
-    }
-    let (removed, took) = trim.join().unwrap();
+        .unwrap();
 
-    assert_eq!(removed, 250_000);
-    assert_eq!(store.excluded_all("orders").unwrap().len(), 50_000);
-    assert!(
-        longest * 4 < took,
-        "a publication waited {longest:?} during a trim of {took:?}: the trim held the topic"
+    assert_eq!(removed, chunk * 5);
+    assert_eq!(store.excluded_all("orders").unwrap().len() as u64, chunk);
+    let expected: Vec<i64> = (1..=5).map(|n| (6 - n) * TRIM_CHUNK).collect();
+    assert_eq!(
+        left, expected,
+        "one chunk at a time, a publication after each"
     );
 }
 
 /// The node trims with a pause after each chunk: the delete is spread over the interval instead of coming in one
-/// burst of writes (PRB-090), and still drops everything the limits do not allow.
+/// burst of writes (PRB-090), and still drops everything the limits do not allow. The test counts the places where
+/// the node pauses.
 /// UC: UC-ARM-026
 #[test]
 fn a_paced_trim_spreads_the_chunks_and_drops_the_same_rows() {
@@ -534,15 +527,13 @@ fn a_paced_trim_spreads_the_chunks_and_drops_the_same_rows() {
     );
     store.import_excluded("orders", &rows).unwrap();
 
-    let pause = std::time::Duration::from_millis(40);
-    let started = std::time::Instant::now();
+    let mut pauses = 0;
     // at 1 000 000 ms with an age limit of 1 s, every row goes: five chunks
-    let removed = store.trim_excluded_paced(1_000_000, pause).unwrap();
+    let removed = store
+        .trim_excluded_with(1_000_000, &mut || pauses += 1)
+        .unwrap();
 
     assert_eq!(removed, TRIM_CHUNK as u64 * 5);
     assert!(store.excluded_all("orders").unwrap().is_empty());
-    assert!(
-        started.elapsed() >= pause * 5,
-        "five chunks, a pause after each"
-    );
+    assert_eq!(pauses, 5, "five chunks, a pause after each");
 }

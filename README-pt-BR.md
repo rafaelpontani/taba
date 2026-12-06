@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="doc/diagrams/img/pt-BR/hero.gif" width="100%" alt="Taba: mensageria open source eficiente (filas, FIFO e pub/sub) que escala e se gerencia sozinha, numa só imagem Docker. Animação: 3 nós, cada um desenhado como um prédio de 3 andares. Vários produtores chegam e saem e publicam mensagens; cada mensagem tem um nó primário, que a replica para os outros dois, e todo nó é primário de algumas delas. Os consumidores chegam depois, leem de forma assíncrona e confirmam com um ack.">
+  <img src="doc/diagrams/img/pt-BR/hero.gif" width="100%" alt="Taba: mensageria open source eficiente (filas, FIFO, pub/sub e streams) que escala e se gerencia sozinha, numa só imagem Docker. Animação: 3 nós, cada um desenhado como um prédio de 3 andares. Vários produtores chegam e saem e publicam mensagens; cada mensagem tem um nó primário, que a replica para os outros dois, e todo nó é primário de algumas delas. Os consumidores chegam depois, leem de forma assíncrona e confirmam com um ack.">
 </p>
 
 🇺🇸 [English](README.md) | 🇧🇷 **Português (Brasil)**
@@ -8,54 +8,51 @@
 
 [![Release](https://github.com/rafaelpontani/taba/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/rafaelpontani/taba/actions/workflows/release.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/rafaelpontani/taba/badge)](https://scorecard.dev/viewer/?uri=github.com/rafaelpontani/taba) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16831/badge)](https://www.bestpractices.dev/projects/16831) [![SLSA provenance](https://img.shields.io/badge/SLSA-provenance-blue)](#verificando-um-release)
 
-O **Taba** é uma **suíte de mensageria feita para ser eficiente**: filas (como o SQS), filas FIFO e pub/sub (como o SNS) na mesma API HTTP, a partir de **uma única imagem Docker** e **sem dependências externas** (sem coordenador, sem banco de dados, sem broker à parte). Ele **se gerencia sozinho**: adicione um nó e o cluster se rebalanceia; retire um e ele entrega o seu trabalho antes de sair, sem downtime; um nó que falha é excluído por votação e volta sozinho. Toda mensagem é replicada entre os nós e mantida em memória, com **backup contínuo no S3**. Vêm junto um **Helm chart**, uma **interface de terminal** e pacotes publicados.
+O **Taba** é uma **suíte de mensageria feita para ser eficiente**: filas (como o SQS), filas FIFO, pub/sub (como o SNS) e streams (como o Kafka) na mesma API HTTP, a partir de **uma única imagem Docker** e **sem dependências externas** (sem coordenador, sem banco de dados, sem broker à parte). Ele **se gerencia sozinho**: adicione um nó e o cluster se rebalanceia; retire um e ele entrega o seu trabalho antes de sair, sem downtime; um nó que falha é excluído por votação e volta sozinho. Toda mensagem é replicada entre os nós e mantida em memória, com **backup contínuo no S3**. Vêm junto um **Helm chart**, uma **interface de terminal** e pacotes publicados.
 
-**Traga o código que você já tem.** Uma aplicação escrita para o **AWS SDK (SQS e SNS)** ou para um **client de RabbitMQ (AMQP 0-9-1)** roda no Taba **sem mudar uma linha**: muda o endereço, não o código ([como](#mantenha-o-seu-código-sqs-sns-e-clients-de-rabbitmq)).
+**Traga o código que você já tem.** Uma aplicação escrita para o **AWS SDK (SQS e SNS)**, para um **client de RabbitMQ (AMQP 0-9-1)** ou para um **client do Kafka** roda no Taba **sem mudar o código**: mudam o endereço e as configurações da conexão ([como](#mantenha-o-seu-código-sqs-sns-e-clients-de-rabbitmq)).
 
 O objetivo é fazer o trabalho de um broker de mensagens com **poucos recursos**: pouca CPU e memória por mensagem, poucas máquinas e pouco tempo gasto para operar. Se você quer fugir da cobrança por mensagem, de um cluster de brokers para operar ou da dependência de uma nuvem, o Taba é para você.
 
-## Mensageria, não streaming
+## Filas e streams
 
-O Taba é da classe dos **brokers de mensagens** (RabbitMQ, NATS JetStream, SQS), não da classe das **plataformas de streaming** (Kafka, Redpanda, Pulsar). Elas resolvem problemas diferentes, por isso este README compara o Taba só com sistemas da classe dele.
+O Taba é antes de tudo um **broker de mensagens** (filas, FIFO, pub/sub e streams), e também tem **streams**: logs particionados e replicados, com offsets e grupos de consumidores, no mesmo cluster, com a mesma API e os mesmos tokens ([tópicos stream](doc/pt-BR/53-streams.md)). São para trabalhos diferentes:
 
-**Por que não dá para comparar as duas.** Uma plataforma de streaming é um log de acréscimo dividido em partições. O consumidor não pega uma mensagem: lê o log a partir de uma posição (um offset) e avança essa posição. É por isso que ela é tão rápida para gravar bytes e relê-los: o broker só acrescenta e lê em sequência, e quase todo o trabalho em volta de cada mensagem fica para a aplicação:
+- **Uma fila** faz no broker o trabalho em volta de cada mensagem: registra a entrega, espera o ack, reentrega no prazo, conta as tentativas e move a mensagem para a fila de mensagens mortas.
+- **Um stream** só acrescenta e lê em sequência. O registro fica depois de lido, cada leitor guarda a sua posição (um offset), então o histórico pode ser lido de novo, por quantos grupos de consumidores forem precisos. Confirmar e tentar de novo é trabalho da aplicação.
 
-- **Confirmar uma mensagem e não a seguinte.** O offset é um número por partição: confirmar a mensagem 10 confirma da 1 à 9. Uma mensagem que falhou no meio precisa ser tratada pela aplicação, ou trava a partição.
-- **Reentregar só a que falhou e mandá-la para uma fila de mensagens mortas** depois de algumas tentativas: a aplicação escreve essa lógica (tópicos de nova tentativa, um tópico de mensagens mortas).
-- **Dividir a carga:** o número de consumidores trabalhando em paralelo é limitado pelo número de partições; consumidores além disso ficam parados.
-- **Expirar uma mensagem só, ou escondê-la por um tempo** (visibilidade): o log só expira segmentos inteiros, por idade ou tamanho.
+Use os streams pela API nativa, por **clients do Kafka** (pelo [gateway Kafka](doc/pt-BR/39-gateway.md#kafka)) ou como **filas stream do RabbitMQ** por AMQP 0-9-1 ([como](doc/pt-BR/39-gateway.md#filas-do-tipo-stream)). Eles são novos e têm limites: sem compressão e sem transações, sem processamento de streams próprio, e as operações de stream só em parte dos conectores ([os limites](doc/pt-BR/53-streams.md#limites-e-o-que-ainda-não-foi-feito)).
 
-Um broker faz esse trabalho ele mesmo, para cada mensagem: registra a entrega, espera o ack, reentrega no prazo, conta as tentativas e move a mensagem para a fila de mensagens mortas. Medir os dois na mesma carga compara um log sem nada a fazer com um broker fazendo o trabalho que o log deixa para a aplicação. Os números de vazão saem de trabalhos diferentes, então nenhum deles diz qual sistema é mais rápido para uma fila.
-
-Por isso o Taba é medido [contra brokers da mesma classe](doc/pt-BR/38-benchmarks.md#o-que-a-comparação-mede). Se o que você precisa é reler o histórico ou processar streams, uma plataforma de streaming é a ferramenta certa; se precisa de filas, FIFO e pub/sub com cada mensagem tratada por si, o Taba é.
+Os números de filas deste README comparam o Taba com brokers de mensagens; um stream é outro trabalho, medido contra o Kafka no [guia de benchmark](doc/pt-BR/38-benchmarks.md#pelo-gateway-kafka).
 
 ## Em resumo
 
 | | |
 |---|---|
-| **Tópicos** | Filas (uma mensagem para um consumidor, reentrega quando não confirmada, dead-letter), filas **FIFO** (ordem por grupo e deduplicação) e distribuidores (pub/sub por prefixo de nome) |
+| **Tópicos** | Filas (uma mensagem para um consumidor, reentrega quando não confirmada, dead-letter), filas **FIFO** (ordem por grupo e deduplicação), distribuidores (pub/sub por prefixo de nome) e **streams** (logs particionados lidos por offset) |
 | **Cluster** | 3 ou mais nós idênticos, **sem coordenador e sem ponto único de falha**. Um nó que falha é excluído por votação; quando se recupera, volta sozinho |
 | **Escala** | **Horizontal**, nos dois sentidos: um nó novo assume a sua parte dos tópicos; um nó que sai faz o drain antes. Autoscaling com KEDA no Kubernetes |
 | **Durabilidade** | Cada mensagem é confirmada por um **quorum** de nós (3 cópias por padrão) e copiada **continuamente para o S3** (AWS, SeaweedFS, MinIO, Ceph...) |
 | **Implantação** | Uma imagem Docker (58 MB), Docker Compose ou o **Helm chart** em `oci://ghcr.io/rafaelpontani/charts/taba` |
 | **Operação** | `taba-cli`, uma linha de comando com **interface de terminal em tela cheia** (saúde do cluster, tópicos, gráficos das filas), além de métricas Prometheus e OpenTelemetry |
-| **Compatibilidade** | Aplicações escritas para o **AWS SDK (SQS e SNS)** ou para um **client de RabbitMQ (AMQP 0-9-1)** se conectam sem mudar o código: só o endereço muda ([SQS e SNS](#use-o-aws-sdk-sem-mudar-o-seu-código), [AMQP 0-9-1](#use-um-client-de-rabbitmq-amqp-0-9-1)) |
+| **Compatibilidade** | Aplicações escritas para o **AWS SDK (SQS e SNS)**, para um **client de RabbitMQ (AMQP 0-9-1)** ou para um **[client do Kafka](doc/pt-BR/39-gateway.md#kafka)** se conectam sem mudar o código ([SQS e SNS](#use-o-aws-sdk-sem-mudar-o-seu-código), [AMQP 0-9-1](#use-um-client-de-rabbitmq-amqp-0-9-1)) |
 | **Clientes** | HTTP simples, de qualquer linguagem; conectores prontos para **Java, C#/.NET, Python, PHP, Ruby, Node.js, Go e Rust** (publicados no crates.io, nuget.org, npm, PyPI, RubyGems, Maven Central e Go module proxy: [pacotes oficiais](#pacotes-oficiais)), todos sem dependências, além de um driver para o [OpenMessaging Benchmark](connectors/omb/README.md) |
 | **Licença** | Servidor AGPLv3, conectores Apache-2.0 |
 
 ## Mantenha o seu código: SQS, SNS e clients de RabbitMQ
 
-Trocar de broker costuma significar reescrever cada produtor e cada consumidor. Trocar para o Taba não: o nó fala os protocolos que as suas aplicações já usam, e toda fila que elas criam é uma fila comum do Taba, replicada por quórum e com backup no S3.
+Trocar de broker costuma significar reescrever cada produtor e cada consumidor. Trocar para o Taba não: o nó fala os protocolos que as suas aplicações já usam, e toda fila ou stream que elas criam é um tópico comum do Taba, replicada por quórum e com backup no S3.
 
 | A sua aplicação usa | Aponte para o Taba | O que muda |
 |---|---|---|
 | **Amazon SQS e SNS**, pelo AWS SDK (C#, Java, Python, Node.js, Go, Rust) | `AWS_ENDPOINT_URL_SQS=http://taba:9324` | O endpoint e a chave de acesso ([como](#use-o-aws-sdk-sem-mudar-o-seu-código)) |
 | **RabbitMQ**, por um client AMQP 0-9-1 (`RabbitMQ.Client`, `amqp-client`, `pika`, `amqplib`, `amqp091-go`, `lapin`) | `amqp://qualquer-usuario:<token>@taba:5672/` | A URI; a senha é um token do Taba ([como](#use-um-client-de-rabbitmq-amqp-0-9-1)) |
+| **Kafka**, pelos clients nativos | `bootstrap.servers=taba:9092`, `compression.type=none` | O endereço, SASL/PLAIN com um token do Taba, sem compressão e sem transações ([como](doc/pt-BR/39-gateway.md#kafka)) |
 | Nada ainda | `http://taba:8080`, ou um conector em oito linguagens | Você começa pela API nativa ([como](#experimente-em-um-minuto)) |
 
 - **Mais rápido que o broker que ele substitui.** Nos mesmos 4 núcleos, uma aplicação de RabbitMQ publicando pelo gateway AMQP do Taba chegou a **21 mil mensagens por segundo, 1,5 vez o próprio RabbitMQ** (13,9 mil), com p99 menor a 10 mil por segundo ([a medição](doc/pt-BR/38-benchmarks.md#pelo-gateway-amqp)).
 - **Provado contra o original.** Os mesmos cenários rodam com o client nativo de cada linguagem contra o Taba e contra a referência: RabbitMQ 3.13 e 4.4 para o AMQP, os emuladores ElasticMQ e moto para o SQS e o SNS. Toda linha tem de passar nos dois ([AMQP](connectors/gateway-contract-broker/README.md), [SQS e SNS](connectors/gateway-contract/README.md)).
-- **Sem surpresa em produção.** O que não tem tradução fiel (um tópico SNS FIFO, uma fila de RabbitMQ com prioridade ou um stream) é **recusado com um erro explícito** na declaração, nunca aceito e degradado em silêncio. Antes de migrar do RabbitMQ, `taba gateway check-amqp` lê as definições que você exportou e lista o que seria recusado.
+- **Sem surpresa em produção.** O que não tem tradução fiel (um tópico SNS FIFO, uma fila de RabbitMQ com prioridade, uma transação do Kafka) é **recusado com um erro explícito** na declaração, nunca aceito e degradado em silêncio. Antes de migrar do RabbitMQ, `taba gateway check-amqp` lê as definições que você exportou e lista o que seria recusado.
 - **Nada a mais para rodar.** Os gateways ficam dentro de cada nó, na mesma imagem: sem sidecar, sem proxy, sem estado próprio. Qualquer nó atende qualquer conexão.
 - **Um sistema, várias portas.** As filas que um SDK ou um client de RabbitMQ cria aparecem no `taba-cli`, na interface de terminal, nas métricas e nos conectores nativos, então dá para migrar um serviço de cada vez.
 
@@ -131,14 +128,14 @@ A API de cliente também está em `http://localhost:8080` para qualquer cliente 
 
 ## Taba × as alternativas
 
-Sistemas da mesma classe, os brokers de mensagens ([por que as plataformas de streaming não estão aqui](#mensageria-não-streaming)):
+Sistemas da mesma classe, os brokers de mensagens (os streams são [outro trabalho](#filas-e-streams)):
 
 | | **Taba** | SQS + SNS | RabbitMQ | NATS JetStream |
 |---|---|---|---|---|
 | **Onde roda** | Em qualquer lugar: máquina, VM, Docker, Kubernetes | Só na AWS | Onde você hospedar, ou como serviço gerenciado | Onde você hospedar, ou como serviço gerenciado |
 | **O que operar** | A mesma imagem em 3 nós (1 para desenvolvimento) | Nada (gerenciado) | Um broker (mais nós para alta disponibilidade) | Um servidor (3 ou mais para streams replicados) |
 | **Fila e pub/sub** | Na mesma API HTTP | Dois serviços separados | Filas e exchanges | Subjects, streams e consumers |
-| **Protocolos que o seu código já fala** | HTTP, **SQS e SNS** (AWS SDK) e **AMQP 0-9-1** (clients de RabbitMQ) | SQS e SNS | AMQP 0-9-1, e outros por plugin (MQTT, STOMP, AMQP 1.0) | NATS, e MQTT |
+| **Protocolos que o seu código já fala** | HTTP, **SQS e SNS** (AWS SDK), **AMQP 0-9-1** (clients de RabbitMQ) e **Kafka** | SQS e SNS | AMQP 0-9-1, e outros por plugin (MQTT, STOMP, AMQP 1.0) | NATS, e MQTT |
 | **Trabalho por mensagem** | Ack, reentrega, dead-letter e expiração por mensagem, no broker | Por mensagem, no serviço | Ack, reentrega e dead-letter por mensagem, no broker | Ack e reentrega por mensagem; sem fila de mensagens mortas (um aviso quando as tentativas acabam) |
 | **Alta disponibilidade** | Embutida: replicação por quorum, votação e volta automática | Gerenciada pela AWS | Quorum queues num cluster | Streams replicados por Raft |
 | **Escala** | Adicione ou retire um nó: ele se rebalanceia sozinho | Automática (gerenciada) | Nós do cluster; líderes das filas rebalanceados por comando | Servidores no cluster; streams posicionados na criação e movidos por comando |
@@ -162,7 +159,9 @@ Sistemas da mesma classe, os brokers de mensagens ([por que as plataformas de st
 
 **Minha aplicação que usa o Amazon SQS ou SNS pode usar o Taba?** Pode, com o gateway do nó: você troca o endpoint do SDK e mantém o código ([como, com exemplos em seis linguagens](#use-o-aws-sdk-sem-mudar-o-seu-código)). Cobre o SQS (padrão e FIFO) e tópicos do SNS que publicam nessas filas; o que não é coberto está listado ali.
 
-**Minha aplicação que usa RabbitMQ pode usar o Taba?** Sim, com o gateway AMQP 0-9-1 do nó: você aponta a URI de conexão para o Taba, com um token do Taba como senha, e mantém o código ([como, com exemplos em seis linguagens](#use-um-client-de-rabbitmq-amqp-0-9-1)). Ele cobre filas de trabalho, exchanges `direct`, `fanout`, `topic` e `headers`, publisher confirms, dead-letter e TTL. Uma fila do Taba não mantém a ordem de uma fila do RabbitMQ, e prioridades, streams e transações são recusados: o `taba gateway check-amqp` avisa antes de você migrar.
+**Minha aplicação que usa RabbitMQ pode usar o Taba?** Sim, com o gateway AMQP 0-9-1 do nó: você aponta a URI de conexão para o Taba, com um token do Taba como senha, e mantém o código ([como, com exemplos em seis linguagens](#use-um-client-de-rabbitmq-amqp-0-9-1)). Ele cobre filas de trabalho, exchanges `direct`, `fanout`, `topic` e `headers`, publisher confirms, dead-letter e TTL. Uma fila do Taba não mantém a ordem de uma fila do RabbitMQ, e prioridades e transações são recusadas; as filas stream são streams do Taba com uma partição. O `taba gateway check-amqp` avisa antes de você migrar.
+
+**Minha aplicação que usa Kafka pode usar o Taba?** Sim, com o gateway Kafka do nó, sobre os tópicos stream: você aponta o `bootstrap.servers` para o Taba, com um token do Taba como senha do SASL/PLAIN, e desliga a compressão. Transações são recusadas; o que é atendido está no [doc 39](doc/pt-BR/39-gateway.md#kafka).
 
 **Está em produção?** Sim. Toda versão é publicada no Docker Hub, GHCR, crates.io, nuget.org, npm, PyPI, RubyGems, Maven Central, Go module proxy, registries do Terraform e do OpenTofu e GitHub Releases ([pacotes oficiais](#pacotes-oficiais)), assinada e com proveniência ([Verificando um release](#verificando-um-release)).
 
@@ -177,8 +176,8 @@ O que limita um cluster Taba é o hardware que você dá a ele, não um número 
 
 O que o Taba não faz:
 
-- **Não fala todo protocolo:** o Taba fala HTTP, **SQS e SNS** ([abaixo](#use-o-aws-sdk-sem-mudar-o-seu-código)) e **AMQP 0-9-1** ([abaixo](#use-um-client-de-rabbitmq-amqp-0-9-1)), cada gateway com os seus limites. MQTT, STOMP, AMQP 1.0 e o protocolo do Kafka não são atendidos.
-- **Não é uma plataforma de streaming:** processamento de streams e reprodução do histórico de mensagens estão fora do escopo ([Mensageria, não streaming](#mensageria-não-streaming)). Para filas e pub/sub, sim; para reler o passado, não.
+- **Não fala todo protocolo:** o Taba fala HTTP, **SQS e SNS** ([abaixo](#use-o-aws-sdk-sem-mudar-o-seu-código)), **AMQP 0-9-1** ([abaixo](#use-um-client-de-rabbitmq-amqp-0-9-1)) e **[Kafka](doc/pt-BR/39-gateway.md#kafka)**, cada gateway com os seus limites. MQTT, STOMP, AMQP 1.0 e o protocolo RabbitMQ Stream não são atendidos.
+- **Não é uma plataforma de processamento de streams:** os streams guardam e releem registros ([Filas e streams](#filas-e-streams)), mas não há transações, compressão nem processamento dos registros no servidor.
 - **Fora do escopo por enquanto:** interface web, autenticação avançada (OAuth/OIDC) e multirregião.
 - **Ainda por vir:** os pacotes dos conectores Java, Node.js, Python, Go, PHP e Ruby (hoje os arquivos do Node.js, Python, Ruby, Java e PHP vão anexados a cada [Release](https://github.com/rafaelpontani/taba/releases) e o Go é lido do repositório: [como instalar](doc/pt-BR/21-conectores.md#usar-os-conectores-antes-de-publicados)). Veja o [roadmap](doc/pt-BR/32-roadmap.md) e os [problemas conhecidos](doc/pt-BR/36-problemas-conhecidos.md).
 
@@ -524,7 +523,7 @@ amqp://qualquer-usuario:<token do Taba>@taba.example.com:5672/
 
 **Limitações** (cada recusa é um erro explícito que nomeia o argumento, nunca ignorada em silêncio; todas no [doc 39](doc/pt-BR/39-gateway.md#diferenças-do-rabbitmq))
 - **Uma fila do Taba não mantém a ordem de uma fila do RabbitMQ**: as mensagens se espalham pelo cluster. Uma aplicação que depende da ordem (um consumidor com `prefetch 1` é o sinal comum) processa em outra ordem, sem erro nenhum. Uma fila FIFO mantém a ordem por grupo, mas não pode ser declarada pelo AMQP.
-- Prioridades (`x-max-priority`), streams, limites de tamanho (`x-max-length`), `x-single-active-consumer`, transações (`tx.select`), direct reply-to, tipos de exchange de plugin e `alternate-exchange` são **recusados**.
+- Prioridades (`x-max-priority`), limites de tamanho (`x-max-length`), `x-single-active-consumer`, transações (`tx.select`), direct reply-to, tipos de exchange de plugin e `alternate-exchange` são **recusados**. As [filas stream](doc/pt-BR/39-gateway.md#filas-do-tipo-stream) (`x-queue-type: stream`) são atendidas, com uma partição e prefetch obrigatório.
 - A dead-letter vai para uma fila pelo exchange padrão (`x-dead-letter-exchange: ""`), declarada antes da fila de origem; uma mensagem vencida é apagada, não vai para a dead-letter. O `x-message-ttl` começa em 60 s, e uma fila sem `x-delivery-limit` aceita 1000 entregas (o RabbitMQ 4 aceita 20).
 - Não há usuários nem virtual hosts: a senha é um token, com as permissões e os prefixos de tópico dele, e o único vhost é `/`. Policies não são lidas: declare os argumentos.
 

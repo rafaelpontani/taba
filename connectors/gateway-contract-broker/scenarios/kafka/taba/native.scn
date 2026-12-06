@@ -1,0 +1,4 @@
+# The client produces and run.sh then reads partition 0 of the stream with the Taba API, as a native consumer would.
+createTopic name={p}-native partitions=1
+produce topic={p}-native partition=0 value=native-from-{lang} => offset=0
+produce topic={p}-native partition=0 value=caf%C3%A9-native-{lang} => offset=1

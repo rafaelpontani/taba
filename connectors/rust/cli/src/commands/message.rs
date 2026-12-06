@@ -2,9 +2,10 @@
 
 use std::cell::Cell;
 
+use taba_client::stream::{Acks, GroupOptions, ReadOptions, Record, StartAt, StreamMessage};
 use taba_client::{ConsumeOptions, Message, PublishOptions};
 
-use super::{call, emit, number, pairs};
+use super::{call, emit, number, one_of, pairs};
 use crate::app::{CliError, Command, Ctx, EXIT_EMPTY};
 use crate::args::{flag, val, Parsed};
 use crate::output::{self, Format};
@@ -14,7 +15,7 @@ pub fn commands() -> Vec<Command> {
         Command {
             path: &["publish"],
             args: "<topic> [body]",
-            summary: "Publishes a message; the body comes from the argument, from --file or from --stdin.",
+            summary: "Publishes a message; the body comes from the argument, from --file or from --stdin. On a stream,                       --partition, --header k=v and --acks (quorum, leader, none) also apply.",
             min_pos: 1,
             max_pos: 2,
             opts: vec![
@@ -27,13 +28,16 @@ pub fn commands() -> Vec<Command> {
                 val("deduplication-id"),
                 flag("id-only"),
                 val("count"),
+                val("partition"),
+                val("header"),
+                val("acks"),
             ],
             run: publish,
         },
         Command {
             path: &["consume"],
             args: "<topic>",
-            summary: "Consumes messages (GET); without --ack it prints the whole message, with the receiptToken.",
+            summary: "Consumes messages (GET); without --ack it prints the whole message, with the receiptToken. On a                       stream: --partition with --offset or --from (a plain read), or --consumer-group with --consumer-id.",
             min_pos: 1,
             max_pos: 1,
             opts: vec![
@@ -47,6 +51,13 @@ pub fn commands() -> Vec<Command> {
                 val("tag"),
                 flag("ack"),
                 flag("exit-empty"),
+                val("partition"),
+                val("offset"),
+                val("from"),
+                val("consumer-group"),
+                val("consumer-id"),
+                val("auto-offset-reset"),
+                flag("auto-commit"),
             ],
             run: consume,
         },
@@ -138,6 +149,14 @@ fn publish(ctx: &mut Ctx<'_>, p: &Parsed) -> Result<(), CliError> {
         request_id: ctx.globals.request_id.clone(),
         fifo: false,
     };
+    if p.has_values("partition") || p.has_values("header") || p.has_values("acks") {
+        if options.deduplication_id.is_some() {
+            return Err(CliError::usage(
+                "--deduplication-id does not apply to a stream",
+            ));
+        }
+        return publish_record(ctx, p, &topic, body, options, count);
+    }
     let client = ctx.api_client()?;
     for _ in 0..count {
         let response = match client.publish(&topic, &body, &options) {
@@ -166,7 +185,154 @@ fn publish(ctx: &mut Ctx<'_>, p: &Parsed) -> Result<(), CliError> {
     Ok(())
 }
 
+/// A record to a stream (`--partition`, `--header`, `--acks`).
+fn publish_record(
+    ctx: &mut Ctx<'_>,
+    p: &Parsed,
+    topic: &str,
+    body: Vec<u8>,
+    options: PublishOptions,
+    count: u64,
+) -> Result<(), CliError> {
+    let acks = match one_of(p, "acks", &["quorum", "leader", "none"])?.as_deref() {
+        Some("leader") => Acks::Leader,
+        Some("none") => Acks::None,
+        _ => Acks::Quorum,
+    };
+    let mut record = Record::new(body);
+    record.content_type = options.content_type;
+    record.group_id = options.group_id;
+    record.headers = pairs(p, "header")?;
+    record.partition = number(p, "partition")?.map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+    let client = ctx.api_client()?;
+    for _ in 0..count {
+        let produced = client.publish_record(topic, &record, acks)?;
+        if p.flag("id-only") {
+            if let Some(id) = &produced.id {
+                if !ctx.globals.quiet {
+                    ctx.say(id)?;
+                }
+                continue;
+            }
+        }
+        emit(ctx, &produced.raw)?;
+    }
+    Ok(())
+}
+
+/// Whether the options of a stream read were given.
+fn stream_read(p: &Parsed) -> bool {
+    [
+        "partition",
+        "offset",
+        "from",
+        "consumer-group",
+        "consumer-id",
+        "auto-offset-reset",
+    ]
+    .iter()
+    .any(|o| p.has_values(o))
+        || p.flag("auto-commit")
+}
+
+/// A read of a stream: by partition and offset, or as a member of a consumer group (`--ack` commits).
+fn consume_stream(ctx: &mut Ctx<'_>, p: &Parsed) -> Result<(), CliError> {
+    if p.has_values("visibility") || p.flag("auto-create") {
+        return Err(CliError::usage(
+            "--visibility and --auto-create do not apply to a stream",
+        ));
+    }
+    let topic = p.positional[0].clone();
+    let max = number(p, "max")?.map(|n| n as u32);
+    let wait = number(p, "wait")?.map(|n| n as u32);
+    let client = ctx.api_client()?;
+    let (messages, raw): (Vec<StreamMessage>, String) = if let Some(group) =
+        p.value("consumer-group")
+    {
+        if p.has_values("partition") || p.has_values("offset") || p.has_values("from") {
+            return Err(CliError::usage(
+                "--partition, --offset and --from do not combine with --consumer-group",
+            ));
+        }
+        let member = p
+            .value("consumer-id")
+            .ok_or_else(|| CliError::usage("--consumer-id is required with --consumer-group"))?;
+        let page = client.consume_group(
+            &topic,
+            &GroupOptions {
+                consumer_group: group.to_owned(),
+                consumer_id: member.to_owned(),
+                auto_offset_reset: one_of(p, "auto-offset-reset", &["earliest", "latest"])?,
+                auto_commit: p.flag("auto-commit"),
+                max_messages: max,
+                wait_time: wait,
+            },
+        )?;
+        (page.messages, page.raw)
+    } else {
+        if p.has_values("consumer-id") || p.has_values("auto-offset-reset") || p.flag("auto-commit")
+        {
+            return Err(CliError::usage(
+                "--consumer-id, --auto-offset-reset and --auto-commit only apply with --consumer-group",
+            ));
+        }
+        if p.flag("ack") {
+            return Err(CliError::usage(
+                "--ack on a stream commits a consumer group: give --consumer-group",
+            ));
+        }
+        let start = match (number(p, "offset")?, p.value("from")) {
+            (Some(_), Some(_)) => {
+                return Err(CliError::usage("use only one of --offset and --from"));
+            }
+            (Some(o), None) => Some(StartAt::Offset(o)),
+            (None, Some("earliest")) => Some(StartAt::Earliest),
+            (None, Some("latest")) => Some(StartAt::Latest),
+            (None, Some(instant)) => Some(StartAt::Time(instant.to_owned())),
+            (None, None) => None,
+        };
+        let page = client.read_partition(
+            &topic,
+            &ReadOptions {
+                partition: number(p, "partition")?.map(|n| u32::try_from(n).unwrap_or(u32::MAX)),
+                start,
+                max_messages: max,
+                wait_time: wait,
+            },
+        )?;
+        (page.messages, page.raw)
+    };
+    if !ctx.globals.quiet {
+        match ctx.format()? {
+            Format::Raw => {
+                for m in &messages {
+                    ctx.say(String::from_utf8_lossy(&m.body).trim_end_matches(['\r', '\n']))?;
+                }
+            }
+            _ => emit(ctx, &raw)?,
+        }
+    }
+    // One commit covers the records before it in the same partition: the last of each partition is enough.
+    if p.flag("ack") {
+        let mut last: std::collections::BTreeMap<u32, &StreamMessage> =
+            std::collections::BTreeMap::new();
+        for m in &messages {
+            last.insert(m.partition, m);
+        }
+        for m in last.values() {
+            client.commit(&topic, m)?;
+        }
+    }
+    if p.flag("exit-empty") && messages.is_empty() {
+        return Err(CliError::Exit(EXIT_EMPTY));
+    }
+    Ok(())
+}
+
 fn consume(ctx: &mut Ctx<'_>, p: &Parsed) -> Result<(), CliError> {
+    if stream_read(p) {
+        return consume_stream(ctx, p);
+    }
     let auto_create = p.flag("auto-create");
     if !auto_create
         && (p.flag("persistent")

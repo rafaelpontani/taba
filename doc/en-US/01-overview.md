@@ -3,7 +3,7 @@ title: Overview
 summary: What Taba is, who it is for, what it is not, and the list of goals and requirements with the state of each one.
 type: explanation
 status: stable
-verified-on: 2026-11-02 @ c3a1dbc
+verified-on: 2026-12-05
 sources: [README.md, Cargo.toml, crates/taba-node/src/lib.rs, docker-compose.yml, connectors/]
 ---
 
@@ -13,16 +13,17 @@ sources: [README.md, Cargo.toml, crates/taba-node/src/lib.rs, docker-compose.yml
 
 ## What it is
 
-**Taba** is a messaging system: applications **publish** messages to **topics** and other applications **consume** them, asynchronously. It brings together in a single HTTP API two patterns that, in a cloud, are usually two services:
+**Taba** is a messaging system: applications **publish** messages to **topics** and other applications **consume** them, asynchronously. It brings together in a single HTTP API patterns that are usually separate services:
 
 - **Queue** (like Amazon SQS): each message is delivered to **one** consumer, and becomes available again if the consumer does not confirm it in time.
 - **Distribution** (like Amazon SNS): each publication is **copied** to every queue whose name starts with one of the prefixes of the distributor topic.
+- **Stream** (like Kafka): a partitioned log where a record stays after it is read and each reader keeps its offset ([53-streams.md](53-streams.md)).
 
 The name comes from **T**ópicos **A**ssíncronos **B**alanceados e **A**utogeridos (balanced, self-managed asynchronous topics). In Tupi, *taba* is the village: each node is a hut, the cluster is the village.
 
 Each node is **the same program** (the `taba` binary, written in Rust), packaged in a single Docker image. A cluster is three or more identical nodes, with no coordinator, no external database and no separate broker. For testing, one node is enough (the one-node profile).
 
-**The goal is efficiency.** Taba is a suite of messaging solutions (queues, FIFO queues, distribution) that does the work of a message broker with few resources: little CPU and memory per message, no external dependency, and a cluster that manages itself (scaling, maintenance, failures) so that operating it costs little time. It belongs to the class of **message brokers** (RabbitMQ, NATS JetStream, SQS), which ack, redeliver, dead-letter and expire each message in the broker. It is not a **streaming platform** (Kafka, Redpanda, Pulsar): those are append-only logs, very fast at writing and replaying bytes, that leave the work around each message to the application. That is why the benchmark sets Taba's goal against brokers of the same class and keeps the streaming platforms as the reference of a pure log ([38-benchmarks.md](38-benchmarks.md#what-the-comparison-measures), D195).
+**The goal is efficiency.** Taba is a suite of messaging solutions (queues, FIFO queues, distribution) that does the work of a message broker with few resources: little CPU and memory per message, no external dependency, and a cluster that manages itself (scaling, maintenance, failures) so that operating it costs little time. It belongs to the class of **message brokers** (RabbitMQ, NATS JetStream, SQS), which ack, redeliver, dead-letter and expire each message in the broker. Its streams are the other pattern, the append-only log of a **streaming platform** (Kafka, Redpanda, Pulsar), which leaves the work around each record to the application; they came after the queues and do not change what a queue does. That is why the benchmark sets Taba's goal against brokers of the same class and keeps the streaming platforms as the reference of a pure log ([38-benchmarks.md](38-benchmarks.md#what-the-comparison-measures), D195).
 
 ![Context: who uses Taba](../diagrams/img/en-US/c4-level0-context.svg)
 
@@ -40,8 +41,8 @@ Each node is **the same program** (the `taba` binary, written in Rust), packaged
 
 | It is not | Consequence |
 |---|---|
-| A replacement for every protocol | Optional gateways speak SQS, SNS and AMQP 0-9-1 (a profile of it: work queues, `fanout`, routing by key, dead-letter, TTL; [39-gateway.md](39-gateway.md)); it does not speak MQTT or the Kafka protocol |
-| A streaming platform | It does not re-read history: after the ack the message is gone (in FIFO, only the body; see [09-topics.md](09-topics.md)). In exchange, the work per message (ack, redelivery, dead-letter, order per group, `ttl`) is done by the broker, not by the application |
+| A replacement for every protocol | Optional gateways speak SQS, SNS and AMQP 0-9-1 (a profile of it: work queues, `fanout`, routing by key, dead-letter, TTL, stream queues) and Kafka ([39-gateway.md](39-gateway.md)); it does not speak MQTT |
+| A stream processing platform | A queue does not re-read history: after the ack the message is gone (in FIFO, only the body; see [09-topics.md](09-topics.md)). A stream keeps and replays records ([53-streams.md](53-streams.md)), without transactions, compression or processing in the server |
 | Multi-region | A cluster lives in a single network |
 | A web interface | There is an API, a command line with a full-screen terminal interface ([20b-cli-ui.md](20b-cli-ui.md)) and telemetry; there is no web dashboard |
 | Advanced authentication | There are simple tokens with permissions and prefixes; there is no OAuth/OIDC |

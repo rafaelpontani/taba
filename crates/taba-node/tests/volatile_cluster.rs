@@ -47,17 +47,14 @@ async fn get(node: &TestNode, name: &str, query: &str) -> reqwest::Response {
 }
 
 async fn wait_gone(cluster: &TestCluster, numbers: &[usize], name: &str) {
-    for _ in 0..400 {
+    common::cluster::eventually_async(&format!("queue `{name}` to be deleted"), || async {
         let mut gone = true;
         for number in numbers {
             gone &= !exists(cluster.node(*number), name).await;
         }
-        if gone {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("queue `{name}` was not deleted");
+        gone
+    })
+    .await;
 }
 
 /// Who manages the queue: the primary of the position of the hash of the topic's `id`.

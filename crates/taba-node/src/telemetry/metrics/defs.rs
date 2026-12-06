@@ -264,6 +264,27 @@ pub static NODE_DRAIN_PENDING: Def = def(
     "Messages still in memory (reaches 0 when the node is drained).",
 );
 
+// ---- Streams (doc 53), only on the node that leads each partition ----
+
+pub static STREAM_PARTITION_END: Def = def(
+    "taba.stream.partition.end",
+    Kind::Gauge,
+    "{offset}",
+    "The offset the next record of the stream partition gets (its log end), on the partition's primary.",
+);
+pub static STREAM_PARTITION_COMMITTED: Def = def(
+    "taba.stream.partition.committed",
+    Kind::Gauge,
+    "{offset}",
+    "The confirmed end of the stream partition (what the quorum has and the consumers read), on its primary.",
+);
+pub static STREAM_GROUP_LAG: Def = def(
+    "taba.stream.group.lag",
+    Kind::Gauge,
+    "{record}",
+    "Records of the stream partition the consumer group has not confirmed yet, on the partition's primary.",
+);
+
 // ---- Cluster and ring (only in mode=production) ----
 
 pub static CLUSTER_MEMBERS: Def = def(

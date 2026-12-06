@@ -1,0 +1,15 @@
+# Kafka gateway (doc 39): port 9092 (and 9093 with the TLS Secret) on the pods, the -kafka Service with its own type
+# and sources, the advertised address of the Service (and the external one for TLS) and the NetworkPolicy with the ports.
+gateway:
+  kafka:
+    enabled: true
+    service:
+      type: LoadBalancer
+      loadBalancerSourceRanges: [10.0.0.0/8]
+    tls:
+      secretName: taba-kafka-tls
+      advertisedAddress: kafka.example.com:9093
+networkPolicy:
+  enabled: true
+persistence:
+  size: 1Gi

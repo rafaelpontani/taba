@@ -1,0 +1,20 @@
+name: Taba (Kafka)
+driverClass: io.openmessaging.benchmark.driver.kafka.KafkaBenchmarkDriver
+# The replication factor of a stream is the one of the cluster (replication.factor): the gateway ignores this value.
+replicationFactor: 1
+topicConfig: |
+  min.insync.replicas=1
+# SASL/PLAIN: the password is the Taba token, the user name is ignored.
+commonConfig: |
+  bootstrap.servers=server:9092
+  security.protocol=SASL_PLAINTEXT
+  sasl.mechanism=PLAIN
+  sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="bench" password="tb_dev.bench-dev-secret-0123456789abcdef0123456";
+producerConfig: |
+  acks=all
+  linger.ms=1
+  batch.size=1048576
+consumerConfig: |
+  auto.offset.reset=earliest
+  enable.auto.commit=false
+  max.partition.fetch.bytes=10485760

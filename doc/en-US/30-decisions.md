@@ -3,7 +3,7 @@ title: Decisions
 summary: The record of decisions already made, by theme, with the stable code of each question (D…) and where it is described, and the problems already resolved (PRB-…) — the "why" behind what the other documents describe.
 type: reference
 status: stable
-verified-on: 2026-12-03 @ a5d95b8
+verified-on: 2026-12-05 @ ac45aee
 sources: [crates/taba-node/src, connectors, .github/workflows, doc/en-US/31-pending-items.md]
 ---
 
@@ -419,11 +419,74 @@ Decided with the maintainer in the plan of the site (2026-12-03) and in its impl
 | D273 | **The language switcher pairs pages by their `NN` prefix** (the names differ by language); the `summary` is the page description and `status`, `verified-on` and `sources` are a badge at the top | [24](24-conventions.md#documentation-site) |
 | D274 | **The API reference is rendered by the site itself from `openapi/*.json`** (`site/.vitepress/openapi.mts`: one section per tag, one heading per operation, the parameters, responses and schemas in tables), inside the theme and the search, with no extra dependency; `vitepress-openapi`, Scalar and Redoc were left out. The JSON files are also served for download | [15](15-api-overview.md) |
 
+## Stream topics (D287 to D309)
+
+Decided with the maintainer in the plan of the stream type (2026-12-04) and in its first five phases (storage, publication and reading, replication, leadership, consumer groups). D290 became a pending item (PRB-136): the implementation took another way.
+
+| Code | Decision | Where |
+|---|---|---|
+| D287 | **The stream is an additive topic type**: queues and distributors do not change, and D195 still holds for the queues. The client routes of the messages hand over to the stream engine only when the topic is a stream | [53](53-streams.md) |
+| D288 | **A record's partition is `murmur2` of its key**, the calculation of the Java Kafka client (`& 0x7fffffff % partitions`), so a key lands where a Kafka producer would put it; without a key, the next partition in turn | [53](53-streams.md#partitions-and-keys) |
+| D289 | **Replication by fetch**: each replica keeps one long-polling call to each primary it follows, and the offset it asks from moves the confirmed end under `write.quorum` | [53](53-streams.md#replication-and-the-confirmed-end) |
+| D291 | **On disk, Kafka's RecordBatch v2 byte for byte**, written as the client sent it after checking it; a record's `id` is derived (GUID v7 from timestamp, partition and offset) and not stored | [53](53-streams.md#storage) |
+| D292 | **Native record headers only on the stream**; names starting with `taba.` are reserved | [53](53-streams.md#publication) |
+| D293 | **Consumer groups by partition leases, with no central coordinator**: the members are counted on the primary of partition 0, each partition's primary lends it to one member with a generation | [53](53-streams.md#consumer-groups) |
+| D294 | **Connectors: Rust and C# first, then the other six** (a later phase of the plan) | [53](53-streams.md#limits-and-what-is-not-done-yet) |
+| D295 | **No transactions**: a transactional or control batch is refused | [53](53-streams.md#limits-and-what-is-not-done-yet) |
+| D296 | **Goal: performance equal to or better than Kafka**; where performance and coherence with the rest of Taba disagree, performance wins | [53](53-streams.md) |
+| D297 | **No ack per message**: the cursor of a lease lives in memory and the group's commit is cumulative per partition, written every `stream.commit.interval` | [53](53-streams.md#consumer-groups) |
+| D298 | **Idempotent producers by `producerId` and sequence**; no `deduplicationId` on a stream | [53](53-streams.md#publication) |
+| D299 | **`acks` chosen by the producer**: `quorum` (default), `leader` or `none` | [53](53-streams.md#publication) |
+| D300 | **S3 backup of streams and optional tiered storage per stream** (done: D327 to D330) | [53](53-streams.md#s3-backup-and-tiered-storage) |
+| D301 | **A distributor reaches a stream by prefix and by exact target**; the streams count in `topics.distributor.max-targets` | [53](53-streams.md#publication) |
+| D302 | **The AMQP gateway accepts `x-queue-type: stream`** (a later phase) | [53](53-streams.md#limits-and-what-is-not-done-yet) |
+| D303 | **The Kafka gateway produces to a distributor** (a later phase) | [53](53-streams.md#limits-and-what-is-not-done-yet) |
+| D304 | **No automatic forward from a stream to a queue, and no dead-letter on a stream** | [53](53-streams.md) |
+| D305 | **The data nodes are not exposed**: a publication or a read on any node goes to the partition's primary through the cluster port | [53](53-streams.md#replication-and-the-confirmed-end) |
+| D306 | **Partitions placed by the ring hash**, at the position of `<topic id>:p:<partition>` | [53](53-streams.md#replication-and-the-confirmed-end) |
+| D307 | **No batch compression for now**: a compressed batch is `400` | [53](53-streams.md#storage) |
+| D308 | **`partitions` in the topic definition**; without it `stream.partitions.default` (1); it only grows | [53](53-streams.md#definition) |
+| D309 | **The group's commit uses the queue's ack routes**, cumulative, with the lease's `receiptToken` (`409 message.stale-receipt` for a member that lost the partition) | [53](53-streams.md#consumer-groups) |
+
+## The Kafka gateway (D321 to D325)
+
+Phase 7 of the stream type: the Kafka protocol on a port of the node, over the stream topics ([39-gateway.md](39-gateway.md#kafka)).
+
+| Code | Decision | Where |
+|---|---|---|
+| D321 | **One broker at the advertised address.** Every node answers `Metadata` with one broker (id 0) at `gateway.kafka.advertised-address` (the load balancer), leader of every partition; the node that receives a request hands each partition to its primary (D305). Produce, Fetch, ListOffsets, Metadata and the topic administration are calls to the client API in the process, with the binary batch format, so the token, the rate limit, the drain and the forwarding are the ones of every client | [39](39-gateway.md#how-a-kafka-connection-is-served) |
+| D322 | **Kafka groups are the stream engine's groups.** Every member is answered as the leader, the generation is a hash of the members and the partitions, `SyncGroup` gives the Taba share (`p % n`) whatever the client's assignor computed, and the commits are the group's committed offsets; the members are known on the node that received the `JoinGroup` | [39](39-gateway.md#consumer-groups) |
+| D323 | **Only the versions before the flexible encoding** (KIP-482), plus `ApiVersions` v3, and no fetch sessions (KIP-227): every client of the contract suite negotiates them, and the codec stays small | [39](39-gateway.md#what-the-kafka-gateway-supports) |
+| D324 | **SASL/PLAIN with the Taba token as the password**, the user ignored; with the authentication on, nothing but `ApiVersions` and SASL before it. No SCRAM, no ACLs: the token's permissions and prefixes | [39](39-gateway.md#how-a-kafka-connection-is-served) |
+| D325 | **Kafka names with dots map like the AMQP queues** (`orders.created` → `orders_created`, else a derived name), the original in the tag `kafka.name` shown by `Metadata`; the automatic creation of topics is off by default (`gateway.kafka.auto-create-topics`) | [39](39-gateway.md#kafka-names) |
+
+## RabbitMQ stream queues (D326)
+
+Phase 8 of the stream type: `x-queue-type: stream` through the AMQP gateway ([39-gateway.md](39-gateway.md#stream-queues)).
+
+| Code | Decision | Where |
+|---|---|---|
+| D326 | **A RabbitMQ stream queue is a Taba stream of one partition**, read by AMQP from the offset the consumer asks (`x-stream-offset`), with no consumer group: the prefetch is the only flow control and `ack`, `nack` and `reject` only give it back. Each delivery carries `x-stream-offset`; `no-ack`, `basic.get`, `queue.purge` and `x-stream-filter` are refused; the binary stream protocol of RabbitMQ (port 5552) is out of scope | [39](39-gateway.md#stream-queues) |
+
+## Compaction, backup and tiered storage of streams (D327 to D330)
+
+Phase 9 of the stream type ([53-streams.md](53-streams.md#compaction)).
+
+| Code | Decision | Where |
+|---|---|---|
+| D327 | **Compaction by key** is the stream field `cleanupPolicy` (`delete`, `compact`, `compact,delete`), which does not change after creation and makes the key required. Each node compacts its own copy, up to the confirmed end, keeping offsets and batch boundaries (a batch left empty stays as a bare header), so replicas stay in line without exchanging compacted segments; a tombstone goes in a later pass, after `stream.compaction.tombstone-retention`; keys are remembered by 128 bits of their SHA-256, up to 1,000,000 per pass | [53](53-streams.md#compaction) |
+| D328 | **The bucket holds pieces of each partition's log as on disk**, sent by its primary up to the confirmed end and named by their offsets, newest timestamp and epoch, plus **one object with the groups' offsets per partition** (instead of the offset journals of the plan): a listing says what the bucket has, and nothing about streams is kept in `_backup.db` | [53](53-streams.md#s3-backup-and-tiered-storage) |
+| D329 | **A stream comes back through the takeover**: before leading a partition, a node looks at the bucket and downloads what no node has; the groups' offsets it does not know come too. With S3 known to be down the partition is led with what the cluster has, except during a restore | [53](53-streams.md#s3-backup-and-tiered-storage) |
+| D330 | **Tiered storage** (`localTtl`, `localMaxBytes`) needs the backup; a segment leaves the disk only once the bucket has it; a read below the disk's first offset downloads the whole object (at most `backup.segment.max-bytes`, the last four kept in memory) instead of a `Range`, and is `503 stream.remote-unavailable` with S3 down. Compacted streams are neither tiered nor evicted from a full disk | [53](53-streams.md#s3-backup-and-tiered-storage) |
+| D331 | **The benchmark runs on another machine over SSH** (`bench/run.sh --target ssh`, `bench/remote.sh`): the code is copied to the host and `bench/run.sh` runs there in its own session, the results come back to `bench/results/`. Any Linux host with Docker serves (a spare machine, a server, a cloud VM made by hand); a cloud target that creates the VM is a later step on top of it, and results submitted by pull request come after that | [38](38-benchmarks.md#on-another-machine-over-ssh) |
+
 ## Resolved problems (PRB)
 
 
 | Code | Resolved in | How |
 |---|---|---|
+| PRB-158 | [53](53-streams.md) | A batch publication on a distributor (`POST …/messages/batch`, the one the AMQP gateway uses) delivered to queues only: the copies for streams were lost with the publication confirmed; and, on a distributor with one queue by prefix, the batch ignored the explicit targets. The batch now copies to the streams as the single publication does, and a distributor with explicit targets publishes item by item. Found by `streams.scn` of the AMQP contract |
+| PRB-153 | [33](33-s3-backup.md) | The eviction on a full disk decided when to stop with a usage reading held for 200 ms: it went on deleting after `backup.disk.evict-to` was reached, possibly every stream segment (and body) the bucket had, so reads that could stay on disk went to S3. Nothing was lost. The eviction now reads the usage again at each check (UC-LOG-048) |
 | PRB-118 | D265 | The publications of one AMQP channel were made one after the other, so one channel published at the rate of one call at a time (about 2,700 msg/s with the OMB). They now go in batches, several in flight, with the confirms in order; `tests/gateway_amqp.rs::the_publications_of_a_channel_are_in_flight_together_and_answered_in_order` |
 | PRB-099 | D257 | Two `Subscribe` or `Unsubscribe` of one topic at the same instant could lose one: each read the prefixes, changed them and wrote the whole list. A subscription is now an exact target, added and removed one at a time by the owner of the definition (`POST`/`DELETE /topics/{topic}/targets`); `tests/gateway_sns.rs::a_subscription_reaches_only_its_queue_and_subscriptions_at_the_same_time_are_all_kept` subscribes seven queues at once and finds all seven |
 | PRB-113 | `.gitattributes` | On a Windows clone with `core.autocrlf` the Go sources and the docs and examples of the Terraform provider came out with CRLF: the `gofmt -l` of `connectors/pulumi/scripts/test.sh unit` and `connectors/terraform/scripts/test.sh unit` (run in a Linux container) listed every file, and the edit of the docs of the Pulumi provider did not find the `lifecycle` block of the token example, so the converter dropped the example and `test.sh sdks` failed ([KI-038](36a-known-issues.md#ki-038-the-check-of-the-pulumi-sdks-that-stops-with-no-message-in-ci)). Resolved on 2026-11-26: `*.go`, `connectors/terraform/docs/**` and `connectors/terraform/examples/**` are always checked out with LF (the repository already had them with LF, so no file changed). Verified on Windows: `test.sh unit` of both providers, `connectors/terraform/scripts/test.sh docs` and `connectors/pulumi/scripts/test.sh sdks` pass. On 2026-11-26 (KI-040) also `*.sh`: the tests run the scripts inside Linux containers (`sh /repo/...`), and with CRLF `sh` read `$'\r'` at the end of every line (78 of the 81 scripts were checked out with CRLF on Windows; the repository already had them with LF). |

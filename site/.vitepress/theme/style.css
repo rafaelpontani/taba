@@ -152,7 +152,8 @@
 /* The two compatibility cards. */
 .taba-compat {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  /* Two by two: the four protocols side by side in pairs, one per row on a narrow screen. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
   gap: 18px;
   margin: 24px 0;
 }
@@ -272,4 +273,18 @@
   text-align: center;
   font-size: 13px;
   color: var(--vp-c-text-2);
+}
+
+/* The mark of a card about something that has just arrived. */
+.taba-new {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  vertical-align: middle;
+  color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
 }

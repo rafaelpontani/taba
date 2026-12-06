@@ -105,12 +105,53 @@ where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = bool>,
 {
+    eventually_some(what, || {
+        let met = condition();
+        async { met.await.then_some(()) }
+    })
+    .await;
+}
+
+/// Asks until `call` brings a value, and returns it: the signal is the answer itself. Like `eventually`, the
+/// deadline is only the safety net: never a fixed number of attempts, which is a time in disguise.
+pub async fn eventually_some<T, F, Fut>(what: &str, mut call: F) -> T
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Option<T>>,
+{
     let mark = events().cursor();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(WAIT);
-    while !condition().await {
+    loop {
+        if let Some(value) = call().await {
+            return value;
+        }
         assert!(
             tokio::time::Instant::now() < deadline,
             "waited {WAIT} s for: {what}; {}",
+            events().latest(mark)
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Asks until the answers add up to `expected` items (at least), and returns all of them.
+pub async fn eventually_collect<T, F, Fut>(what: &str, expected: usize, mut call: F) -> Vec<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Vec<T>>,
+{
+    let mark = events().cursor();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(WAIT);
+    let mut got = Vec::new();
+    loop {
+        got.extend(call().await);
+        if got.len() >= expected {
+            return got;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "waited {WAIT} s for: {what} ({} of {expected}); {}",
+            got.len(),
             events().latest(mark)
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -162,6 +203,9 @@ impl TestCluster {
     pub fn set_disk_usage(&self, percent: u32) {
         self.disk_usage
             .store(percent, std::sync::atomic::Ordering::SeqCst);
+        for backup in self.nodes.iter().filter_map(|n| n.node.backup()) {
+            backup.forget_disk_usage();
+        }
     }
 
     /// Like `start_with`, with the S3 backup enabled on the nodes, in an in-memory store that the test
@@ -269,6 +313,16 @@ impl TestCluster {
         number: usize,
         configure: impl Fn(TestNodeBuilder) -> TestNodeBuilder,
     ) -> Result<usize, NodeError> {
+        self.respawn_node_noting(number, configure, || {}).await
+    }
+
+    /// The same, telling `on_busy` every time the port is still taken: the signal that a restart is waiting.
+    pub async fn respawn_node_noting(
+        &mut self,
+        number: usize,
+        configure: impl Fn(TestNodeBuilder) -> TestNodeBuilder,
+        mut on_busy: impl FnMut(),
+    ) -> Result<usize, NodeError> {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(WAIT);
         loop {
             let builder = configure(self.builder(number, false));
@@ -277,6 +331,7 @@ impl TestCluster {
                     if source.kind() == std::io::ErrorKind::AddrInUse
                         && tokio::time::Instant::now() < deadline =>
                 {
+                    on_busy();
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
                 other => return other,

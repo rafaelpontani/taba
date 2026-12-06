@@ -3,7 +3,7 @@ title: Architecture
 summary: How a Taba node is built inside — layers, direction of dependencies, the three ports, the test boundaries and the module map.
 type: explanation
 status: stable
-verified-on: 2026-12-02 @ f13faa3
+verified-on: 2026-12-05 @ ac45aee
 sources: [crates/taba-node/src/lib.rs, crates/taba-node/src/node.rs, crates/taba-node/src/main.rs, crates/taba-node/src/http/mod.rs, crates/taba-node/src/cluster/transport/mod.rs]
 ---
 
@@ -42,7 +42,7 @@ Each module knows only those on its left. This is verifiable: `core` imports no 
 | `engine` | Topics, messages, ready and invisible lists, fair delivery, FIFO, dead-letter, tokens, statistics, the stream core (`engine/stream`: sessions of subscriptions with credit, the base of the long polling and of the pushed deliveries, [12-delivery.md](12-delivery.md#pushed-delivery-the-stream-core)) | Network |
 | `cluster` | Members, node protocol, channel, voting, freezing, synchronization, replication, drain, version upgrade, recovery, volatile topics, health | Client HTTP |
 | `http` | The three APIs, their OpenAPI documents (`http/openapi`), authentication, rate limit, client IP, forwarding, metrics | Domain rules (only reads the request and builds the response) |
-| `gateway` | The gateways ([39-gateway.md](39-gateway.md)), each off by default, turning a protocol into calls to the client API in the process (`backend`, neutral). AWS: one port for SQS and SNS (`dispatch` hands each call to its service), with the signature, the credentials, the errors, the parameters, the HTTP answer and the XML of AWS, the attributes of the message (`aws/envelope`) and the names (`aws/naming`); `sqs` and `sns` do not import each other. Long-lived connections: `connection` (listener, limits, TLS, drain, the identity of a token, the session of deliveries, shared by every such protocol), `routing` (each protocol's routing syntax into the canonical one of `core/routing`) and `amqp` (codec, connection and channels, names, the `tabaAmqp` envelope, declarations, `check-amqp`) | Domain rules and state of its own (it only translates) |
+| `gateway` | The gateways ([39-gateway.md](39-gateway.md)), each off by default, turning a protocol into calls to the client API in the process (`backend`, neutral). AWS: one port for SQS and SNS (`dispatch` hands each call to its service), with the signature, the credentials, the errors, the parameters, the HTTP answer and the XML of AWS, the attributes of the message (`aws/envelope`) and the names (`aws/naming`); `sqs` and `sns` do not import each other. Long-lived connections: `connection` (listener, limits, TLS, drain, the identity of a token, the session of deliveries, shared by every such protocol), `routing` (each protocol's routing syntax into the canonical one of `core/routing`) `amqp` (codec, connection and channels, names, the `tabaAmqp` envelope, declarations, `check-amqp`) and `kafka` (codec, the requests by API and version, the connection with its requests in order, the group members known on the node; the consumer groups go to the stream engine) | Domain rules and state of its own (it only translates) |
 | `telemetry` | Metrics, traces and logs; OTLP and Prometheus export | — |
 | `config` | `.yml` file, `TABA_*` variables, the parameter table and the startup validations | — |
 | `secrets` | The secrets folder: cluster certificate and root token (`taba init`, `taba cert generate`, `taba token generate`) | — |
@@ -104,17 +104,19 @@ crates/taba-node/src/
   core/              clock content error id pagination ring routing time token topic validation
   secrets/           secrets folder (cluster certificate, root token)
   storage/           db (the `_node.db`) messages (excluded, writer) topics tokens state losses versions synclog
+                     log (segment, batch, compact: the partitions of a stream)
                      backup (store, keys, segment, journal, db: the `_backup.db`)
   engine/            topics tokens messages (blocks, index, rates, replicas, stats) stream
-  cluster/           backup (upload, evict, definitions, heartbeat, restore, stop, topology)
+                     log (calls, consume, groups, producers, fetcher, takeover, tier, murmur: the stream topics)
+  cluster/           backup (upload, evict, definitions, heartbeat, restore, stop, streams, topology)
                      channel drain health members protocol (wire: the protobuf of the calls) recovery
                      replication restore service (batch) state sync tls transport (http, memory)
-                     upgrade vote volatile
+                     streams upgrade vote volatile
   http/              auth backup client_ip cluster_api common forward messages metrics observe
-                     nodes openapi operations ratelimit tokens topic_stats topics
+                     nodes openapi operations ratelimit streams tokens topic_stats topics
   gateway/           backend dispatch routing aws (sigv4, auth, credentials, envelope, naming, errors, params, reply, xml, form)
                      sqs (protocol_json, protocol_query, queues, messages, receipt) sns
-                     connection (auth, session) amqp (codec, connection, naming, message, resources, check)
+                     connection (auth, session) amqp (codec, connection, naming, message, resources, check) kafka (codec, apis, connection, groups)
   telemetry/         histogram metrics otlp process prometheus trace
 ```
 

@@ -39,6 +39,11 @@ run() { # run <lang> <phase>
 
 for lang in "${LANGS[@]}"; do run "$lang" core; done
 
+# Stream topics (doc 53): the connectors that have them so far (D294: Rust and C# first).
+for lang in "${LANGS[@]}"; do
+  case "$lang" in rust|csharp) run "$lang" stream ;; esac
+done
+
 if [ ${#LANGS[@]} -eq 8 ]; then
   # The cross-language scenario expects what all eight connectors published, so it only runs with all of them.
   run "${LANGS[0]}" setup

@@ -1,0 +1,723 @@
+use super::batch::{NewRecord, Producer};
+use super::*;
+
+fn record(value: &str, timestamp: i64) -> NewRecord<'_> {
+    NewRecord {
+        timestamp,
+        key: Some(b"k"),
+        value: Some(value.as_bytes()),
+        headers: vec![(b"h".as_slice(), Some(b"v".as_slice()))],
+    }
+}
+
+fn batch_of(values: &[&str], timestamp: i64) -> Vec<u8> {
+    let records: Vec<_> = values.iter().map(|v| record(v, timestamp)).collect();
+    batch::encode(&records, None)
+}
+
+fn small_config() -> LogConfig {
+    LogConfig {
+        segment_max_bytes: 4096,
+        segment_max_age_ms: 0,
+        index_interval_bytes: 256,
+        max_batch_bytes: 1 << 20,
+    }
+}
+
+fn open(dir: &Path, config: LogConfig) -> PartitionLog {
+    PartitionLog::open(dir, "topic-id", 0, config).unwrap()
+}
+
+fn values_of(read: &LogRead) -> Vec<(u64, String)> {
+    let mut out = Vec::new();
+    for item in read.batches() {
+        let (header, bytes) = item.unwrap();
+        for r in batch::Records::of_batch(bytes) {
+            let r = r.unwrap();
+            out.push((
+                header.base_offset as u64 + r.offset_delta as u64,
+                String::from_utf8(r.value.unwrap().to_vec()).unwrap(),
+            ));
+        }
+    }
+    out
+}
+
+fn read_all(log: &PartitionLog, from: u64) -> Vec<(u64, String)> {
+    let mut out = Vec::new();
+    let mut offset = from;
+    loop {
+        let read = log.read(offset, 1 << 20, u64::MAX).unwrap();
+        if read.bytes.is_empty() {
+            return out;
+        }
+        out.extend(values_of(&read).into_iter().filter(|(o, _)| *o >= from));
+        offset = read.next_offset;
+    }
+}
+
+/// UC: UC-LOG-001
+#[test]
+fn an_encoded_batch_decodes_back_with_its_records_headers_and_producer() {
+    let records = vec![
+        NewRecord {
+            timestamp: 1_000,
+            key: None,
+            value: Some(b"a"),
+            headers: vec![],
+        },
+        NewRecord {
+            timestamp: 1_005,
+            key: Some(b"order-1"),
+            value: None,
+            headers: vec![
+                (b"trace".as_slice(), Some(b"x".as_slice())),
+                (b"empty".as_slice(), None),
+            ],
+        },
+    ];
+    let producer = Producer {
+        id: 42,
+        epoch: 3,
+        base_sequence: 7,
+    };
+    let bytes = batch::encode(&records, Some(producer));
+    let header = batch::validate(&bytes, 1 << 20).unwrap();
+    assert_eq!(header.record_count, 2);
+    assert_eq!(header.last_offset_delta, 1);
+    assert_eq!(
+        (header.base_timestamp, header.max_timestamp),
+        (1_000, 1_005)
+    );
+    assert_eq!(
+        (
+            header.producer_id,
+            header.producer_epoch,
+            header.base_sequence
+        ),
+        (42, 3, 7)
+    );
+    let decoded: Vec<_> = batch::Records::of_batch(&bytes)
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(decoded[0].value, Some(b"a".as_slice()));
+    assert_eq!(decoded[0].key, None);
+    assert_eq!(decoded[1].key, Some(b"order-1".as_slice()));
+    assert_eq!(decoded[1].value, None);
+    assert_eq!(decoded[1].timestamp_delta, 5);
+    assert_eq!(decoded[1].headers[0].key, b"trace");
+    assert_eq!(decoded[1].headers[1].value, None);
+}
+
+/// UC: UC-LOG-001
+#[test]
+fn the_bytes_match_a_record_batch_v2_written_by_kafka() {
+    // One record, value "v", timestamp 0, no key, no headers: the layout of Kafka's DefaultRecordBatch.
+    let bytes = batch::encode(
+        &[NewRecord {
+            timestamp: 0,
+            key: None,
+            value: Some(b"v"),
+            headers: vec![],
+        }],
+        None,
+    );
+    // length 7 (zigzag 0x0e), attributes, timestampDelta 0, offsetDelta 0, key null (-1, zigzag 0x01), value of 1
+    // byte (zigzag 0x02), "v", no headers.
+    let expected_record = [0x0e, 0x00, 0x00, 0x00, 0x01, 0x02, b'v', 0x00];
+    assert_eq!(&bytes[batch::HEADER_LEN..], expected_record.as_slice());
+    assert_eq!(bytes.len(), batch::HEADER_LEN + expected_record.len());
+    assert_eq!(&bytes[8..12], &((bytes.len() - 12) as i32).to_be_bytes());
+    assert_eq!(bytes[16], 2, "magic");
+    assert_eq!(&bytes[43..51], &(-1i64).to_be_bytes(), "no producer");
+    let crc = u32::from_be_bytes([bytes[17], bytes[18], bytes[19], bytes[20]]);
+    assert_eq!(crc, batch::crc32c(&bytes[21..]));
+    // CRC-32C of "123456789" is 0xE3069283.
+    assert_eq!(batch::crc32c(b"123456789"), 0xe306_9283);
+}
+
+/// UC: UC-LOG-002
+#[test]
+fn malformed_batches_are_refused_with_the_reason() {
+    let good = batch_of(&["a", "b"], 1);
+    let mut bad_crc = good.clone();
+    let last = bad_crc.len() - 1;
+    bad_crc[last] ^= 0xff;
+    assert!(matches!(
+        batch::validate(&bad_crc, 1 << 20),
+        Err(BatchError::BadCrc { .. })
+    ));
+
+    let mut bad_magic = good.clone();
+    bad_magic[16] = 1;
+    assert_eq!(
+        batch::validate(&bad_magic, 1 << 20),
+        Err(BatchError::BadMagic(1))
+    );
+
+    assert_eq!(
+        batch::validate(&good[..good.len() - 1], 1 << 20),
+        Err(BatchError::Truncated)
+    );
+    assert_eq!(
+        batch::validate(&good[..20], 1 << 20),
+        Err(BatchError::Truncated)
+    );
+
+    let mut longer = good.clone();
+    longer.push(0);
+    assert!(matches!(
+        batch::validate(&longer, 1 << 20),
+        Err(BatchError::BadRecords(_))
+    ));
+
+    assert!(matches!(
+        batch::validate(&good, 10),
+        Err(BatchError::BadLength(_))
+    ));
+}
+
+fn with_attributes(bytes: &[u8], attributes: i16) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    out[21..23].copy_from_slice(&attributes.to_be_bytes());
+    let crc = batch::crc32c(&out[21..]);
+    out[17..21].copy_from_slice(&crc.to_be_bytes());
+    out
+}
+
+/// UC: UC-LOG-002
+#[test]
+fn compressed_and_transactional_batches_are_refused() {
+    let good = batch_of(&["a"], 1);
+    for codec in 1..=4 {
+        assert_eq!(
+            batch::validate(&with_attributes(&good, codec), 1 << 20),
+            Err(BatchError::Compressed(codec))
+        );
+    }
+    assert_eq!(
+        batch::validate(&with_attributes(&good, 0x10), 1 << 20),
+        Err(BatchError::Transactional)
+    );
+    assert_eq!(
+        batch::validate(&with_attributes(&good, 0x20), 1 << 20),
+        Err(BatchError::Transactional)
+    );
+}
+
+/// UC: UC-LOG-002
+#[test]
+fn a_record_count_that_does_not_match_the_records_is_refused() {
+    let mut bytes = batch_of(&["a", "b"], 1);
+    bytes[57..61].copy_from_slice(&3i32.to_be_bytes());
+    let crc = batch::crc32c(&bytes[21..]);
+    bytes[17..21].copy_from_slice(&crc.to_be_bytes());
+    assert!(matches!(
+        batch::validate(&bytes, 1 << 20),
+        Err(BatchError::BadRecords(_))
+    ));
+}
+
+/// UC: UC-LOG-001, UC-LOG-003
+#[test]
+fn appended_batches_get_consecutive_offsets_and_the_epoch_without_a_new_crc() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = open(tmp.path(), LogConfig::default());
+    let mut batches = vec![batch_of(&["a", "b", "c"], 10), batch_of(&["d"], 11)];
+    let crc_before = batches[0][17..21].to_vec();
+    let appended = log.append(&mut batches, 5, 0).unwrap();
+    assert_eq!((appended[0].base_offset, appended[0].last_offset), (0, 2));
+    assert_eq!((appended[1].base_offset, appended[1].last_offset), (3, 3));
+    assert_eq!(log.end_offset(), 4);
+
+    let read = log.read(0, 1 << 20, u64::MAX).unwrap();
+    assert_eq!(read.next_offset, 4);
+    let headers: Vec<_> = read.batches().map(|b| b.unwrap().0).collect();
+    assert_eq!(headers[1].base_offset, 3);
+    assert_eq!(headers[0].leader_epoch, 5);
+    assert_eq!(
+        &read.bytes[17..21],
+        crc_before.as_slice(),
+        "the CRC is not touched"
+    );
+    for item in read.batches() {
+        let (header, bytes) = item.unwrap();
+        batch::validate_stored(bytes, &header).unwrap();
+    }
+    assert_eq!(
+        values_of(&read),
+        vec![
+            (0, "a".into()),
+            (1, "b".into()),
+            (2, "c".into()),
+            (3, "d".into())
+        ]
+    );
+}
+
+/// UC: UC-LOG-003
+#[test]
+fn a_read_returns_whole_batches_up_to_max_bytes_and_never_past_the_confirmed_end() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = open(tmp.path(), LogConfig::default());
+    for i in 0..10 {
+        let value = format!("v{i}");
+        log.append(&mut [batch_of(&[&value, &value], 1)], 0, 0)
+            .unwrap();
+    }
+    let one = batch_of(&["v0", "v0"], 1).len();
+    // An offset in the middle of a batch returns that whole batch.
+    let read = log.read(3, one * 2, u64::MAX).unwrap();
+    assert_eq!(read.batches().count(), 2);
+    assert_eq!(read.batches().next().unwrap().unwrap().0.base_offset, 2);
+    assert_eq!(read.next_offset, 6);
+    // At least one batch, even with a tiny limit.
+    let read = log.read(0, 1, u64::MAX).unwrap();
+    assert_eq!(read.batches().count(), 1);
+    // The confirmed end stops the read.
+    let read = log.read(0, 1 << 20, 6).unwrap();
+    assert_eq!(read.next_offset, 6);
+    assert!(log.read(6, 1 << 20, 6).unwrap().bytes.is_empty());
+    // The end itself is empty, past it is out of range.
+    assert!(log.read(20, 1 << 20, u64::MAX).unwrap().bytes.is_empty());
+    assert!(matches!(
+        log.read(21, 1 << 20, u64::MAX),
+        Err(LogError::OutOfRange {
+            offset: 21,
+            start: 0,
+            end: 20
+        })
+    ));
+}
+
+/// UC: UC-LOG-004
+#[test]
+fn segments_roll_by_size_and_a_closed_segment_is_read_through_its_index_after_a_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    {
+        let log = open(tmp.path(), small_config());
+        for i in 0..200 {
+            let value = format!("value-{i:04}");
+            log.append(&mut [batch_of(&[&value], 1_000 + i)], 0, 0)
+                .unwrap();
+        }
+        assert!(log.segment_count() > 3, "{} segments", log.segment_count());
+        log.flush().unwrap();
+    }
+    let bases = segment::list_bases(tmp.path()).unwrap();
+    assert!(
+        tmp.path()
+            .join(segment::file_name(bases[1], "index"))
+            .is_file()
+    );
+    assert!(
+        tmp.path()
+            .join(segment::file_name(bases[1], "timeindex"))
+            .is_file()
+    );
+
+    let log = open(tmp.path(), small_config());
+    assert_eq!(log.end_offset(), 200);
+    let all = read_all(&log, 0);
+    assert_eq!(all.len(), 200);
+    assert_eq!(all[137], (137, "value-0137".into()));
+    let read = log.read(137, 1, u64::MAX).unwrap();
+    assert_eq!(values_of(&read), vec![(137, "value-0137".into())]);
+}
+
+/// UC: UC-LOG-004
+#[test]
+fn a_segment_rolls_by_age() {
+    let tmp = tempfile::tempdir().unwrap();
+    let config = LogConfig {
+        segment_max_age_ms: 1_000,
+        ..LogConfig::default()
+    };
+    let log = open(tmp.path(), config);
+    log.append(&mut [batch_of(&["a"], 1)], 0, 10_000).unwrap();
+    log.append(&mut [batch_of(&["b"], 1)], 0, 10_500).unwrap();
+    assert_eq!(log.segment_count(), 1);
+    log.append(&mut [batch_of(&["c"], 1)], 0, 11_000).unwrap();
+    assert_eq!(log.segment_count(), 2);
+    assert_eq!(read_all(&log, 0).len(), 3);
+}
+
+/// UC: UC-LOG-005
+#[test]
+fn the_offset_for_a_time_is_the_first_record_at_or_after_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = open(tmp.path(), small_config());
+    for i in 0..100i64 {
+        let value = format!("{i}");
+        let records = [
+            record(&value, 1_000 + i * 10),
+            record(&value, 1_000 + i * 10 + 5),
+        ];
+        log.append(&mut [batch::encode(&records, None)], 0, 0)
+            .unwrap();
+    }
+    assert_eq!(log.offset_for_time(0).unwrap(), Some(0));
+    assert_eq!(log.offset_for_time(1_000).unwrap(), Some(0));
+    assert_eq!(log.offset_for_time(1_003).unwrap(), Some(1));
+    assert_eq!(log.offset_for_time(1_005).unwrap(), Some(1));
+    assert_eq!(log.offset_for_time(1_006).unwrap(), Some(2));
+    assert_eq!(log.offset_for_time(1_500).unwrap(), Some(100));
+    assert_eq!(log.offset_for_time(1_995).unwrap(), Some(199));
+    assert_eq!(log.offset_for_time(1_996).unwrap(), None);
+}
+
+/// UC: UC-LOG-006
+#[test]
+fn an_incomplete_batch_at_the_end_is_cut_when_the_log_opens() {
+    let tmp = tempfile::tempdir().unwrap();
+    {
+        let log = open(tmp.path(), LogConfig::default());
+        log.append(&mut [batch_of(&["a"], 1), batch_of(&["b"], 1)], 0, 0)
+            .unwrap();
+    }
+    let path = tmp.path().join(segment::file_name(0, "log"));
+    let mut bytes = std::fs::read(&path).unwrap();
+    let torn = batch_of(&["c", "d"], 1);
+    bytes.extend_from_slice(&torn[..torn.len() / 2]);
+    std::fs::write(&path, &bytes).unwrap();
+
+    let log = open(tmp.path(), LogConfig::default());
+    assert_eq!(log.end_offset(), 2);
+    log.append(&mut [batch_of(&["e"], 1)], 0, 0).unwrap();
+    assert_eq!(
+        read_all(&log, 0),
+        vec![(0, "a".into()), (1, "b".into()), (2, "e".into())]
+    );
+}
+
+/// UC: UC-LOG-006
+#[test]
+fn a_bad_batch_after_the_recovery_point_cuts_the_log_and_before_it_fails_the_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    {
+        let log = open(tmp.path(), LogConfig::default());
+        log.append(&mut [batch_of(&["a"], 1), batch_of(&["b"], 1)], 0, 0)
+            .unwrap();
+    }
+    let path = tmp.path().join(segment::file_name(0, "log"));
+    let mut bytes = std::fs::read(&path).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    std::fs::write(&path, &bytes).unwrap();
+    // Nothing was synced: the bad batch is cut.
+    let log = open(tmp.path(), LogConfig::default());
+    assert_eq!(log.end_offset(), 1);
+    log.append(&mut [batch_of(&["b2"], 1)], 0, 0).unwrap();
+    log.flush().unwrap();
+    drop(log);
+
+    // After a flush the same damage is corruption.
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[batch::HEADER_LEN + 2] ^= 0xff;
+    std::fs::write(&path, &bytes).unwrap();
+    assert!(matches!(
+        PartitionLog::open(tmp.path(), "topic-id", 0, LogConfig::default()),
+        Err(LogError::Corrupt { .. })
+    ));
+}
+
+/// UC: UC-LOG-007
+#[test]
+fn retention_removes_closed_segments_by_age_and_by_size_never_the_active_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = open(tmp.path(), small_config());
+    for i in 0..200i64 {
+        log.append(&mut [batch_of(&["0123456789"], 1_000 + i)], 0, 0)
+            .unwrap();
+    }
+    let segments = log.segment_count();
+    assert!(segments >= 4);
+    // By size: keeps at least `max_bytes`.
+    let removed = log.enforce_retention(0, None, Some(8192)).unwrap();
+    assert!(removed > 0);
+    assert!(log.size_bytes() >= 8192);
+    assert!(log.start_offset() > 0);
+    let start = log.start_offset();
+    assert_eq!(read_all(&log, start).first().unwrap().0, start);
+    assert!(matches!(
+        log.read(0, 1, u64::MAX),
+        Err(LogError::OutOfRange { .. })
+    ));
+    assert!(!tmp.path().join(segment::file_name(0, "log")).exists());
+    // By age: everything is old, only the active segment stays.
+    log.enforce_retention(1_000_000, Some(1_000), None).unwrap();
+    assert_eq!(log.segment_count(), 1);
+    assert_eq!(log.end_offset(), 200);
+}
+
+/// UC: UC-LOG-008
+#[test]
+fn the_epoch_history_says_where_an_epoch_ends_and_a_truncation_cuts_back_to_a_batch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = open(tmp.path(), small_config());
+    log.begin_epoch(1).unwrap();
+    for _ in 0..60 {
+        log.append(&mut [batch_of(&["a1", "a2"], 1)], 1, 0).unwrap();
+    }
+    log.begin_epoch(2).unwrap();
+    for _ in 0..60 {
+        log.append(&mut [batch_of(&["b"], 1)], 2, 0).unwrap();
+    }
+    assert_eq!(log.end_offset_for_epoch(1), Some((1, 120)));
+    assert_eq!(log.end_offset_for_epoch(2), Some((2, 180)));
+    assert_eq!(log.end_offset_for_epoch(9), Some((2, 180)));
+    assert_eq!(log.end_offset_for_epoch(0), None);
+    assert!(log.segment_count() > 2);
+
+    // 51 is inside the batch 50..51: the batch goes whole.
+    log.truncate(51).unwrap();
+    assert_eq!(log.end_offset(), 50);
+    assert_eq!(log.latest_epoch(), Some((1, 0)));
+    assert_eq!(read_all(&log, 0).len(), 50);
+    log.begin_epoch(3).unwrap();
+    log.append(&mut [batch_of(&["c"], 1)], 3, 0).unwrap();
+    assert_eq!(read_all(&log, 49).last().unwrap(), &(50, "c".into()));
+    drop(log);
+    let log = open(tmp.path(), small_config());
+    assert_eq!(log.end_offset(), 51);
+    assert_eq!(log.meta().epochs, vec![(1, 0), (3, 50)]);
+}
+
+/// UC: UC-LOG-009
+#[test]
+fn a_replica_appends_the_primary_bytes_only_where_its_log_ends() {
+    let tmp = tempfile::tempdir().unwrap();
+    let primary = open(&tmp.path().join("p"), LogConfig::default());
+    let replica = open(&tmp.path().join("r"), LogConfig::default());
+    primary.begin_epoch(4).unwrap();
+    primary
+        .append(&mut [batch_of(&["a", "b"], 1), batch_of(&["c"], 1)], 4, 0)
+        .unwrap();
+    let fetched = primary.read(0, 1 << 20, u64::MAX).unwrap();
+    assert_eq!(replica.append_replicated(&fetched.bytes, 0).unwrap(), 3);
+    assert_eq!(replica.latest_epoch(), Some((4, 0)));
+    assert!(matches!(
+        replica.append_replicated(&fetched.bytes, 0),
+        Err(LogError::NotContiguous {
+            expected: 3,
+            got: 0
+        })
+    ));
+    let mut damaged = fetched.bytes.clone();
+    let last = damaged.len() - 1;
+    damaged[last] ^= 1;
+    let fresh = open(&tmp.path().join("f"), LogConfig::default());
+    assert!(matches!(
+        fresh.append_replicated(&damaged, 0),
+        Err(LogError::InvalidBatch(_))
+    ));
+    assert_eq!(fresh.end_offset(), 0, "nothing of a bad fetch is written");
+    assert_eq!(read_all(&replica, 0), read_all(&primary, 0));
+}
+
+/// UC: UC-LOG-010
+#[test]
+fn a_record_id_is_a_guid_v7_that_carries_its_time_partition_and_offset() {
+    use crate::core::id;
+    let record = id::record_id(1_791_288_000_123, 999, 123_456_789_012);
+    assert!(id::is_guid_v7(&record), "{record}");
+    assert_eq!(id::unix_millis_of(&record), Some(1_791_288_000_123));
+    assert_eq!(id::parse_record_id(&record), Some((999, 123_456_789_012)));
+    assert_eq!(
+        id::record_id(1_791_288_000_123, 999, 123_456_789_012),
+        record,
+        "the same record, the same id"
+    );
+    let later = id::record_id(1_791_288_000_123, 999, 123_456_789_013);
+    assert!(later > record);
+    assert_eq!(
+        id::parse_record_id(&id::record_id(1, 0, id::MAX_RECORD_OFFSET)),
+        Some((0, id::MAX_RECORD_OFFSET))
+    );
+    assert_eq!(id::parse_record_id("not-an-id"), None);
+}
+
+/// UC: UC-LOG-002
+#[test]
+fn the_decoder_never_panics_on_arbitrary_bytes() {
+    let good = batch_of(&["abc", "def"], 7);
+    for cut in 0..good.len() {
+        let _ = batch::validate(&good[..cut], 1 << 20);
+        for _ in batch::Batches::new(&good[..cut]) {}
+    }
+    for i in 0..good.len() {
+        let mut flipped = good.clone();
+        flipped[i] ^= 0x5a;
+        let _ = batch::validate(&flipped, 1 << 20);
+        for r in batch::Records::of_batch(&flipped) {
+            let _ = r;
+        }
+    }
+}
+
+fn keyed(pairs: &[(&str, Option<&str>)], timestamp: i64) -> Vec<u8> {
+    let records: Vec<_> = pairs
+        .iter()
+        .map(|(key, value)| NewRecord {
+            timestamp,
+            key: Some(key.as_bytes()),
+            value: value.map(str::as_bytes),
+            headers: Vec::new(),
+        })
+        .collect();
+    batch::encode(&records, None)
+}
+
+/// Every record of the log: offset, key and value.
+fn entries(log: &PartitionLog) -> Vec<(u64, String, Option<String>)> {
+    let mut out = Vec::new();
+    let mut offset = log.start_offset();
+    loop {
+        let read = log.read(offset, 1 << 20, u64::MAX).unwrap();
+        if read.bytes.is_empty() {
+            return out;
+        }
+        for item in read.batches() {
+            let (header, bytes) = item.unwrap();
+            for r in batch::Records::of_batch(bytes) {
+                let r = r.unwrap();
+                let text = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap();
+                out.push((
+                    header.base_offset as u64 + r.offset_delta as u64,
+                    text(r.key.unwrap()),
+                    r.value.map(text),
+                ));
+            }
+        }
+        offset = read.next_offset;
+    }
+}
+
+/// UC: UC-LOG-038
+#[test]
+fn compaction_keeps_the_newest_record_of_each_key_without_moving_offsets() {
+    let dir = tempfile::tempdir().unwrap();
+    // One batch per segment.
+    let config = LogConfig {
+        segment_max_bytes: 4096,
+        segment_max_age_ms: 1,
+        ..small_config()
+    };
+    let log = open(dir.path(), config.clone());
+    for (at, pairs) in [
+        vec![("a", Some("1")), ("b", Some("1"))],
+        vec![("a", Some("2"))],
+        vec![("c", Some("1")), ("b", Some("2"))],
+        vec![("a", Some("3"))],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        log.append(&mut [keyed(&pairs, 1000)], 1, 1000 + at as u64 * 10)
+            .unwrap();
+    }
+    assert_eq!(log.segment_count(), 4);
+    let before = log.size_bytes();
+    let done = log
+        .compact(u64::MAX, 2000, CompactRules::default())
+        .unwrap();
+    // The active segment (offset 5) is not rewritten and its key does not remove anything yet.
+    assert_eq!(done.removed, 2, "a@0 and b@1");
+    let expected = vec![
+        (2, "a".to_owned(), Some("2".to_owned())),
+        (3, "c".to_owned(), Some("1".to_owned())),
+        (4, "b".to_owned(), Some("2".to_owned())),
+        (5, "a".to_owned(), Some("3".to_owned())),
+    ];
+    assert_eq!(entries(&log), expected);
+    assert_eq!((log.start_offset(), log.end_offset()), (0, 6));
+    assert!(log.size_bytes() < before);
+    assert_eq!(log.compacted(), 5);
+    // The batch that lost every record stays as a header: the offsets have no hole.
+    let first = log.read(0, 1, u64::MAX).unwrap();
+    let (header, _) = first.batches().next().unwrap().unwrap();
+    assert_eq!((header.record_count, header.last_offset()), (0, 1));
+    drop(log);
+    // The rewritten segments open again, with or without their indexes.
+    std::fs::remove_file(dir.path().join(format!("{:020}.timeindex", 2))).unwrap();
+    std::fs::write(dir.path().join(format!("{:020}.compacting", 0)), b"half").unwrap();
+    let log = open(dir.path(), config);
+    assert_eq!(entries(&log), expected);
+    assert!(!dir.path().join(format!("{:020}.compacting", 0)).exists());
+}
+
+/// UC: UC-LOG-039
+#[test]
+fn a_tombstone_removes_its_key_and_goes_later_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = LogConfig {
+        segment_max_age_ms: 1,
+        ..small_config()
+    };
+    let log = open(dir.path(), config);
+    for (at, pairs) in [
+        vec![("a", Some("1"))],
+        vec![("a", None)],
+        vec![("b", Some("1"))],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        log.append(&mut [keyed(&pairs, 1000)], 1, 1000 + at as u64 * 10)
+            .unwrap();
+    }
+    let rules = CompactRules {
+        tombstone_retention_ms: 500,
+        ..CompactRules::default()
+    };
+    // First pass: the older record goes; the tombstone stays, even already old, for the readers to see it.
+    let first = log.compact(u64::MAX, 10_000, rules).unwrap();
+    assert_eq!(first.removed, 1);
+    assert_eq!(first.tombstones_due, Some(10_000));
+    assert_eq!(entries(&log).len(), 2);
+    // A later pass, past the tombstone retention: it goes too.
+    let second = log.compact(u64::MAX, 20_000, rules).unwrap();
+    assert_eq!(second.removed, 1);
+    assert_eq!(second.tombstones_due, None);
+    assert_eq!(
+        entries(&log),
+        vec![(2, "b".to_owned(), Some("1".to_owned()))]
+    );
+}
+
+/// UC: UC-LOG-038
+#[test]
+fn compaction_waits_for_the_confirmed_end_and_takes_several_passes_with_few_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = LogConfig {
+        segment_max_age_ms: 1,
+        ..small_config()
+    };
+    let log = open(dir.path(), config);
+    for i in 0..6u64 {
+        let key = if i % 2 == 0 { "a" } else { "b" };
+        log.append(&mut [keyed(&[(key, Some("v"))], 1000)], 1, 1000 + i * 10)
+            .unwrap();
+    }
+    let rules = CompactRules {
+        max_keys: 1,
+        ..CompactRules::default()
+    };
+    assert_eq!(
+        log.compact(0, 2000, rules).unwrap(),
+        Compaction::default(),
+        "nothing is confirmed"
+    );
+    // One key per pass: each pass moves on by one batch.
+    for _ in 0..8 {
+        log.compact(u64::MAX, 2000, rules).unwrap();
+    }
+    assert_eq!(log.compacted(), 5);
+    let kept: Vec<u64> = entries(&log).into_iter().map(|(o, ..)| o).collect();
+    assert_eq!(kept.last(), Some(&5));
+    let all = log
+        .compact(u64::MAX, 2000, CompactRules::default())
+        .unwrap();
+    let kept: Vec<u64> = entries(&log).into_iter().map(|(o, ..)| o).collect();
+    assert!(kept.len() <= 3, "{kept:?} {all:?}");
+}

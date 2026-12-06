@@ -1,10 +1,12 @@
 //! Memory, disk overflow, per-topic SQLite, `sync.db` and `_node.db` (doc 02, section 3.2): the
-//! node database (`db`), the topic definitions (`topics`) and the messages on disk (`messages`).
+//! node database (`db`), the topic definitions (`topics`), the messages on disk (`messages`) and the partition logs
+//! of the streams (`log`).
 //!
 //! The traits live here, in the lowest layer the `engine` needs.
 
 pub mod backup;
 pub mod db;
+pub mod log;
 pub mod losses;
 pub mod messages;
 pub mod state;

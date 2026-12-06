@@ -571,12 +571,7 @@ async fn what_was_only_in_memory_on_every_node_is_lost_when_the_whole_cluster_fa
 async fn a_fall_that_loses_the_last_entries_of_the_log_delivers_the_acknowledged_message_again() {
     let mut cluster = setup().await;
     let id = publish(cluster.node(1), json!({ "n": 1 })).await;
-    let message = loop {
-        if let Some(message) = consume(cluster.node(2)).await {
-            break message;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    let message = common::cluster::eventually_some("a delivery", || consume(cluster.node(2))).await;
     assert_eq!(message["id"], id.as_str());
     let token = message["receiptToken"].as_str().unwrap().to_owned();
     let ack = cluster
@@ -666,12 +661,7 @@ async fn a_slow_bucket_holds_only_the_fifo_queues_the_rest_of_the_cluster_is_ava
 
     // The cluster is available: the plain queue takes and serves messages.
     let id = publish(cluster.node(1), json!({ "n": 2 })).await;
-    let message = loop {
-        if let Some(message) = consume(cluster.node(2)).await {
-            break message;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    let message = common::cluster::eventually_some("a delivery", || consume(cluster.node(2))).await;
     assert_eq!(message["id"], id.as_str());
     // Every node is in its scan, which waits for the bucket: none of them finished the pass, so the vote
     // cannot close. The FIFO queue accepts but does not deliver.
@@ -735,23 +725,32 @@ async fn ack(node: &TestNode, message: &serde_json::Value) {
     assert_eq!(response.status(), 204);
 }
 
-/// Consumes (and confirms) everything the cluster delivers, asking each node, until a round brings nothing.
-async fn drain(cluster: &TestCluster) -> Vec<String> {
-    let mut ids = Vec::new();
-    let mut quiet = 0;
-    while quiet < 8 {
-        let mut got = false;
+/// Consumes (and confirms) what the cluster delivers until every message of `left` came and no node holds a ready
+/// one: that state, and not a number of empty rounds, says there is nothing more to deliver.
+async fn drain(cluster: &TestCluster, left: &[String]) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    let mark = common::events::events().cursor();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(common::cluster::WAIT);
+    loop {
         for number in 1..=cluster.nodes.len() {
             if let Some(message) = consume(cluster.node(number)).await {
                 ack(cluster.node(number), &message).await;
                 ids.push(message["id"].as_str().unwrap().to_owned());
-                got = true;
             }
         }
-        quiet = if got { 0 } else { quiet + 1 };
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        let restored = (1..=cluster.nodes.len()).all(|n| status_of(cluster, n) == Status::Restored);
+        let nothing_ready = (1..=cluster.nodes.len())
+            .all(|n| messages_of(cluster.node(n)).observe_node().ready == 0);
+        if restored && nothing_ready && left.iter().all(|id| ids.contains(id)) {
+            return ids;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "waited for the deliveries left: {left:?}, got {ids:?}; {}",
+            common::events::events().latest(mark)
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    ids
 }
 
 /// UC: UC-RTN-053
@@ -780,13 +779,10 @@ async fn with_every_node_back_no_message_that_was_confirmed_is_delivered_again_w
         let mut waiting = published.len();
         while waiting > 2 {
             let node = cluster.node(1 + (round as usize + waiting) % 3);
-            if let Some(message) = consume(node).await {
-                ack(node, &message).await;
-                confirmed.push(message["id"].as_str().unwrap().to_owned());
-                waiting -= 1;
-            } else {
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
+            let message = common::cluster::eventually_some("a delivery", || consume(node)).await;
+            ack(node, &message).await;
+            confirmed.push(message["id"].as_str().unwrap().to_owned());
+            waiting -= 1;
         }
         for id in &confirmed {
             for number in 1..=3 {
@@ -803,7 +799,12 @@ async fn with_every_node_back_no_message_that_was_confirmed_is_delivered_again_w
         come_back_all(&mut cluster, &fallen).await;
         disks.extend(fallen);
         // What the cluster delivers after the return is never something that was confirmed before.
-        let again = drain(&cluster).await;
+        let left: Vec<String> = published
+            .iter()
+            .filter(|id| !confirmed.contains(id))
+            .cloned()
+            .collect();
+        let again = drain(&cluster, &left).await;
         for id in &again {
             assert!(!confirmed.contains(id), "round {round}: {id} came back");
         }

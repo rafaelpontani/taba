@@ -3,7 +3,7 @@ título: Observabilidade
 resumo: Como monitorar o Taba — OpenTelemetry (OTLP) e Prometheus, métricas de nó e de tópico, condições do cluster e do tópico, health checks, traces, logs e eventos.
 tipo: referência
 status: estável
-verificado-em: 2026-12-02 @ f13faa3
+verificado-em: 2026-12-05 @ ac45aee
 fontes: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -108,6 +108,16 @@ Exportadas por **cada nó**, sempre, via OTLP e em `GET /metrics`. A lista abaix
 | `taba.node.state` | gauge | `{flag}` | 1 no estado atual do nó. |
 | `taba.node.drain.state` | gauge | `{flag}` | 1 no estado do drain do nó. |
 | `taba.node.drain.pending` | updowncounter | `{message}` | Mensagens ainda em memória (chega a 0 quando o nó está drained). |
+
+#### Streams
+
+Só no nó que lidera cada partição de um stream ([53-streams.md](53-streams.md)), com os rótulos `messaging.destination.name` e `messaging.destination.partition.id`; o atraso também com `messaging.consumer.group.name`.
+
+| Métrica | Tipo | Unidade | Descrição |
+|---|---|---|---|
+| `taba.stream.partition.end` | gauge | `{offset}` | O offset que o próximo registro da partição recebe (o fim do log). |
+| `taba.stream.partition.committed` | gauge | `{offset}` | O fim confirmado da partição: o que o quorum tem e os consumidores leem. |
+| `taba.stream.group.lag` | gauge | `{record}` | Registros da partição que o grupo de consumidores ainda não confirmou. |
 
 #### `taba.storage.*`
 
@@ -495,7 +505,10 @@ Um evento entra na tabela abaixo junto com o teste que espera por ele; nenhum é
 |---|---|---|
 | `taba.backup.disk_pause` | A passagem da memória para o disco (drain, flush) parou antes de gravar: o disco está em `backup.disk.pause-at` ou mais, e ela espera a evicção liberar espaço | `node`, `usage` |
 | `taba.backup.exclusion_held` | Uma votação de exclusão espera: o candidato não responde, mas seu batimento no S3 está fresco (vivo em outra partição?) | `node`, `candidate` |
+| `taba.backup.exclusion_released` | A exclusão que esperava segue: o batimento do candidato no S3 venceu, ou o S3 não responde | `node`, `candidate`, `liveness` (`dead`, `unknown`) |
 | `taba.backup.segment_sent` | O nó enviou (ou tentou enviar) um segmento de mensagens ao S3 | `node`, `messaging.destination.name`, `messages`, `outcome` (`ok`, `failed`) |
+| `taba.backup.stream_segment_sent` | O primário de uma partição de stream enviou ao S3 um pedaço do log dela | `node`, `messaging.destination.name`, `messaging.destination.partition.id`, `last` |
+| `taba.backup.stream_segments_evicted` | Uma passada de despejo com o disco cheio tirou do disco segmentos de stream que o bucket tem | `node`, `bytes` |
 | `taba.bootstrap.retry` | Uma tentativa de entrar no cluster falhou e o nó tenta de novo depois de `cluster.bootstrap.retry.interval` (a causa está na linha de erro `bootstrap failure` da mesma tentativa) | `node`, `attempt`, `reason` (`list`, `join`, `sync`, `phase2`, `excluded`, `config`), `elapsed_ms` (desde a primeira tentativa) |
 | `taba.dead_letter.move_ended` | Terminou a mudança de uma mensagem para a dead-letter feita pelo dono: `moved`, ou `failed` (outra operação a segura, um nó não confirmou: é tentada de novo depois) | `node`, `messaging.destination.name`, `message.id`, `outcome` |
 | `taba.drain.leaving` | O drain tem toda a memória no disco (e enviada ao S3, com backup) e o nó pede para sair do cluster; a saída ainda pode esperar outra mudança de membros | `node` |

@@ -1196,12 +1196,34 @@ fn token_change(proposal: &DefinitionProposal) -> Result<TokenChange, TabaError>
     }
 }
 
+impl Definitions {
+    /// A stream is defined only when every member runs a version that knows the type (doc 53, as the targets of
+    /// D258): a member of an earlier version would refuse the definition and could not hold its partitions.
+    async fn require_streams(&self) -> Result<(), TabaError> {
+        if self.service.all_members_support_mine().await {
+            return Ok(());
+        }
+        Err(TabaError::new(
+            ErrorCode::ClusterConflict,
+            "A stream is created or changed only when every node runs this version or a later one; finish the upgrade and repeat.",
+        )
+        .with_retry_after(5))
+    }
+}
+
 impl TopicReplicator for Definitions {
     fn replicate(
         &self,
         change: TopicChange,
     ) -> Pin<Box<dyn Future<Output = Result<(), TabaError>> + Send + '_>> {
         Box::pin(async move {
+            let stream = match &change {
+                TopicChange::Create(d) | TopicChange::Update(d) => d.stream().is_some(),
+                TopicChange::Delete { .. } => false,
+            };
+            if stream {
+                self.require_streams().await?;
+            }
             let (operation, key, body, expected_id) = match change {
                 TopicChange::Create(d) => (
                     DefinitionOperation::Create,
@@ -1246,6 +1268,9 @@ impl TopicReplicator for Definitions {
         expected_id: Option<String>,
     ) -> Pin<Box<dyn Future<Output = Result<PutOutcome, TabaError>> + Send + '_>> {
         Box::pin(async move {
+            if desired.stream().is_some() {
+                self.require_streams().await?;
+            }
             let done = self
                 .propose(DefinitionProposal {
                     kind: DefinitionKind::Topic,

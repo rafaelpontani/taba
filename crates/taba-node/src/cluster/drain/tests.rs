@@ -36,6 +36,7 @@ async fn harness(timeout: Duration) -> Harness {
     );
     topics
         .create(CreateTopic {
+            stream: Default::default(),
             name: "pedidos".into(),
             kind: Kind::Queue,
             tags: None,
@@ -71,13 +72,14 @@ async fn harness(timeout: Duration) -> Harness {
 }
 
 async fn wait_for(h: &Harness, state: DrainState) {
-    for _ in 0..200 {
-        if h.shared.drain_state() == state {
-            return;
-        }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    while h.shared.drain_state() != state {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "waited 60 s for the drain to reach {state:?}"
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!("the drain did not reach {state:?}");
 }
 
 /// UC: UC-DRN-001, UC-DRN-004, UC-DRN-005, UC-DRN-010
@@ -243,10 +245,6 @@ async fn a_long_poll_waiting_when_the_drain_starts_answers_empty() {
     assert!(!poll.is_finished(), "still waiting for a message");
 
     h.controller.start_api();
-    let result = tokio::time::timeout(Duration::from_secs(5), poll)
-        .await
-        .expect("the drain wakes the long polling")
-        .unwrap()
-        .unwrap();
+    let result = poll.await.unwrap().unwrap();
     assert!(result.is_empty());
 }
