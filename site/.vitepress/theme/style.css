@@ -275,6 +275,92 @@
   color: var(--vp-c-text-2);
 }
 
+/* Home: the highlights under the bars. */
+.taba-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+  margin: 28px 0 8px;
+}
+.taba-chip {
+  text-align: center;
+  padding: 16px 12px;
+  border-radius: 12px;
+  background: var(--vp-c-bg-soft);
+}
+.taba-chip b {
+  display: block;
+  font-size: 30px;
+  line-height: 1.2;
+  background: linear-gradient(90deg, #22d3ee, #a78bfa);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.taba-chip span {
+  font-size: 14px;
+  color: var(--vp-c-text-2);
+}
+
+/* Home: the three systems side by side, as bars. */
+.taba-bars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  margin: 24px 0;
+}
+.taba-bar-card {
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+}
+.taba-bar-title {
+  margin-bottom: 14px;
+  font-weight: 700;
+  font-size: 17px;
+}
+.taba-bar-title small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--vp-c-text-2);
+}
+.taba-bar {
+  display: grid;
+  grid-template-columns: 76px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+.taba-bar .track {
+  height: 20px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--vp-c-text-3) 14%, transparent);
+}
+.taba-bar i {
+  display: block;
+  height: 100%;
+  width: var(--w);
+  min-width: 4px;
+  border-radius: 5px;
+  background: var(--vp-c-text-3);
+}
+.taba-bar.taba i {
+  background: linear-gradient(90deg, #22d3ee, #a78bfa);
+}
+.taba-bar.taba span,
+.taba-bar.taba b {
+  color: var(--vp-c-brand-1);
+  font-weight: 800;
+}
+.taba-bar b {
+  min-width: 64px;
+  text-align: right;
+  font-weight: 600;
+}
+
 /* The mark of a card about something that has just arrived. */
 .taba-new {
   display: inline-block;

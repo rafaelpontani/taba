@@ -3,7 +3,7 @@ título: Benchmarks
 resumo: "O benchmark comparativo local (bench/run.sh): o OpenMessaging Benchmark contra o Taba, Kafka, Redpanda, RabbitMQ e NATS JetStream em Docker numa máquina só, quem é meta (brokers da mesma classe) e quem é referência (logs de streaming), como a comparação é mantida justa, os níveis de durabilidade, os workloads, o relatório e como incluir um sistema. Os resultados da última rodada, com os gráficos."
 tipo: guia
 status: parcial
-verificado-em: 2026-12-05 @ fe50f66
+verificado-em: 2026-12-06 @ 05972ae
 fontes: [bench/cluster-trend.sh, bench/profile.sh, bench/profile.awk, bench/run.sh, bench/remote.sh, bench/remote.env.example, bench/lib.sh, bench/report.mjs, bench/charts.mjs, doc/diagrams/scripts/generate-bench.mjs, bench/Dockerfile.runner, bench/run.test.mjs, bench/remote.test.mjs, bench/report.test.mjs, bench/test.sh, connectors/omb/OMB_VERSION]
 ---
 
@@ -173,6 +173,30 @@ Rodada de 2026-12-05, perfil `quick` (uma rodada de 2 minutos depois de 1 minuto
 A memória máxima é o maior valor da soma dos contêineres do servidor na célula inteira, aquecimento incluído (em três nós, com o HAProxy do Taba). A diferença grande é a do Taba parado e em um nó com carga leve; com volume alto de dados ela diminui ou desaparece, porque os segmentos lidos e escritos ficam no cache de páginas, que conta na memória do contêiner e está fora do `memory.limit` ([PRB-133](31-pendencias.md)).
 
 Em um nó o Kafka tem 29 % mais vazão máxima, usando 2,7 vezes a CPU do Taba. Em três nós o Taba tem mais vazão máxima e acompanha o workload com chaves, mas **a latência a 10.000 msg/s e no fan-out é várias vezes a do Kafka** ([PRB-156](31-pendencias.md)). A coluna `fsync` não foi medida. A CPU de três células de três nós do Taba não foi amostrada ([PRB-157](31-pendencias.md)).
+
+Os dados são `doc/diagrams/data/bench-results-kafka.json` (o `summary.json` da pasta) e os gráficos saem deles com `node doc/diagrams/scripts/generate-bench.mjs --set=kafka`. Nas células de três nós do Taba sem a CPU e a memória amostradas ([PRB-157](31-pendencias.md)), as barras de mensagens por núcleo e de memória faltam.
+
+![Vazão máxima](../diagrams/img/pt-BR/bench-kafka-throughput.svg)
+
+![Latência ponta a ponta a 10.000 msg/s](../diagrams/img/pt-BR/bench-kafka-latency.svg)
+
+![Latência no fan-out para 5 assinaturas](../diagrams/img/pt-BR/bench-kafka-fanout.svg)
+
+![Mensagens por núcleo de CPU](../diagrams/img/pt-BR/bench-kafka-efficiency.svg)
+
+![Memória do servidor](../diagrams/img/pt-BR/bench-kafka-memory.svg)
+
+![Ordem por chave, 16 chaves](../diagrams/img/pt-BR/bench-kafka-keyed.svg)
+
+![Leitura de um backlog de 1 GB](../diagrams/img/pt-BR/bench-kafka-backlog.svg)
+
+![Mensagens por segundo ao longo do tempo, um nó](../diagrams/img/pt-BR/bench-kafka-timeline-1.svg)
+
+![Mensagens por segundo ao longo do tempo, três nós](../diagrams/img/pt-BR/bench-kafka-timeline-3.svg)
+
+![Mensagens processadas ao longo do tempo, um nó](../diagrams/img/pt-BR/bench-kafka-processed-1.svg)
+
+![Mensagens processadas ao longo do tempo, três nós](../diagrams/img/pt-BR/bench-kafka-processed-3.svg)
 
 Uma rodada de três nós precisa de uns 60 GB livres no disco: as três réplicas ficam no mesmo disco e o volume só é apagado depois de todos os workloads do sistema. Com menos, rode um workload por vez (`--workloads`).
 

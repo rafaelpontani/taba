@@ -3,7 +3,7 @@ title: Benchmarks
 summary: "The local comparative benchmark (bench/run.sh): the OpenMessaging Benchmark against Taba, Kafka, Redpanda, RabbitMQ and NATS JetStream in Docker on one machine, which systems are the target (brokers of the same class) and which are the reference (streaming logs), how the comparison is kept fair, the durability levels, the workloads, the report and how to add a system. The results of the last run, with their charts."
 type: guide
 status: partial
-verified-on: 2026-12-05 @ fe50f66
+verified-on: 2026-12-06 @ 05972ae
 sources: [bench/cluster-trend.sh, bench/profile.sh, bench/profile.awk, bench/run.sh, bench/remote.sh, bench/remote.env.example, bench/lib.sh, bench/report.mjs, bench/charts.mjs, doc/diagrams/scripts/generate-bench.mjs, bench/Dockerfile.runner, bench/run.test.mjs, bench/remote.test.mjs, bench/report.test.mjs, bench/test.sh, connectors/omb/OMB_VERSION]
 ---
 
@@ -173,6 +173,30 @@ Run of 2026-12-05, profile `quick` (one round of 2 minutes after 1 minute of war
 Peak memory is the highest sum of the server containers over the whole cell, warm-up included (on three nodes, with Taba's HAProxy). The large difference is that of Taba at rest and on one node under a light load; with a high volume of data it shrinks or disappears, because the segments read and written stay in the page cache, which counts in the memory of the container and is outside `memory.limit` ([PRB-133](31-pending-items.md)).
 
 On one node Kafka has 29 % more maximum throughput, using 2.7 times the CPU of Taba. On three nodes Taba has more maximum throughput and keeps up with the keyed workload, but **its latency at 10,000 msg/s and in the fan-out is several times Kafka's** ([PRB-156](31-pending-items.md)). The `fsync` column was not measured. The CPU of three three-node cells of Taba was not sampled ([PRB-157](31-pending-items.md)).
+
+The data are `doc/diagrams/data/bench-results-kafka.json` (the `summary.json` of the folder) and the charts come from them with `node doc/diagrams/scripts/generate-bench.mjs --set=kafka`. In the three-node cells of Taba without the CPU and memory sampled ([PRB-157](31-pending-items.md)), the bars of messages per core and of memory are missing.
+
+![Maximum throughput](../diagrams/img/en-US/bench-kafka-throughput.svg)
+
+![End-to-end latency at 10,000 msg/s](../diagrams/img/en-US/bench-kafka-latency.svg)
+
+![Latency in the fan-out to 5 subscriptions](../diagrams/img/en-US/bench-kafka-fanout.svg)
+
+![Messages per CPU core](../diagrams/img/en-US/bench-kafka-efficiency.svg)
+
+![Server memory](../diagrams/img/en-US/bench-kafka-memory.svg)
+
+![Ordered by key, 16 keys](../diagrams/img/en-US/bench-kafka-keyed.svg)
+
+![Reading a 1 GB backlog](../diagrams/img/en-US/bench-kafka-backlog.svg)
+
+![Messages per second over time, one node](../diagrams/img/en-US/bench-kafka-timeline-1.svg)
+
+![Messages per second over time, three nodes](../diagrams/img/en-US/bench-kafka-timeline-3.svg)
+
+![Messages processed over time, one node](../diagrams/img/en-US/bench-kafka-processed-1.svg)
+
+![Messages processed over time, three nodes](../diagrams/img/en-US/bench-kafka-processed-3.svg)
 
 A three-node run needs about 60 GB free on disk: the three replicas share one disk and the volume is removed only after all the workloads of the system. With less, run one workload at a time (`--workloads`).
 
