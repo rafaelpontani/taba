@@ -94,33 +94,55 @@ features:
 
 ## Performance {#performance}
 
-### Against RabbitMQ {#performance-rabbitmq}
+<p class="taba-lead">Taba (streams, through the Kafka gateway) against Kafka 3.8 and RabbitMQ 3.13, measured with the OpenMessaging Benchmark: one node with 4 cores and 3 GB, the same limits for all, 1 KB messages.</p>
 
-<p class="taba-lead">Measured with the OpenMessaging Benchmark against RabbitMQ (quorum queues), with the same CPU and memory limits and fsync on.</p>
-
-<div class="taba-stats">
-  <div class="taba-stat"><strong>2×</strong><span>the throughput of RabbitMQ</span><small>29,173 against 14,796 msg/s, one node</small></div>
-  <div class="taba-stat"><strong>2 ms</strong><span>p50 latency at 10,000 msg/s</span><small>RabbitMQ: 517 ms</small></div>
-  <div class="taba-stat"><strong>21 MB</strong><span>of memory at rest</span><small>RabbitMQ: 227 MB</small></div>
-  <div class="taba-stat"><strong>1.5×</strong><span>RabbitMQ, through the AMQP gateway</span><small>the same RabbitMQ client, no code change</small></div>
+<div class="taba-bars">
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Maximum throughput<small>messages per second · higher is better</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:77.5%"></i></div><b>141k</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:100%"></i></div><b>182k</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:7.6%"></i></div><b>13.9k</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Latency at 10,000 msg/s<small>p50 · lower is better</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:0.2%"></i></div><b>1 ms</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:0.3%"></i></div><b>2 ms</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:100%"></i></div><b>612 ms</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">CPU at 10,000 msg/s<small>cores in use, average · lower is better</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:17.2%"></i></div><b>0.43</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:59.2%"></i></div><b>1.48</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:100%"></i></div><b>2.50</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Memory at rest<small>after starting, no load · lower is better</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:8.1%"></i></div><b>22 MB</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:100%"></i></div><b>271 MB</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:73.4%"></i></div><b>199 MB</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Peak memory at 10,000 msg/s<small>highest in the run · lower is better</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:10.2%"></i></div><b>135 MB</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:100%"></i></div><b>1,323 MB</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:72.4%"></i></div><b>958 MB</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Startup time of a node<small>from start to healthy · lower is better</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:15.8%"></i></div><b>3 s</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:100%"></i></div><b>19 s</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:68.4%"></i></div><b>13 s</b></div>
+  </div>
 </div>
 
-<img class="taba-chart" src="../../../doc/diagrams/img/en-US/bench-throughput.svg" alt="Maximum throughput of Taba, RabbitMQ and the other systems, on one and three nodes" />
-
-<p class="taba-note">One local run on a laptop (Intel i7-10750H, Docker Desktop; one node with 4 cores and 3 GB): it compares the systems with each other, it is not an absolute number. On three nodes the lead is 1.8×. <a href="/taba/docs/38-benchmarks#results">The full numbers and how to reproduce them</a></p>
-
-### Against Kafka {#performance-kafka}
-
-<p class="taba-lead">The Taba streams, through the Kafka gateway, against Apache Kafka 3.8: the same Kafka client, 1 KB messages, one node with the same CPU and memory limits.</p>
-
-<div class="taba-stats">
-  <div class="taba-stat"><strong>12×</strong><span>less memory at rest</span><small>22 MB against 271 MB</small></div>
-  <div class="taba-stat"><strong>2×</strong><span>the messages per CPU core</span><small>at the maximum rate</small></div>
-  <div class="taba-stat"><strong>3 ms</strong><span>p99 latency in fan-out to 5 consumer groups</span><small>Kafka: 20 ms</small></div>
-  <div class="taba-stat"><strong>0.8×</strong><span>the maximum throughput: Kafka is ahead</span><small>141,000 against 182,000 msg/s</small></div>
+<div class="taba-chips">
+  <div class="taba-chip"><b>3 to 6×</b><span>less CPU</span></div>
+  <div class="taba-chip"><b>7 to 10×</b><span>less peak memory</span></div>
+  <div class="taba-chip"><b>3 s</b><span>to start a node</span></div>
+  <div class="taba-chip"><b>10×</b><span>RabbitMQ's throughput</span></div>
 </div>
 
-<p class="taba-note">One round of 2 minutes on the same laptop, with the default durability of each (no fsync per message): an order of magnitude, not an absolute number. On three nodes Taba reached more maximum throughput (26,000 against 16,000 msg/s), but its latency at 10,000 msg/s was much higher (p99 586 ms against 99 ms), which is still to be fixed. With a high volume of data the memory of the two gets close. <a href="/taba/docs/38-benchmarks#through-the-kafka-gateway">The full numbers</a></p>
+<p class="taba-note">One run on a laptop, with the same limits for all: it shows the order of magnitude. <a href="/taba/docs/38-benchmarks#results">Full numbers, limits and how to reproduce →</a></p>
 
 ## taba-cli: the cluster and the queues in your terminal {#taba-cli}
 

@@ -5,6 +5,8 @@
 //   node doc/diagrams/scripts/generate-bench.mjs                                # todos os idiomas, do JSON versionado
 //   node doc/diagrams/scripts/generate-bench.mjs --from bench/results/<pasta>   # copia o summary.json da rodada e gera
 //   node doc/diagrams/scripts/generate-bench.mjs --lang=pt-BR
+//   node doc/diagrams/scripts/generate-bench.mjs --set=kafka --from bench/results/<pasta>   # só o conjunto do gateway Kafka
+// Cada conjunto (SETS) tem o seu JSON, os seus sistemas, a sua durabilidade e o prefixo dos SVGs; sem --set, gera todos.
 // Os textos estão em inglês aqui e passam pela tabela doc/diagrams/i18n/<lang>.json (o que falta fica em inglês, com aviso).
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -12,10 +14,30 @@ import { fileURLToPath } from 'node:url';
 import { SYSTEM_NAMES, barChart, cumulative, lineChart } from '../../../bench/charts.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const DATA = resolve(root, 'doc/diagrams/data/bench-results.json');
+// Os conjuntos de gráficos: os brokers da mesma classe (Taba, RabbitMQ e NATS, fsync) e o gateway Kafka (o Taba pelo
+// gateway, em tópicos stream, contra o Kafka, durabilidade default). Os sistemas vão na ordem fixa (a cor segue o sistema).
+const SETS = {
+  brokers: {
+    data: 'bench-results.json', systems: ['taba', 'rabbitmq', 'nats'], dur: 'fsync', prefix: 'bench-',
+    keyed: 'Taba keeps the order per key (FIFO queue); the RabbitMQ and NATS drivers ignore the key',
+  },
+  kafka: {
+    data: 'bench-results-kafka.json', systems: ['taba-kafka', 'kafka'], dur: 'default', prefix: 'bench-kafka-',
+    keyed: 'Both keep the order per key: the key picks the partition',
+  },
+};
+const setArg = process.argv.find((a) => a.startsWith('--set='))?.slice(6);
+if (setArg && !SETS[setArg]) { console.error(`conjunto desconhecido: ${setArg} (${Object.keys(SETS).join(', ')})`); process.exit(1); }
+const langArg = process.argv.find((a) => a.startsWith('--lang='));
+const langs = langArg ? [langArg.slice(7)] : ['en-US', ...readdirSync(resolve(root, 'doc/diagrams/i18n')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5))];
 
+for (const set of setArg ? [setArg] : Object.keys(SETS)) {
+const S = SETS[set];
+// --from e --without valem só para o conjunto de --set (brokers, se faltar).
+const chosen = set === (setArg ?? 'brokers');
+const DATA = resolve(root, 'doc/diagrams/data', S.data);
 const from = process.argv.indexOf('--from');
-if (from > 0) {
+if (from > 0 && chosen) {
   const src = resolve(process.argv[from + 1], 'summary.json');
   if (!existsSync(src)) { console.error(`não há ${src}: rode node bench/report.mjs na pasta antes`); process.exit(1); }
   mkdirSync(dirname(DATA), { recursive: true });
@@ -26,16 +48,12 @@ const data = JSON.parse(readFileSync(DATA, 'utf8'));
 // --without nats: tira dos gráficos um sistema que não completou uma medida válida na rodada. Fica gravado no JSON
 // (excluded), para a próxima geração sem --from repetir a escolha, e os gráficos dizem quem ficou de fora.
 const without = process.argv.indexOf('--without');
-if (without > 0) {
+if (without > 0 && chosen) {
   data.excluded = process.argv[without + 1].split(',').filter(Boolean);
   writeFileSync(DATA, `${JSON.stringify(data, null, 2)}\n`);
 }
-const langArg = process.argv.find((a) => a.startsWith('--lang='));
-const langs = langArg ? [langArg.slice(7)] : ['en-US', ...readdirSync(resolve(root, 'doc/diagrams/i18n')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5))];
-
-// Os sistemas da comparação, na ordem fixa (a cor segue o sistema).
-const SYSTEMS = ['taba', 'rabbitmq', 'nats'].filter((s) => !(data.excluded ?? []).includes(s));
-const DUR = 'fsync';
+const SYSTEMS = S.systems.filter((s) => !(data.excluded ?? []).includes(s));
+const DUR = S.dur;
 const STEP = data.sampleSeconds ?? 10;
 
 for (const lang of langs) {
@@ -48,7 +66,7 @@ for (const lang of langs) {
   };
   const out = resolve(root, 'doc/diagrams/img', lang);
   mkdirSync(out, { recursive: true });
-  const write = (name, svg) => { writeFileSync(join(out, name), svg); console.log(`SVG: doc/diagrams/img/${lang}/${name}`); };
+  const write = (file, svg) => { const name = S.prefix + file.slice('bench-'.length); writeFileSync(join(out, name), svg); console.log(`SVG: doc/diagrams/img/${lang}/${name}`); };
 
   const cell = (workload, system, nodes) => data.cells[workload]?.[DUR]?.[nodes > 1 ? `${system}-x${nodes}` : system];
   const stat = (workload, system, nodes, key) => cell(workload, system, nodes)?.stats?.[key] ?? NaN;
@@ -58,7 +76,7 @@ for (const lang of langs) {
   const local = T('local run, not representative');
   const machine = data.machine ?? {};
   const left = (data.excluded ?? []).map((s) => SYSTEM_NAMES[s]).join(', ');
-  const note = `${T('Same limits for every system')}: ${T('1 node')} ${machine.server_cpus ?? '?'} ${T('cores')} / ${machine.server_memory_gb ?? '?'} GB · ${T('3 nodes')} ${machine.cluster_node_cpus ?? '?'} ${T('cores')} / ${machine.cluster_node_memory_mb ?? '?'} MB ${T('each')} · ${T('durability')}: fsync${left ? ` · ${left}: ${T('no valid measurement')}` : ''}`;
+  const note = `${T('Same limits for every system')}: ${T('1 node')} ${machine.server_cpus ?? '?'} ${T('cores')} / ${machine.server_memory_gb ?? '?'} GB · ${T('3 nodes')} ${machine.cluster_node_cpus ?? '?'} ${T('cores')} / ${machine.cluster_node_memory_mb ?? '?'} MB ${T('each')} · ${T('durability')}: ${DUR}${left ? ` · ${left}: ${T('no valid measurement')}` : ''}`;
   // A varredura (bench/systems/<sistema>/max-rate-sweep): no lugar da taxa máxima, a célula rate-<n>-1kb de maior taxa
   // que o sistema sustentou (consumiu pelo menos 95 % do que devia).
   const sweptCell = (system, nodes) => {
@@ -127,6 +145,15 @@ for (const lang of langs) {
       series: SYSTEMS.filter((s) => !failed.includes(s)).map((s) => ({ key: s, label: name(s), values: cats.map(([n, k]) => stat('simple-1kb', s, n, k)) })),
     }));
   }
+  // 4b. Latência no fan-out (cada mensagem entregue a todas as assinaturas).
+  if (data.cells['fanout-1kb']) {
+    const cats = NODES.flatMap(([n, l]) => [[n, 'p50', `p50 · ${l}`], [n, 'p99', `p99 · ${l}`]]);
+    write('bench-fanout.svg', barChart({
+      title: T('End-to-end latency, fan-out to 5 subscriptions'), subtitle: `${T('5,000 msg/s published, each delivered to every subscription, lower is better')} · ${local}`,
+      unit: 'ms', categories: cats.map(([, , l]) => l), note,
+      series: SYSTEMS.map((s) => ({ key: s, label: name(s), values: cats.map(([n, k]) => stat('fanout-1kb', s, n, k)) })),
+    }));
+  }
   // 5. Leitura de um backlog de 1 GB.
   if (data.cells['backlog-1kb']) {
     write('bench-backlog.svg', barChart({
@@ -139,7 +166,7 @@ for (const lang of langs) {
     write('bench-keyed.svg', barChart({
       title: T('Ordered by key, 16 keys at 10,000 msg/s'), subtitle: `${T('messages consumed per second')} · ${local}`,
       unit: 'msg/s', categories: NODES.map(([, l]) => l), series: bars('keyed-1kb', 'consume'),
-      note: T('Taba keeps the order per key (FIFO queue); the RabbitMQ and NATS drivers ignore the key'),
+      note: T(S.keyed),
     }));
   }
   // 7. Queda de um nó.
@@ -165,4 +192,5 @@ for (const lang of langs) {
     }));
   }
   if (missing.size) console.warn(`aviso: ${missing.size} texto(s) sem tradução em ${lang}: ${[...missing].join(' | ')}`);
+}
 }

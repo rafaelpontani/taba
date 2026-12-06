@@ -1110,5 +1110,12 @@
   "Confirmed once a quorum of copies has it": "Confirmada quando um quórum de cópias a tem",
   "One failure": "Uma falha",
   "The others vote the lost node out and serve its topics": "Os outros votam a saída do nó e servem os tópicos dele",
-  "It comes back as a new node and synchronizes": "Ele volta como nó novo e sincroniza"
+  "It comes back as a new node and synchronizes": "Ele volta como nó novo e sincroniza",
+  "End-to-end latency, fan-out to 5 subscriptions": "Latência ponta a ponta, fan-out para 5 assinaturas",
+  "5,000 msg/s published, each delivered to every subscription, lower is better": "5.000 msg/s publicadas, cada uma entregue a todas as assinaturas, menor é melhor",
+  "Reading a 1 GB backlog": "Leitura de um backlog de 1 GB",
+  "messages consumed and acknowledged per second while the backlog lasts": "mensagens consumidas e confirmadas por segundo enquanto dura o backlog",
+  "Ordered by key, 16 keys at 10,000 msg/s": "Ordem por chave, 16 chaves a 10.000 msg/s",
+  "messages consumed per second": "mensagens consumidas por segundo",
+  "Both keep the order per key: the key picks the partition": "Os dois mantêm a ordem por chave: a chave escolhe a partição"
 }

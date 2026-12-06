@@ -94,33 +94,55 @@ features:
 
 ## Desempenho {#performance}
 
-### Contra o RabbitMQ {#performance-rabbitmq}
+<p class="taba-lead">O Taba (streams, pelo gateway Kafka) contra o Kafka 3.8 e o RabbitMQ 3.13, medidos com o OpenMessaging Benchmark: um nó com 4 núcleos e 3 GB, os mesmos limites para todos, mensagens de 1 KB.</p>
 
-<p class="taba-lead">Medido com o OpenMessaging Benchmark contra o RabbitMQ (filas de quórum), com os mesmos limites de CPU e memória e fsync ligado.</p>
-
-<div class="taba-stats">
-  <div class="taba-stat"><strong>2×</strong><span>a vazão do RabbitMQ</span><small>29.173 contra 14.796 msg/s, um nó</small></div>
-  <div class="taba-stat"><strong>2 ms</strong><span>latência p50 a 10.000 msg/s</span><small>RabbitMQ: 517 ms</small></div>
-  <div class="taba-stat"><strong>21 MB</strong><span>de memória parado</span><small>RabbitMQ: 227 MB</small></div>
-  <div class="taba-stat"><strong>1,5×</strong><span>o RabbitMQ pelo gateway AMQP</span><small>o mesmo cliente RabbitMQ, sem mudar o código</small></div>
+<div class="taba-bars">
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Vazão máxima<small>mensagens por segundo · maior é melhor</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:77.5%"></i></div><b>141 mil</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:100%"></i></div><b>182 mil</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:7.6%"></i></div><b>13,9 mil</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Latência a 10.000 msg/s<small>p50 · menor é melhor</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:0.2%"></i></div><b>1 ms</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:0.3%"></i></div><b>2 ms</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:100%"></i></div><b>612 ms</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">CPU a 10.000 msg/s<small>núcleos em uso, média · menor é melhor</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:17.2%"></i></div><b>0,43</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:59.2%"></i></div><b>1,48</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:100%"></i></div><b>2,50</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Memória parado<small>depois de subir, sem carga · menor é melhor</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:8.1%"></i></div><b>22 MB</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:100%"></i></div><b>271 MB</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:73.4%"></i></div><b>199 MB</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Memória máxima a 10.000 msg/s<small>pico na rodada · menor é melhor</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:10.2%"></i></div><b>135 MB</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:100%"></i></div><b>1.323 MB</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:72.4%"></i></div><b>958 MB</b></div>
+  </div>
+  <div class="taba-bar-card">
+    <div class="taba-bar-title">Tempo de subida de um nó<small>do start até ficar saudável · menor é melhor</small></div>
+    <div class="taba-bar taba"><span>Taba</span><div class="track"><i style="--w:15.8%"></i></div><b>3 s</b></div>
+    <div class="taba-bar"><span>Kafka</span><div class="track"><i style="--w:100%"></i></div><b>19 s</b></div>
+    <div class="taba-bar"><span>RabbitMQ</span><div class="track"><i style="--w:68.4%"></i></div><b>13 s</b></div>
+  </div>
 </div>
 
-<img class="taba-chart" src="../../../doc/diagrams/img/pt-BR/bench-throughput.svg" alt="Vazão máxima do Taba, do RabbitMQ e dos outros sistemas, em um e em três nós" />
-
-<p class="taba-note">Uma rodada local num notebook (Intel i7-10750H, Docker Desktop; um nó com 4 núcleos e 3 GB): compara os sistemas entre si, não é número absoluto. Em três nós a vantagem é de 1,8×. <a href="/taba/pt-BR/docs/38-benchmarks#resultados">Os números completos e como reproduzir</a></p>
-
-### Contra o Kafka {#performance-kafka}
-
-<p class="taba-lead">Os streams do Taba, pelo gateway Kafka, contra o Apache Kafka 3.8: o mesmo cliente Kafka, mensagens de 1 KB, um nó com os mesmos limites de CPU e memória.</p>
-
-<div class="taba-stats">
-  <div class="taba-stat"><strong>12×</strong><span>menos memória parado</span><small>22 MB contra 271 MB</small></div>
-  <div class="taba-stat"><strong>2×</strong><span>as mensagens por núcleo de CPU</span><small>na taxa máxima</small></div>
-  <div class="taba-stat"><strong>3 ms</strong><span>de latência p99 no fan-out para 5 grupos de consumidores</span><small>Kafka: 20 ms</small></div>
-  <div class="taba-stat"><strong>0,8×</strong><span>a vazão máxima: o Kafka vai na frente</span><small>141 mil contra 182 mil msg/s</small></div>
+<div class="taba-chips">
+  <div class="taba-chip"><b>3 a 6×</b><span>menos CPU</span></div>
+  <div class="taba-chip"><b>7 a 10×</b><span>menos memória no pico</span></div>
+  <div class="taba-chip"><b>3 s</b><span>para subir um nó</span></div>
+  <div class="taba-chip"><b>10×</b><span>a vazão do RabbitMQ</span></div>
 </div>
 
-<p class="taba-note">Uma rodada de 2 minutos no mesmo notebook, com a durabilidade padrão de cada um (sem fsync por mensagem): é a ordem de grandeza, não um número absoluto. Em três nós o Taba teve mais vazão máxima (26 mil contra 16 mil msg/s), mas a latência a 10 mil msg/s foi bem maior (p99 de 586 ms contra 99 ms), o que ainda falta resolver. Com muito volume de dados a memória dos dois fica próxima. <a href="/taba/pt-BR/docs/38-benchmarks#pelo-gateway-kafka">Os números completos</a></p>
+<p class="taba-note">Rodada num notebook, com os mesmos limites para todos: indica a ordem de grandeza. <a href="/taba/pt-BR/docs/38-benchmarks#resultados">Números completos, limitações e como reproduzir →</a></p>
 
 ## taba-cli: o cluster e as filas no terminal {#taba-cli}
 

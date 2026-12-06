@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 358" width="760" height="358" role="img" aria-labelledby="t d">
+<title id="t">Leitura de um backlog de 1 GB</title><desc id="d">mensagens consumidas e confirmadas por segundo enquanto dura o backlog · rodada local, não representativa</desc>
+<style>
+svg{--bg:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--grid:#e1e0d9;--axis:#c3c2b7;--s0:#4a3aa7;--s1:#eda100}
+@media (prefers-color-scheme: dark){svg{--bg:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--grid:#2c2c2a;--axis:#383835;--s0:#9085e9;--s1:#c98500}}
+text{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;fill:var(--ink2);font-size:12px}
+.t{fill:var(--ink);font-size:16px;font-weight:600}.st{font-size:12.5px}.v{fill:var(--ink);font-size:11.5px;font-weight:600}
+.lg{fill:var(--ink);font-size:12.5px}.ax{fill:var(--muted);font-size:11px}.mk{fill:var(--ink2);font-size:11px}
+</style>
+<rect width="760" height="358" rx="10" fill="var(--bg)"/>
+<text class="t" x="20" y="28">Leitura de um backlog de 1 GB</text>
+<text class="st" x="20" y="48">mensagens consumidas e confirmadas por segundo enquanto dura o backlog · rodada local, não representativa</text>
+<rect x="20" y="62" width="12" height="12" rx="3" fill="var(--s0)"/>
+<text class="lg" x="38" y="72">Taba (Kafka)</text>
+<rect x="144" y="62" width="12" height="12" rx="3" fill="var(--s1)"/>
+<text class="lg" x="162" y="72">Kafka</text>
+<line x1="64" y1="290" x2="740" y2="290" stroke="var(--axis)" stroke-width="1"/>
+<text class="ax" x="56" y="294" text-anchor="end">0</text>
+<line x1="64" y1="240" x2="740" y2="240" stroke="var(--grid)" stroke-width="1"/>
+<text class="ax" x="56" y="244" text-anchor="end">50k</text>
+<line x1="64" y1="190" x2="740" y2="190" stroke="var(--grid)" stroke-width="1"/>
+<text class="ax" x="56" y="194" text-anchor="end">100k</text>
+<line x1="64" y1="140" x2="740" y2="140" stroke="var(--grid)" stroke-width="1"/>
+<text class="ax" x="56" y="144" text-anchor="end">150k</text>
+<line x1="64" y1="90" x2="740" y2="90" stroke="var(--grid)" stroke-width="1"/>
+<text class="ax" x="56" y="94" text-anchor="end">200k</text>
+<text class="ax" x="56" y="84" text-anchor="end">msg/s</text>
+<path d="M178 290V192.30298Q178 188.30298 182 188.30298H228Q232 188.30298 232 192.30298V290Z" fill="var(--s0)"><title>Taba (Kafka) · 1 nó: 102k msg/s</title></path>
+<text class="v" x="205" y="183.30298" text-anchor="middle">102k</text>
+<path d="M234 290V199.85667999999998Q234 195.85667999999998 238 195.85667999999998H284Q288 195.85667999999998 288 199.85667999999998V290Z" fill="var(--s1)"><title>Kafka · 1 nó: 94k msg/s</title></path>
+<text class="v" x="261" y="190.85667999999998" text-anchor="middle">94k</text>
+<text class="lg" x="233" y="310" text-anchor="middle">1 nó</text>
+<path d="M516 290V227.5659Q516 223.5659 520 223.5659H566Q570 223.5659 570 227.5659V290Z" fill="var(--s0)"><title>Taba (Kafka) · 3 nós: 66k msg/s</title></path>
+<text class="v" x="543" y="218.5659" text-anchor="middle">66k</text>
+<path d="M572 290V226.14961Q572 222.14961 576 222.14961H622Q626 222.14961 626 226.14961V290Z" fill="var(--s1)"><title>Kafka · 3 nós: 68k msg/s</title></path>
+<text class="v" x="599" y="217.14961" text-anchor="middle">68k</text>
+<text class="lg" x="571" y="310" text-anchor="middle">3 nós</text>
+<text class="ax" x="20" y="346">Mesmos limites para todos: 1 nó 4 núcleos / 3 GB · 3 nós 2 núcleos / 1536 MB cada · durabilidade: default</text>
+</svg>

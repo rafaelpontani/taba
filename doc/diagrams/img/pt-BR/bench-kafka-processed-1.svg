@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 370" width="760" height="370" role="img" aria-labelledby="t d">
+<title id="t">Mensagens processadas ao longo do tempo, 1 nó</title><desc id="d">total consumido e confirmado desde o início, taxa máxima · rodada local, não representativa</desc>
+<style>
+svg{--bg:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--grid:#e1e0d9;--axis:#c3c2b7;--s0:#4a3aa7;--s1:#eda100}
+@media (prefers-color-scheme: dark){svg{--bg:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--grid:#2c2c2a;--axis:#383835;--s0:#9085e9;--s1:#c98500}}
+text{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;fill:var(--ink2);font-size:12px}
+.t{fill:var(--ink);font-size:16px;font-weight:600}.st{font-size:12.5px}.v{fill:var(--ink);font-size:11.5px;font-weight:600}
+.lg{fill:var(--ink);font-size:12.5px}.ax{fill:var(--muted);font-size:11px}.mk{fill:var(--ink2);font-size:11px}
+</style>
+<rect width="760" height="370" rx="10" fill="var(--bg)"/>
+<text class="t" x="20" y="28">Mensagens processadas ao longo do tempo, 1 nó</text>
+<text class="st" x="20" y="48">total consumido e confirmado desde o início, taxa máxima · rodada local, não representativa</text>
+<line x1="20" y1="68" x2="38" y2="68" stroke="var(--s0)" stroke-width="2.5"/>
+<text class="lg" x="44" y="72">Taba (Kafka)</text>
+<line x1="150" y1="68" x2="168" y2="68" stroke="var(--s1)" stroke-width="2.5"/>
+<text class="lg" x="174" y="72">Kafka</text>
+<line x1="64" y1="290" x2="664" y2="290" stroke="var(--axis)" stroke-width="1"/>
+<text class="ax" x="56" y="294" text-anchor="end">0</text>
+<line x1="64" y1="240" x2="664" y2="240" stroke="var(--grid)" stroke-width="1"/>
+<text class="ax" x="56" y="244" text-anchor="end">10M</text>
+<line x1="64" y1="190" x2="664" y2="190" stroke="var(--grid)" stroke-width="1"/>
+<text class="ax" x="56" y="194" text-anchor="end">20M</text>
+<line x1="64" y1="140" x2="664" y2="140" stroke="var(--grid)" stroke-width="1"/>
+<text class="ax" x="56" y="144" text-anchor="end">30M</text>
+<line x1="64" y1="90" x2="664" y2="90" stroke="var(--grid)" stroke-width="1"/>
+<text class="ax" x="56" y="94" text-anchor="end">40M</text>
+<text class="ax" x="56" y="84" text-anchor="end">mensagens</text>
+<text class="ax" x="64" y="306" text-anchor="middle">0</text>
+<text class="ax" x="164" y="306" text-anchor="middle">20</text>
+<text class="ax" x="264" y="306" text-anchor="middle">40</text>
+<text class="ax" x="364" y="306" text-anchor="middle">60</text>
+<text class="ax" x="464" y="306" text-anchor="middle">80</text>
+<text class="ax" x="564" y="306" text-anchor="middle">100</text>
+<text class="ax" x="664" y="306" text-anchor="middle">120</text>
+<text class="ax" x="364" y="324" text-anchor="middle">segundos da fase medida</text>
+<path d="M114.0 281.3L164.0 272.2L214.0 263.4L264.0 255.1L314.0 247.4L364.0 239.8L414.0 232.3L464.0 226.2L514.0 220.9L564.0 216.2L614.0 211.3L664.0 205.3" fill="none" stroke="var(--s0)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><title>Taba (Kafka)</title></path>
+<circle cx="114.0" cy="281.3" r="7" fill="transparent"><title>Taba (Kafka) · 10 s: 1.7M mensagens</title></circle>
+<circle cx="164.0" cy="272.2" r="7" fill="transparent"><title>Taba (Kafka) · 20 s: 3.6M mensagens</title></circle>
+<circle cx="214.0" cy="263.4" r="7" fill="transparent"><title>Taba (Kafka) · 30 s: 5.3M mensagens</title></circle>
+<circle cx="264.0" cy="255.1" r="7" fill="transparent"><title>Taba (Kafka) · 40 s: 7M mensagens</title></circle>
+<circle cx="314.0" cy="247.4" r="7" fill="transparent"><title>Taba (Kafka) · 50 s: 8.5M mensagens</title></circle>
+<circle cx="364.0" cy="239.8" r="7" fill="transparent"><title>Taba (Kafka) · 60 s: 10M mensagens</title></circle>
+<circle cx="414.0" cy="232.3" r="7" fill="transparent"><title>Taba (Kafka) · 70 s: 12M mensagens</title></circle>
+<circle cx="464.0" cy="226.2" r="7" fill="transparent"><title>Taba (Kafka) · 80 s: 13M mensagens</title></circle>
+<circle cx="514.0" cy="220.9" r="7" fill="transparent"><title>Taba (Kafka) · 90 s: 14M mensagens</title></circle>
+<circle cx="564.0" cy="216.2" r="7" fill="transparent"><title>Taba (Kafka) · 100 s: 15M mensagens</title></circle>
+<circle cx="614.0" cy="211.3" r="7" fill="transparent"><title>Taba (Kafka) · 110 s: 16M mensagens</title></circle>
+<circle cx="664.0" cy="205.3" r="7" fill="transparent"><title>Taba (Kafka) · 120 s: 17M mensagens</title></circle>
+<path d="M114.0 283.2L164.0 274.7L214.0 266.3L264.0 257.6L314.0 247.1L364.0 240.0L414.0 230.6L464.0 222.1L514.0 211.3L564.0 199.9L614.0 188.8L664.0 180.1" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><title>Kafka</title></path>
+<circle cx="114.0" cy="283.2" r="7" fill="transparent"><title>Kafka · 10 s: 1.4M mensagens</title></circle>
+<circle cx="164.0" cy="274.7" r="7" fill="transparent"><title>Kafka · 20 s: 3.1M mensagens</title></circle>
+<circle cx="214.0" cy="266.3" r="7" fill="transparent"><title>Kafka · 30 s: 4.7M mensagens</title></circle>
+<circle cx="264.0" cy="257.6" r="7" fill="transparent"><title>Kafka · 40 s: 6.5M mensagens</title></circle>
+<circle cx="314.0" cy="247.1" r="7" fill="transparent"><title>Kafka · 50 s: 8.6M mensagens</title></circle>
+<circle cx="364.0" cy="240.0" r="7" fill="transparent"><title>Kafka · 60 s: 10M mensagens</title></circle>
+<circle cx="414.0" cy="230.6" r="7" fill="transparent"><title>Kafka · 70 s: 12M mensagens</title></circle>
+<circle cx="464.0" cy="222.1" r="7" fill="transparent"><title>Kafka · 80 s: 14M mensagens</title></circle>
+<circle cx="514.0" cy="211.3" r="7" fill="transparent"><title>Kafka · 90 s: 16M mensagens</title></circle>
+<circle cx="564.0" cy="199.9" r="7" fill="transparent"><title>Kafka · 100 s: 18M mensagens</title></circle>
+<circle cx="614.0" cy="188.8" r="7" fill="transparent"><title>Kafka · 110 s: 20M mensagens</title></circle>
+<circle cx="664.0" cy="180.1" r="7" fill="transparent"><title>Kafka · 120 s: 22M mensagens</title></circle>
+<text class="v" x="670" y="184.13289500000002">Kafka 22M</text>
+<text class="v" x="670" y="209.322735">Taba (Kafka) 17M</text>
+<text class="ax" x="20" y="358">Mesmos limites para todos: 1 nó 4 núcleos / 3 GB · 3 nós 2 núcleos / 1536 MB cada · durabilidade: default</text>
+</svg>
