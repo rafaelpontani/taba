@@ -668,6 +668,11 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         (None, _) => None,
     };
     let backup = backup_parts.as_ref().map(|(backup, _)| backup.clone());
+    // The gateway counters (doc 39): created here so the app state and every gateway share the same.
+    let gateway_stats = Arc::new(gateway::stats::GatewayStats::default());
+    // The ports the gateways are listening on: filled in once they are bound, because a configured `0`
+    // means any free port and the status has to answer a port a client can connect to.
+    let gateway_ports = Arc::new(std::sync::OnceLock::new());
     let state = AppState::from(AppShared {
         clock: deps.clock.clone(),
         node: shared.clone(),
@@ -686,6 +691,9 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         )),
         auth: auth.clone(),
         telemetry: telemetry.clone(),
+        gateway_stats: gateway_stats.clone(),
+        gateway: Arc::new(config.gateway.clone()),
+        gateway_ports: gateway_ports.clone(),
         stats_rules: Arc::new(StatsRules::from_config(&config)),
         tls: tls.clone(),
     });
@@ -787,6 +795,7 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
             credentials.clone(),
             state.auth.enabled,
             deps.clock.clone(),
+            gateway_stats.clone(),
         );
         serve(listener, router, addr.port(), None);
         if credentials.has_file() {
@@ -802,7 +811,11 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
             None => state.messages.clone(),
         };
         let protocol = Arc::new(gateway::amqp::Amqp::new(
-            gateway::backend::Backend::new(client_router.clone()),
+            gateway::backend::Backend::new(
+                client_router.clone(),
+                gateway::stats::Protocol::Amqp,
+                gateway_stats.clone(),
+            ),
             source,
             gateway::amqp::Settings {
                 frame_max: settings.frame_max,
@@ -819,6 +832,7 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
             accept_rate: settings.accept_rate,
             drain_timeout: config.drain.timeout,
             node: shared.node_id(),
+            stats: gateway_stats.clone(),
         };
         let messages = state.messages.clone();
         let draining: Arc<dyn Fn() -> bool + Send + Sync> =
@@ -855,6 +869,7 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
             accept_rate: settings.accept_rate,
             drain_timeout: config.drain.timeout,
             node: shared.node_id(),
+            stats: gateway_stats.clone(),
         };
         let messages = state.messages.clone();
         let draining: Arc<dyn Fn() -> bool + Send + Sync> =
@@ -883,7 +898,11 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
                     (host, addr.port())
                 });
             let protocol = Arc::new(gateway::kafka::Kafka::new(
-                gateway::backend::Backend::new(client_router.clone()),
+                gateway::backend::Backend::new(
+                    client_router.clone(),
+                    gateway::stats::Protocol::Kafka,
+                    gateway_stats.clone(),
+                ),
                 state.streams.clone(),
                 state.auth.clone(),
                 gateway::kafka::Settings {
@@ -1166,6 +1185,15 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         });
     }
 
+    // Every gateway is bound by now: the status can say the port a client reaches (the configured one may
+    // be `0`, "any free port"). SQS and SNS share the port of the AWS protocols.
+    let port_of = |addr: Option<SocketAddr>| addr.map(|addr| addr.port());
+    let _ = gateway_ports.set(gateway::GatewayPorts {
+        sqs: port_of(gateway_addr).filter(|_| config.gateway.sqs.enabled),
+        sns: port_of(gateway_addr).filter(|_| config.gateway.sns.enabled),
+        amqp: port_of(amqp_addr),
+        kafka: port_of(kafka_addr),
+    });
     tracing::info!(
         node_id = %shared.node_id(),
         client = %client_addr,

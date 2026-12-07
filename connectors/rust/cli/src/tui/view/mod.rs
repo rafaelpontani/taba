@@ -43,6 +43,7 @@ pub fn view(f: &mut Frame, m: &Model) {
         }
         Tab::Topics => screens::topics::view::draw(f, body, m),
         Tab::Profiles => screens::profiles::view::draw(f, body, m),
+        Tab::Gateways => screens::gateways::view::draw(f, body, m),
     }
     draw_footer(f, footer, m);
     modal::draw(f, area, m);
@@ -126,9 +127,9 @@ fn draw_tabs(f: &mut Frame, area: Rect, m: &Model) {
 /// The short label of an action in the footer.
 fn hint_key(action: Action) -> &'static str {
     match action {
-        Action::Detail => "hint.detail",
+        Action::Detail | Action::GatewayDetail => "hint.detail",
         Action::Enter => "hint.actions",
-        Action::TopicCharts => "hint.charts",
+        Action::TopicCharts | Action::GatewayCharts => "hint.charts",
         Action::Drain => "hint.drain",
         Action::Return => "hint.return",
         Action::FlushNode => "hint.flush",
@@ -261,6 +262,24 @@ fn hint_actions(m: &Model) -> &'static [Action] {
             Action::TopicDead,
             Action::Filter,
             Action::Sort,
+            Action::Help,
+            Action::Quit,
+        ],
+        (Tab::Gateways, _) if m.gateways.charts.is_some() => &[
+            Action::Esc,
+            Action::Up,
+            Action::ChartFull,
+            Action::WindowWider,
+            Action::PauseChart,
+            Action::Scale,
+            Action::Export,
+            Action::Help,
+            Action::Quit,
+        ],
+        (Tab::Gateways, _) => &[
+            Action::GatewayDetail,
+            Action::GatewayCharts,
+            Action::Refresh,
             Action::Help,
             Action::Quit,
         ],

@@ -28,6 +28,7 @@ pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
         Modal::Confirm(confirm) => draw_confirm(f, area, m, confirm),
         Modal::Report(report) => draw_report(f, area, m, report),
         Modal::Condition(name) => draw_condition(f, area, m, name),
+        Modal::Gateway { node, gateway } => draw_gateway(f, area, m, node, gateway),
         Modal::Input(input) => draw_input(f, area, m, input),
         Modal::Profiles { selected } => forms::draw_profiles(f, area, m, *selected),
         Modal::Editor(editor) => forms::draw_editor(f, area, m, editor),
@@ -473,11 +474,31 @@ fn draw_condition(f: &mut Frame, area: Rect, m: &Model, name: &str) {
     f.render_widget(Paragraph::new(tx.t("popup.close")).style(th.dim()), hint);
 }
 
+/// The numbers of one protocol of one node, which the table of the Gateways tab has no room for.
+fn draw_gateway(
+    f: &mut Frame,
+    area: Rect,
+    m: &Model,
+    node: &str,
+    gateway: &crate::tui::api::GatewayInfo,
+) {
+    let tx = m.tx();
+    let th = m.theme;
+    let lines = crate::tui::screens::gateways::view::detail_lines(m, node, gateway);
+    let rect = centered(area, 70, u16::try_from(lines.len()).unwrap_or(14) + 4);
+    let title = format!(" {} · {} ", gateway.protocol.to_uppercase(), short(node));
+    let inner = popup(f, rect, &title, th.accent());
+    let [body, hint] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), body);
+    f.render_widget(Paragraph::new(tx.t("popup.close")).style(th.dim()), hint);
+}
+
 fn draw_input(f: &mut Frame, area: Rect, m: &Model, input: &Input) {
     let tx = m.tx();
     let th = m.theme;
     let (title, prompt, hint) = match input.purpose {
         InputPurpose::ExportTopicCsv => ("export.title", "export.prompt", "export.hint"),
+        InputPurpose::ExportGatewayCsv { .. } => ("export.title", "export.prompt", "export.hint"),
         InputPurpose::ExportCsv { .. } => ("export.title", "export.prompt", "export.hint"),
         InputPurpose::TokenFilter => ("filter.title", "filter.prompt", "filter.hint"),
         InputPurpose::TopicFilter => ("topic-filter.title", "topic-filter.prompt", "filter.hint"),

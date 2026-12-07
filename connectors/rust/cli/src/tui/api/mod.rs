@@ -20,6 +20,8 @@ pub enum ApiCall {
     ClusterStatus,
     NodeMetrics(String),
     NodeBackup(String),
+    /// `GET /nodes/{nodeId}/gateways`: the gateway of one node, one entry per protocol.
+    Gateways(String),
     DrainStatus(String),
     DrainStart(String),
     DrainCancel(String),
@@ -98,6 +100,7 @@ impl ApiCall {
                 call
             }
             ApiCall::NodeBackup(id) => Call::new("GET", node(id, "/backup")),
+            ApiCall::Gateways(id) => Call::new("GET", node(id, "/gateways")),
             ApiCall::DrainStatus(id) => Call::new("GET", node(id, "/drain")),
             ApiCall::DrainStart(id) => Call::new("POST", node(id, "/drain")),
             ApiCall::DrainCancel(id) => Call::new("DELETE", node(id, "/drain")),
@@ -364,6 +367,58 @@ pub fn parse_nodes(text: &str) -> Result<Nodes, String> {
         items: list,
         partial: f.boolean("partial").unwrap_or(false),
         missing: parse_missing(&f),
+    })
+}
+
+/// One protocol of a node's gateway (`GET /nodes/{nodeId}/gateways`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GatewayInfo {
+    /// `sqs`, `sns`, `amqp` or `kafka`.
+    pub protocol: String,
+    /// Whether the gateway is on, which comes from the configuration of the node.
+    pub enabled: bool,
+    /// The port the node is listening on; `null` while the gateway is off.
+    pub port: Option<u16>,
+    /// The long connections open right now (AMQP, Kafka); SQS and SNS serve one call per connection.
+    pub connections: i64,
+    pub connections_total: u64,
+    pub connections_closed: u64,
+    pub connections_refused: u64,
+    /// The calls the gateway made to the client API.
+    pub requests: u64,
+    pub errors: u64,
+}
+
+/// The gateways of one node (`GET /nodes/{nodeId}/gateways`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GatewayStatus {
+    pub node_id: String,
+    /// One entry per protocol, in the order the server answers them.
+    pub gateways: Vec<GatewayInfo>,
+}
+
+pub fn parse_gateways(text: &str) -> Result<GatewayStatus, String> {
+    let f = fields(text)?;
+    let list = items(&f, "gateways")
+        .into_iter()
+        .filter_map(|raw| {
+            let g = Fields::parse(raw).ok()?;
+            Some(GatewayInfo {
+                protocol: g.string("protocol")?,
+                enabled: g.boolean("enabled").unwrap_or(false),
+                port: whole(&g, "port").and_then(|port| u16::try_from(port).ok()),
+                connections: num(&g, "connections").unwrap_or(0.0) as i64,
+                connections_total: whole(&g, "connectionsTotal").unwrap_or(0),
+                connections_closed: whole(&g, "connectionsClosed").unwrap_or(0),
+                connections_refused: whole(&g, "connectionsRefused").unwrap_or(0),
+                requests: whole(&g, "requests").unwrap_or(0),
+                errors: whole(&g, "errors").unwrap_or(0),
+            })
+        })
+        .collect();
+    Ok(GatewayStatus {
+        node_id: f.string("nodeId").unwrap_or_default(),
+        gateways: list,
     })
 }
 

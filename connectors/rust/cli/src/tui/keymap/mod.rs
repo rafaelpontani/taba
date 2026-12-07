@@ -14,6 +14,8 @@ pub enum Scope {
     /// The Messages view of an open topic.
     Messages,
     Profiles,
+    /// The Gateways tab.
+    Gateways,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +77,10 @@ pub enum Action {
     MsgRelease,
     MsgVisibility,
     MsgPrune,
+    /// The numbers of one protocol of one node, on the Gateways tab.
+    GatewayDetail,
+    /// The charts of the gateways of one node, on the Gateways tab.
+    GatewayCharts,
     ProfileUse,
     ProfileNew,
     ProfileEdit,
@@ -144,19 +150,20 @@ const fn bind(
 }
 
 use Key::{Alt, Char, Code, Ctrl};
-use Scope::{Cluster, Global, Messages, Monitor, Profiles, Tokens, Topics};
+use Scope::{Cluster, Gateways, Global, Messages, Monitor, Profiles, Tokens, Topics};
 
 pub const BINDINGS: &[Binding] = &[
     bind(
         Action::GoTab(0),
         Global,
         &[Char('1')],
-        "1…4",
+        "1…5",
         Some("keys.tab"),
     ),
     bind(Action::GoTab(1), Global, &[Char('2')], "2", None),
     bind(Action::GoTab(2), Global, &[Char('3')], "3", None),
     bind(Action::GoTab(3), Global, &[Char('4')], "4", None),
+    bind(Action::GoTab(4), Global, &[Char('5')], "5", None),
     bind(
         Action::TabNext,
         Global,
@@ -529,6 +536,21 @@ pub const BINDINGS: &[Binding] = &[
         &[Char('P')],
         "P",
         Some("keys.messages.prune"),
+    ),
+    bind(
+        Action::GatewayDetail,
+        Gateways,
+        &[Code(KeyCode::Enter)],
+        "Enter",
+        Some("keys.gateways.detail"),
+    ),
+    // `g` is `Home` everywhere else; here it opens the charts, as it does on the Topics tab.
+    bind(
+        Action::GatewayCharts,
+        Gateways,
+        &[Char('g')],
+        "g",
+        Some("keys.gateways.charts"),
     ),
     bind(
         Action::ProfileUse,

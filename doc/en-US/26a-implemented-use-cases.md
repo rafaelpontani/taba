@@ -3,7 +3,7 @@ title: Implemented use cases
 summary: The catalogue of Taba use cases that have at least one test citing them, by area, with the case, the level and the tests that prove it.
 type: reference
 status: stable
-verified-on: 2026-12-05 @ ac45aee
+verified-on: 2026-12-07
 sources: [crates/taba-node/tests, crates/taba-node/src, connectors/rust, connectors/csharp, connectors/terraform]
 ---
 
@@ -5230,6 +5230,71 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ---
 
+### UC-CLI-050
+
+**Case:** The **Gateways** tab of the screen lists one row per node and protocol (SQS, SNS, AMQP, Kafka), with the state, the port, the open connections, the requests and the errors, read from `GET /nodes/{nodeId}/gateways`; the cursor walks the rows and stops at the first and the last one.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_table_is_one_row_per_node_and_protocol`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_selection_moves_over_the_rows_and_stops_at_the_ends`
+
+---
+
+### UC-CLI-051
+
+**Case:** A gateway that is **off** (`gateway.<protocol>.enabled` false) shows as off, with no port and with zeros, and is **not** a failed read: the node stays in the table and the read has no error.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_gateway_that_is_off_is_not_a_failed_read`
+
+---
+
+### UC-CLI-052
+
+**Case:** `Enter` on a row opens the full numbers of that protocol on that node (open, accepted, closed and refused connections, requests and errors), which the table has no room for; `Esc` closes. A node row with no reading opens nothing.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::enter_opens_the_numbers_of_the_selected_protocol`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_row_with_nothing_to_show_opens_no_popup`
+  - `connectors/rust/cli/src/tui/screens/gateways/view/tests.rs::the_popup_says_off_when_the_gateway_is_off`
+  - `connectors/rust/cli/src/tui/screens/gateways/view/tests.rs::the_popup_says_the_same_thing_in_portuguese`
+
+---
+
+### UC-CLI-053
+
+**Case:** A node that does not answer is **not read** and is named under the table, without holding back the reading of the others; a read that fails after having answered keeps the last numbers, marked as old.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_node_that_is_out_is_not_read_and_does_not_hold_the_table`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_read_that_fails_is_named_under_the_table`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_read_that_fails_after_answering_keeps_the_last_numbers`
+
+---
+
+### UC-CLI-054
+
+**Case:** `g` on a row opens the **charts of the flow** of the node that row belongs to — the open connections, the requests and the errors per second, one line per protocol of that node — sampled from the reads of the tab at the interval of the history, with the rates from two consecutive readings and a gap where a counter went down; `Esc` goes back to the table, a node row with no reading says in the footer that there is nothing to chart, and the movement, the window, the freeze, the scale and the full screen are the ones of every chart.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::g_opens_the_charts_of_the_node_the_row_belongs_to`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_row_without_a_gateway_reading_has_nothing_to_chart`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_charts_sample_the_connections_and_both_rates`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_counter_that_goes_down_leaves_a_gap_not_a_negative_rate`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_charts_move_between_the_indicators_and_the_full_screen`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_gateway_charts_in_both_sizes_and_languages`
+
+---
+
+### UC-CLI-055
+
+**Case:** `e` on the charts of the gateways opens the export dialog and writes the visible lines of the chart on screen as CSV — the time in UTC and one column per protocol — to the file the person names.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_chart_on_screen_is_written_to_a_file`
+
+---
+
 ## ESC: Write: register + commit, quorum, rollback, commit ceiling
 
 ### UC-ESC-001
@@ -10058,6 +10123,17 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
   - `src/cluster/health/tests.rs::the_reduced_profile_is_an_informative_warning`
 
 ---
+
+### UC-OPS-056
+
+**Case:** `GET /nodes/{nodeId}/gateways` — and its twin `GET /node/gateways` on the monitoring port — says what the gateways of one node are and what they served ([39-gateway.md](39-gateway.md#monitoring)): one entry per protocol, in the order `sqs`, `sns`, `amqp`, `kafka`, with `enabled` and `port` from the configuration and the counters `connections`, `connectionsTotal`, `connectionsClosed`, `connectionsRefused`, `requests` and `errors`  
+**Then:** a gateway that is off answers `enabled: false` with `port: null` and its counters at zero; an unknown `nodeId` is `404 node.not-found`.  
+**Level:** U, I  
+**Tests:**
+  - `src/gateway/stats/tests.rs::the_configuration_says_which_gateways_are_on_and_on_which_port`
+  - `tests/gateway_sqs.rs::the_gateways_status_says_which_are_on_and_what_they_served`
+
+---
 ### UC-CLR-001
 
 **Case:** Every `/cluster/*` route only accepts whoever is in the member table (`403` `cluster.not-member`), except the four exceptions (UC-SEG-018).  
@@ -12231,4 +12307,15 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Tests:**
   - `src/gateway/amqp/connection/tests.rs::the_stream_offset_argument_says_where_a_consumer_starts`
   - `tests/gateway_amqp.rs::a_stream_queue_is_read_by_offset_with_the_prefetch_as_credit`
+
+### UC-GTW-051
+
+**Case:** The gateway counts, per protocol, the connections it opens, closes and refuses and the calls it makes to the client API, exposed as `taba.gateway.*` ([13-observability.md](13-observability.md#gateways))  
+**Level:** U  
+**Tests:**
+  - `src/gateway/stats/tests.rs::each_protocol_has_its_own_counters`
+  - `src/gateway/stats/tests.rs::a_protocol_is_found_by_name`
+  - `src/gateway/backend/tests.rs::a_call_is_counted_and_a_failure_is_counted_as_an_error`
+  - `src/gateway/connection/tests.rs::the_connection_counters_follow_the_connections`
+  - `tests/gateway_sqs.rs::the_metrics_count_the_requests_of_the_gateway_by_protocol`
 

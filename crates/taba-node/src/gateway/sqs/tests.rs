@@ -81,7 +81,7 @@ fn client(seen: &Seen) -> Router {
 
 fn gateway(seen: &Seen, credentials: Option<Arc<Credentials>>) -> Router {
     router(Arc::new(SqsState::new(
-        Backend::new(client(seen)),
+        Backend::uncounted(client(seen)),
         credentials
             .clone()
             .unwrap_or_else(|| Arc::new(Credentials::none())),

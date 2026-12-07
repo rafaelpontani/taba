@@ -1,15 +1,15 @@
 ---
 título: Interface em tela cheia do taba-cli (TUI)
-resumo: Como usar a interface em tela cheia do `taba-cli` como ela é hoje — como abrir, as opções e a configuração, as telas (Cluster, Tópicos com gráficos e mensagens, Tokens, Perfis), todas as teclas, o que cada ação pede do token e o que ainda não existe.
+resumo: Como usar a interface em tela cheia do `taba-cli` como ela é hoje — como abrir, as opções e a configuração, as telas (Cluster, Tópicos com gráficos e mensagens, Tokens, Perfis, Gateways), todas as teclas, o que cada ação pede do token e o que ainda não existe.
 tipo: guia
 status: parcial
-verificado-em: 2026-10-19 @ 55b9495
+verificado-em: 2026-12-07
 fontes: [connectors/rust/cli/src/tui, doc/diagrams/scripts/capture-tui.sh, connectors/rust/cli/src/commands/tui.rs, connectors/rust/cli/src/settings, connectors/rust/cli/locales, connectors/rust/cli/tests, doc/pt-BR/20-cli.md, doc/pt-BR/14-seguranca.md]
 ---
 
 # Interface em tela cheia do `taba-cli` (TUI)
 
-> **Status: 🟨 parcial.** Estão prontos o **Cluster**, os **Tópicos** (lista, formulários, gráficos e mensagens), os **Tokens** e os **Perfis**. Faltam escutar mensagens em laço, repetir uma publicação, pesquisar e ordenar as mensagens lidas e as abas Configuração e Grupos de um tópico (veja [Ainda não existe](#ainda-não-existe)). Os comandos de uma linha só, em [20-cli.md](20-cli.md).
+> **Status: 🟨 parcial.** Estão prontos o **Cluster**, os **Tópicos** (lista, formulários, gráficos e mensagens), os **Tokens**, os **Perfis** e os **Gateways** (leitura e gráficos). Faltam escutar mensagens em laço, repetir uma publicação, pesquisar e ordenar as mensagens lidas e as abas Configuração e Grupos de um tópico (veja [Ainda não existe](#ainda-não-existe)). Os comandos de uma linha só, em [20-cli.md](20-cli.md).
 
 `taba-cli tui` abre uma interface de terminal, em tela cheia, para **acompanhar e operar** um cluster: ver a saúde dos nós, drená-los, criar e apagar tópicos, ver os gráficos de uma fila, publicar e ler mensagens, gerenciar tokens e trocar de perfil. Ela usa o **mesmo perfil, o mesmo token e as mesmas rotas** dos comandos ([20-cli.md](20-cli.md)); **não cria nada no servidor**, e tudo o que ela faz também se faz pelos comandos.
 
@@ -70,14 +70,14 @@ A interface habilita ou desabilita cada ação **antes** de chamar, e uma ação
 | Editar, apagar ou **esvaziar** um tópico | `manage` sobre o tópico |
 | Publicar uma mensagem | `publish` |
 | Ler, confirmar e devolver mensagens | `consume` |
-| Aba Tokens; condições, detalhe, gráficos, drain, retorno e backup de nós | `admin` (ou o token raiz) |
+| Aba Tokens; condições, detalhe, gráficos, drain, retorno e backup de nós; **aba Gateways** | `admin` (ou o token raiz) |
 | Parar o cluster; criar, alterar ou revogar um token `admin` | o token raiz |
 
 ## A tela
 
 ```text
  taba-cli · local · http://127.0.0.1:8080        ● saudável         14:32 UTC
- [1 Cluster]  2 Tópicos   3 Tokens   4 Perfis
+ [1 Cluster]  2 Tópicos   3 Tokens   4 Perfis   5 Gateways
 ┌──────────────────────────────────────────────────────────────────────────┐
 │                       o conteúdo da aba em foco                          │
 └──────────────────────────────────────────────────────────────────────────┘
@@ -87,11 +87,11 @@ A interface habilita ou desabilita cada ação **antes** de chamar, e uma ação
 *(Ilustrativa: o desenho de verdade muda com a aba e com a largura.)*
 
 - **Linha de status:** o perfil, a URL, a **pior condição** do cluster (sempre uma palavra **e** um ícone, nunca só cor) e o relógio (UTC). Quando um nó não respondeu à leitura aparece o selo **incompleto: nó X não respondeu**; a interface nunca soma nós por conta própria.
-- **Abas:** Cluster, Tópicos, Tokens e Perfis (`1` a `4`). **Não há aba de mensagens**: uma mensagem sempre pertence a um tópico, então elas se abrem a partir da aba Tópicos.
+- **Abas:** Cluster, Tópicos, Tokens, Perfis e Gateways (`1` a `5`). **Não há aba de mensagens**: uma mensagem sempre pertence a um tópico, então elas se abrem a partir da aba Tópicos.
 - **Rodapé:** as teclas da tela em foco, o estado da atualização (`⟳ 2s`, pausado, ou **velho** com a hora do último dado bom) e o idioma. Em 80 colunas algumas dicas são cortadas; `h` mostra todas.
 - **Sem conexão, `401`, `403`, `429` ou `503`:** o quadro mostra `✖ offline` (ou o que falta) **sem apagar o último dado bom**, tenta de novo com intervalos crescentes (até 30 s) e obedece o `Retry-After`. Nunca trava.
 - **Rolagem:** tudo rola (setas, `PgUp`/`PgDn`, `Home`/`End` e a roda do mouse); a barra de rolagem só aparece quando o conteúdo excede. O mouse é opcional: **toda ação tem tecla**. Só a roda é usada (o clique não faz nada).
-- **Atualização:** o Cluster a cada 2 s; as listas de tópicos e tokens a cada 5–10 s; pausa quando um formulário ou caixa está aberto.
+- **Atualização:** o Cluster e os Gateways a cada 2 s e 5 s; as listas de tópicos e tokens a cada 5–10 s; pausa quando um formulário ou caixa está aberto.
 
 ## Teclas
 
@@ -99,7 +99,7 @@ Setas e teclas do Vim fazem o mesmo (`↑↓` e `k j`). As letras são mnemônic
 
 | Teclas | Ação |
 |---|---|
-| `1` a `4` · `[` `]` · `Alt+←` `Alt+→` | Ir a uma aba · anterior / seguinte |
+| `1` a `5` · `[` `]` · `Alt+←` `Alt+→` | Ir a uma aba · anterior / seguinte |
 | `Tab` · `Shift+Tab` | Painel seguinte / anterior |
 | `↑ ↓` `k j` · `PgUp PgDn` `Ctrl+u Ctrl+d` · `Home End` | Mover · rolar · primeiro / último (`g G` também, onde `g` não é outra ação) |
 | `Enter` | Numa lista: abre o **menu de ações** do item selecionado (dentro de uma caixa: confirma) |
@@ -116,9 +116,10 @@ Setas e teclas do Vim fazem o mesmo (`↑↓` e `k j`). As letras são mnemônic
 | **Cluster** | `Enter` ações do nó · `i` detalhe · `d` drenar · `u` devolver · `b` flush de backup deste nó · `B` flush de todos · `S` parar o cluster · `m` gráficos do cluster |
 | **Tópicos** | `Enter` ações do tópico · `n` novo · `e` editar · `Del` `d` apagar · `v` mostrar ou esconder as dead-letter · `i` resumo · `g` gráficos · `x` mensagens |
 | **Mensagens** (de um tópico) | `Enter` abrir a mensagem · `p` publicar · `r` ler · `a` confirmar (ack) · `A` confirmar todas · `v` devolver à fila · `P` esvaziar a fila · `Esc` volta à lista |
-| **Gráficos** (nó ou tópico) | `↑ ↓ Home End` escolhem o gráfico · `Enter` tela cheia · `+` `-` janela · `Espaço` congela · `z` escala · `e` exportar CSV |
+| **Gráficos** (nó, tópico ou gateways) | `↑ ↓ Home End` escolhem o gráfico · `Enter` tela cheia · `+` `-` janela · `Espaço` congela · `z` escala · `e` exportar CSV |
 | **Tokens** | `Enter` ações do token · `n` novo · `e` editar · `c` clonar · `Del` `x` revogar |
 | **Perfis** | `Enter` ações do perfil · `c` conectar · `n` novo · `e` editar · `d` tornar padrão · `Del` `x` remover · `t` testar a conexão |
+| **Gateways** | `Enter` os números do protocolo selecionado · `g` os gráficos do fluxo daquele nó |
 
 **Formulários.** `Tab` e `Shift+Tab` (ou `↑ ↓` entre campos) andam pelos campos, `Espaço` marca uma caixa, `←` `→` trocam uma opção, `Ctrl+s` envia e `Esc` cancela. O erro do servidor (`código: mensagem`) aparece **dentro** do formulário, que continua aberto. Uma colagem em bloco funciona em qualquer campo de texto (e AltGr, como `/` e `@` no teclado ABNT2, também).
 
@@ -207,16 +208,52 @@ A lista mostra os perfis do `config.yml`, com o padrão (●) e o que está em u
 - Um token digitado no formulário vai para o arquivo **como foi digitado** (o `config.yml` não é criptografado) e a tela nunca o desenha (aparece como pontos); o formulário recomenda o `token-file`.
 - O comando `taba-cli profile`, sem subcomando, ainda abre a tela de perfis antiga ([20-cli.md](20-cli.md#perfis)); a aba Perfis a substitui.
 
+## Gateways
+
+A aba mostra o que cada **gateway** ([39-gateway.md](39-gateway.md)) de cada nó está fazendo: as duas portas AWS (SQS e SNS), o AMQP e o Kafka, cada um desligado por padrão. Uma linha por **nó e protocolo**, lida de `GET /nodes/{nodeId}/gateways` (uma chamada por nó, **por nó**: um cliente ligado ao nó A não aparece no nó B).
+
+| Coluna | O que é |
+|---|---|
+| **Nó** | o nó dono daquela porta (o `*` marca o nó em uso); o id aparece só na primeira linha de cada nó |
+| **Protocolo** | `SQS`, `SNS`, `AMQP` ou `KAFKA` |
+| **Estado** | `ligado` ou `desligado`, que vem da configuração do nó (`gateway.<protocolo>.enabled`) |
+| **Porta** | a porta em que o nó está **escutando** (o SQS e o SNS dividem a mesma); vazia quando o gateway está desligado |
+| **Conex.** | conexões longas abertas agora (AMQP e Kafka; o SQS e o SNS atendem uma chamada por conexão) |
+| **Req** | chamadas que o gateway fez à API do cliente |
+| **Erros** | quantas dessas chamadas falharam (em vermelho quando não é zero) |
+
+- **`Enter`** numa linha abre os números completos daquele protocolo naquele nó: além do que a tabela mostra, as conexões **aceitas** (total), **fechadas** e **recusadas**. `Esc`, `Enter` ou `q` fecham.
+- **Desligado não é falha.** Um gateway desligado mostra `desligado`, sem porta e com zeros — é uma decisão da configuração, não uma leitura que falhou. Um gateway ligado e nunca usado também mostra zeros, e isso é a verdade.
+- **Um nó que não responde** não é lido (a interface nem chama) e fica marcado **sob a tabela**, como no Cluster; um que parou de responder depois de já ter respondido mantém os últimos números, com o selo de leitura incompleta.
+- **As mensagens por protocolo ainda não são contadas** (PRB-162): a rota não devolve `messagesIn`/`messagesOut`, e nem a tabela nem os gráficos inventam zeros para elas. Os números do mesmo gateway em **outro** nó são outros; quem soma é você.
+- As métricas `taba.gateway.*` do Prometheus e do OTLP contam o mesmo ([13-observabilidade.md](13-observabilidade.md)), para quem quer histórico e alerta.
+
+### Gráficos do fluxo
+
+O **`g`** numa linha abre os gráficos do **nó dono daquela linha**, uma linha por protocolo (`SQS`, `SNS`, `AMQP`, `KAFKA`), cada um com o seu marcador e a sua cor na legenda:
+
+| Gráfico | O que mostra |
+|---|---|
+| **Conexões** | as conexões longas abertas agora (AMQP e Kafka; o SQS e o SNS atendem uma chamada por conexão) |
+| **Requisições por segundo** | as chamadas que o gateway fez à API do cliente, de duas leituras seguidas |
+| **Erros por segundo** | quantas dessas chamadas falharam, de duas leituras seguidas |
+
+- As linhas são os protocolos **daquele nó**: um cliente ligado ao nó A não aparece no nó B. Um protocolo desligado continua sendo uma linha, no zero.
+- Um contador que **diminui** é um nó que reiniciou: o gráfico deixa um buraco ali e nunca desenha uma taxa negativa.
+- O histórico é só o **amostrado desde que os gráficos abriram** (a cada 5 s, o mesmo intervalo dos gráficos do Cluster), e a nota sob o gráfico diz quanto já foi coletado. Para histórico longo e alerta, use o `GET /metrics`.
+- A janela, o congelamento, a escala e a exportação em CSV são os de todo gráfico ([abaixo](#gráficos-janela-escala-e-exportação)); um nó que nunca respondeu não tem o que desenhar, e o `g` diz isso no rodapé.
+- A leitura do nó pode falhar depois de já ter respondido: os gráficos mantêm os últimos números, com o selo de **leitura incompleta** na linha acima deles.
+
 ## Gráficos: janela, escala e exportação
 
-Valem para os gráficos do nó, do cluster e do tópico.
+Valem para os gráficos do nó, do cluster, do tópico e dos gateways.
 
 | Tecla | O que faz |
 |---|---|
 | `+` · `-` | Janela maior · menor (1, 5, 15, 30 ou 60 min, nunca acima da retenção) |
 | `Espaço` | Congela o gráfico (e retoma) |
 | `z` | Escala automática, ou a partir do zero |
-| `e` | Exporta a série visível em CSV: abre um popup com o nome do arquivo (`taba-<nó>-<série>.csv` ou `taba-<tópico>-charts.csv`) e **nunca grava sobre um arquivo existente** |
+| `e` | Exporta a série visível em CSV: abre um popup com o nome do arquivo (`taba-<nó>-<série>.csv`, `taba-<tópico>-charts.csv` ou `taba-<nó>-gateways.csv`) e **nunca grava sobre um arquivo existente** |
 | `Enter` · `Esc` | Tela cheia · sair dela |
 
 Cada linha tem nome na legenda **e** marcador próprio, não só cor. O título mostra o valor de agora. As taxas vêm de contadores: um contador que diminui (nó reiniciado) é um reinício, nunca uma taxa negativa. Uma leitura incompleta (`partial`) é guardada marcada como tal. O histórico é só o amostrado desde que a interface abriu, e os números de tópico vêm da leitura **de um nó** quando o servidor devolve só ela (PRB-059), então os totais do cluster podem estar abaixo do real.

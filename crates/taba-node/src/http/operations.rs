@@ -1,5 +1,5 @@
-//! Operations API (doc 06b): node health, a single node's `/health/cluster`, the drain, `/metrics`
-//! (`http/metrics`) and `/metrics/topics/*` (`http/topic_stats`).
+//! Operations API (doc 06b): node health, a single node's `/health/cluster`, the drain, the gateways
+//! (`/node/gateways`), `/metrics` (`http/metrics`) and `/metrics/topics/*` (`http/topic_stats`).
 //!
 //! These routes use no token and only accept the IPs of `operations.allowed-ips` (empty list:
 //! no restriction). The IP is the resolved client's (`client-ip.*`, doc 12).
@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::{ConnectInfo, Query, Request, State};
@@ -79,6 +80,85 @@ fn unix_ms(at: SystemTime) -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
+/// One gateway of a node, in `GET /nodes/{nodeId}/gateways` (doc 39): what the configuration says (`enabled`
+/// and `port`) and what the counters (`gateway::stats`) say it served.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = NodeGateway)]
+pub(super) struct NodeGatewayDto {
+    /// `sqs`, `sns`, `amqp` or `kafka`.
+    protocol: &'static str,
+    /// `gateway.<protocol>.enabled`. A gateway that is off keeps its counters at zero.
+    enabled: bool,
+    /// The TCP port it listens on; `null` while it is off (the AWS protocols share one port).
+    port: Option<u16>,
+    /// Connections open right now (AMQP and Kafka hold a connection; SQS and SNS are one call each).
+    connections: i64,
+    /// Connections accepted since the node started.
+    connections_total: u64,
+    /// Connections that ended.
+    connections_closed: u64,
+    /// Connections refused at a limit (`max-connections` or `accept-rate`).
+    connections_refused: u64,
+    /// Calls the gateway made to the client API.
+    requests: u64,
+    /// Calls that ended in a failure (a client error or the gateway's own).
+    errors: u64,
+}
+
+/// The gateways of one node, in `GET /nodes/{nodeId}/gateways` (doc 39).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = NodeGateways)]
+pub(super) struct NodeGatewaysDto {
+    /// The node this is about (the one the call was addressed to).
+    node_id: String,
+    /// When it was read.
+    #[schema(format = DateTime)]
+    collected_at: String,
+    /// One entry per protocol, in the order `sqs`, `sns`, `amqp`, `kafka`.
+    gateways: Vec<NodeGatewayDto>,
+}
+
+/// What this node's gateways are and what they served (doc 39). Which protocols are on comes from the
+/// configuration, because a gateway that is on and was never used has no counter at all; the numbers, from
+/// the counters every gateway touches ([`crate::gateway::stats`]).
+fn gateways_status(state: &AppState) -> NodeGatewaysDto {
+    let gateway = &state.gateway;
+    let bound = state.gateway_ports.get();
+    let read = |value: &std::sync::atomic::AtomicU64| value.load(Ordering::Relaxed);
+    let gateways = crate::gateway::stats::Protocol::ALL
+        .into_iter()
+        .map(|protocol| {
+            let enabled = protocol.enabled(gateway);
+            let counters = state.gateway_stats.counters(protocol);
+            NodeGatewayDto {
+                protocol: protocol.name(),
+                enabled,
+                // The port only exists while the gateway is on: the one of an off gateway is a number
+                // nothing listens on. It is the port the node bound, not the configured one, because a
+                // configured `0` means any free port.
+                port: enabled.then(|| {
+                    bound
+                        .and_then(|ports| ports.of(protocol))
+                        .unwrap_or_else(|| protocol.port(gateway))
+                }),
+                connections: counters.connections.load(Ordering::Relaxed),
+                connections_total: read(&counters.opened),
+                connections_closed: read(&counters.closed),
+                connections_refused: read(&counters.refused),
+                requests: read(&counters.requests),
+                errors: read(&counters.errors),
+            }
+        })
+        .collect();
+    NodeGatewaysDto {
+        node_id: state.node.node_id(),
+        collected_at: format_ms(state.clock.now_millis()),
+        gateways,
+    }
+}
+
 /// `/health/live` and `/health/ready`: what the client port also serves, with no token.
 pub fn probe_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -106,14 +186,15 @@ pub fn monitoring_api(prometheus_enabled: bool) -> OpenApiRouter<AppState> {
         .merge(super::topic_stats::routes())
 }
 
-/// What the operations port serves and the contract does not publish: the node's drain, the S3 backup and the forced
-/// restoration.
+/// What the operations port serves and the contract does not publish: the node's drain, its gateways, the S3 backup
+/// and the forced restoration.
 fn unpublished_routes() -> Router<AppState> {
     Router::new()
         .route(
             "/node/drain",
             get(drain_status).post(drain_start).delete(drain_cancel),
         )
+        .route("/node/gateways", get(gateways))
         .merge(super::backup::routes())
         .merge(super::restore::routes())
 }
@@ -502,6 +583,15 @@ pub(super) async fn ask_members(
         }
     }
     (reported, missing)
+}
+
+/// The gateways of **this** node (doc 39): which protocols are on, on which port, and what each one served. The
+/// client API has the same answer at `GET /nodes/{nodeId}/gateways`, addressed by node.
+///
+/// It is not part of the published contract of this port (like the drain and the backup): outside the
+/// infrastructure the client API's copy, behind a token, is the way in.
+async fn gateways(State(state): State<AppState>) -> Json<NodeGatewaysDto> {
+    Json(gateways_status(&state))
 }
 
 async fn drain_status(State(state): State<AppState>) -> Json<DrainStatusDto> {

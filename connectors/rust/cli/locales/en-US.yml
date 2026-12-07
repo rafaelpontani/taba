@@ -6,6 +6,7 @@ tab.cluster: "Cluster"
 tab.topics: "Topics"
 tab.tokens: "Tokens"
 tab.profiles: "Profiles"
+tab.gateways: "Gateways"
 
 frame.too-small: "The terminal is %{width}x%{height}. Taba needs at least %{min_width}x%{min_height}: enlarge the window."
 
@@ -53,6 +54,28 @@ col.disk-free: "Disk free"
 col.sync: "Sync"
 col.requests: "Req"
 col.rejected: "429"
+col.protocol: "Protocol"
+col.port: "Port"
+col.connections: "Conn"
+col.errors: "Errors"
+
+# Gateways tab (doc 34, section 6.8). A gateway that is off is a decision of `gateway.<protocol>.enabled`,
+# not a failed read; a node that did not answer is marked under the table, as in the Cluster tab.
+gateways.empty: "The cluster lists no node to show."
+gateways.on: "on"
+gateways.off: "off"
+gateways.nodes.one: "%{n} row"
+gateways.nodes.other: "%{n} rows"
+gateway.accepted: "Accepted, total"
+gateway.closed: "Closed"
+gateway.refused: "Refused"
+
+# The charts of the gateways (`g`): the connections, the flow and the errors of one node, a line per protocol. The
+# messages per second are not here: the node does not count them yet (PRB-162).
+gateway-chart.connections: "Connections"
+gateway-chart.flow: "Requests per second"
+gateway-chart.errors: "Errors per second"
+gateway-screen-charts: "Gateways › %{name} · Charts"
 
 summary.members: "Members"
 summary.quorum: "quorum"
@@ -483,6 +506,7 @@ keys.topics.delete: "Delete the topic and its messages"
 
 # Charts of a queue (doc 34, TUI-MON-*, TUI-MSG-11).
 gate.topic-no-charts: "A distributor has no queue, so there is nothing to chart."
+gate.gateway-no-charts: "The node has no gateway reading to chart yet."
 topic-chart.messages: "Messages"
 topic-chart.visible: "visible"
 topic-chart.invisible: "invisible"
@@ -555,6 +579,8 @@ hint.actions: "actions"
 hint.charts: "charts"
 keys.enter: "Open the actions of the item, or confirm"
 keys.cluster.detail: "Detail of the node, or what a condition means"
+keys.gateways.detail: "The numbers of the selected protocol"
+keys.gateways.charts: "The charts of the gateways of the selected node"
 keys.profiles.use: "Connect with the profile"
 keys.topics.charts: "Open the charts of the topic"
 menu.hint: "↑↓ choose · Enter run · Esc close"

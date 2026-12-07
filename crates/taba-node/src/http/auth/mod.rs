@@ -294,6 +294,7 @@ fn need(method: &Method, route: &str) -> Option<Need> {
         | "/cluster/backup"
         | "/cluster/backup/flush"
         | "/nodes/{nodeId}/metrics"
+        | "/nodes/{nodeId}/gateways"
         | "/nodes/{nodeId}/drain"
         | "/nodes/{nodeId}/backup"
         | "/nodes/{nodeId}/backup/flush" => Some(Need::Permission(Permission::Admin)),

@@ -3,7 +3,7 @@ título: Observabilidade
 resumo: Como monitorar o Taba — OpenTelemetry (OTLP) e Prometheus, métricas de nó e de tópico, condições do cluster e do tópico, health checks, traces, logs e eventos.
 tipo: referência
 status: estável
-verificado-em: 2026-12-05 @ ac45aee
+verificado-em: 2026-12-07 @ ac45aee
 fontes: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -118,6 +118,19 @@ Só no nó que lidera cada partição de um stream ([53-streams.md](53-streams.m
 | `taba.stream.partition.end` | gauge | `{offset}` | O offset que o próximo registro da partição recebe (o fim do log). |
 | `taba.stream.partition.committed` | gauge | `{offset}` | O fim confirmado da partição: o que o quorum tem e os consumidores leem. |
 | `taba.stream.group.lag` | gauge | `{record}` | Registros da partição que o grupo de consumidores ainda não confirmou. |
+
+#### Gateways
+
+Os gateways do nó ([39-gateway.md](39-gateway.md)), com o rótulo `protocol` (`sqs`, `sns`, `amqp`, `kafka`). Um protocolo desligado fica nos zeros; os contadores são **por nó** (um cliente ligado ao nó A não aparece no nó B).
+
+| Métrica | Tipo | Unidade | Descrição |
+|---|---|---|---|
+| `taba.gateway.connections` | gauge | `{connection}` | Conexões do gateway abertas agora, por protocolo. |
+| `taba.gateway.connections.opened` | counter | `{connection}` | Conexões que o gateway aceitou e atendeu, por protocolo. |
+| `taba.gateway.connections.closed` | counter | `{connection}` | Conexões do gateway que terminaram, por protocolo. |
+| `taba.gateway.connections.refused` | counter | `{connection}` | Conexões que o gateway recusou num limite (`max-connections` ou `accept-rate`), por protocolo. |
+| `taba.gateway.requests` | counter | `{call}` | Chamadas que o gateway fez à API do cliente, por protocolo. |
+| `taba.gateway.errors` | counter | `{call}` | Chamadas do gateway que terminaram em falha, por protocolo. |
 
 #### `taba.storage.*`
 
@@ -521,7 +534,7 @@ Um evento entra na tabela abaixo junto com o teste que espera por ele; nenhum é
 | `taba.notify.cycle_ended` | Terminou o ciclo de avisos de mensagem nova de um dono: não sobrou mensagem pronta (`empty`) ou nó a avisar (`no_listener`) | `node`, `messaging.destination.name`, `notices`, `reason` |
 | `taba.notify.sent` | Um dono mandou um aviso de mensagem nova a um nó com ouvinte | `node`, `messaging.destination.name`, `to`, `count`, `after_ms` (desde o aviso anterior do ciclo; `0` no primeiro) |
 | `taba.restore.life_removal_retry` | A pasta de uma vida restaurada ainda não pôde ser apagada (no Windows, um arquivo que outro handle ainda segura) e o nó tenta de novo depois de `wait_ms` | `node`, `life`, `tries` (tentativas até agora), `wait_ms` |
-| `taba.restore.lives_dropped` | O nó tratou as pastas de suas vidas anteriores no fim da restauração ([doc 37](37-garantias.md)): `deleted`, `failed` (uma pasta não pôde ser apagada) ou `kept` (a restauração não resolveu tudo, ou o cluster ainda está restaurando: ficam para o próximo início) | `node`, `outcome`, `lives`; `failed` quando apagadas ou com falha; `sent`, `resolved`, `done`, `restoring` quando mantidas |
+| `taba.restore.lives_dropped` | O nó tratou as pastas de suas vidas anteriores no fim da restauração ([doc 37](37-garantias.md)): `deleted`, `failed` (uma pasta não pôde ser apagada) ou `kept` (a restauração não resolveu tudo, ou o cluster ainda está restaurando: ficam para o próximo início) | `node`, `outcome`, `lives`; `failed` quando apagadas ou com falha; `sent`, `resolved`, `done`, `restoring` quando mantidas |
 | `taba.restore.round` | Uma rodada da restauração com votação consultou os outros nós e decidiu se envia as vidas anteriores: `go`, `go_with_missing` (`G` passou sem alguns nós esperados), `wait` (faltam nós esperados) ou `held` (modo estrito depois de `G`, esperando o operador) | `node`, `decision`, `missing` (quantos nós esperados faltam) |
 | `taba.restore.scan_started` | Começou a varredura do S3 no início, o último passo da passagem da restauração com backup ([doc 33](33-backup-s3.md)): enquanto ela não termina, o nó não terminou a passagem e a votação não fecha | `node`, `topics` (quantos tópicos ela percorre) |
 | `taba.retention.swept` | Uma passada da varredura (`ttl`, invisibilidade vencida, dead-letter) terminou; `now` é o instante do relógio do nó lido antes da passada, que a passada viu ou ultrapassou | `node`, `now` (milissegundos desde a época) |

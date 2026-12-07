@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ saudável                        12:00:00 UTC
- 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
 ▲ Seu token precisa ser o token raiz para ver isto.
 
 

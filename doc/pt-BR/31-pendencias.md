@@ -3,7 +3,7 @@ título: Pendências
 resumo: Tudo o que continua em aberto no projeto — dúvidas de design (D…), problemas de lógica, risco ou limite (PRB-…) e os limites conhecidos, cada um com a evidência.
 tipo: referência
 status: parcial
-verificado-em: 2026-12-05 @ ac45aee
+verificado-em: 2026-12-07
 fontes: [crates/taba-node/src, connectors, doc/pt-BR/30-decisoes.md]
 ---
 
@@ -13,7 +13,7 @@ fontes: [crates/taba-node/src, connectors, doc/pt-BR/30-decisoes.md]
 >
 > **Legenda:** `[ ]` em aberto, sem decisão; `[~]` parcialmente resolvida (o texto traz **só as perguntas que faltam**, cada uma com seu sub-código); **Depende de** = a dúvida só se responde depois de outra.
 >
-> **Mantido à mão**, nas duas pastas de idioma, no commit da mudança que abre, altera ou fecha um item. Os próximos códigos livres seguem os mais altos já usados (hoje **D247** e **PRB-114**; D217 e PRB-108 estão tomados por planos ainda em desenvolvimento).
+> **Mantido à mão**, nas duas pastas de idioma, no commit da mudança que abre, altera ou fecha um item. Os próximos códigos livres seguem os mais altos já usados (hoje **D342** e **PRB-165**; D217, D332 a D337, PRB-108 e PRB-159 a PRB-161 estão tomados por planos ainda em desenvolvimento).
 
 ## Limites conhecidos
 
@@ -207,6 +207,14 @@ Encontrados ao construir o gateway Kafka ([39-gateway.md](39-gateway.md#kafka), 
 | **PRB-146** | **Um commit de um membro Kafka encerra as concessões dos membros nativos do mesmo grupo** naquela partição: o `OffsetCommit` grava o offset pelo reset do grupo. Um grupo dividido entre consumidores Kafka e HTTP vê o membro HTTP ler de novo a partir do offset confirmado | Uma rota de commit do motor que move o offset confirmado sem encerrar as concessões |
 | **PRB-147** | **Um client Kafka não produz num distribuidor** (D303): o `Metadata` mostra só streams, então um distribuidor que alcança vários streams não é um tópico do Kafka | Mostrar um distribuidor cujos alvos são todos streams como um tópico com as partições de um alvo, e mandar o lote para cada alvo |
 | **PRB-148** | **Cada consumidor AMQP de uma fila stream é um leitor próprio** que consulta a API de cliente: cada leitura conta no limite de taxa do token, `x-stream-offset: last` começa no último registro (no RabbitMQ, no último bloco) e o `queue.declare-ok` responde zero mensagens | Dar ao motor de stream uma sessão com entrega empurrada, como a das filas, e contar os registros |
+
+## Monitoramento dos gateways (problemas e limites novos)
+
+Encontrados ao dar aos gateways um status próprio ([39-gateway.md](39-gateway.md#monitoramento)): eles agora contam, por protocolo, as conexões (AMQP e Kafka) e as chamadas que fazem à API do cliente.
+
+| Código | Efeito | Proposta |
+|---|---|---|
+| **PRB-162** | **O gateway não conta mensagens.** O que um protocolo tem são as conexões, as chamadas à API do cliente e as falhas; uma chamada que entrega uma mensagem e uma que entrega cem contam igual, então o status não consegue dizer quanto tráfego cada gateway carrega. Contar mensagens pede um gancho em cada protocolo (`basic.publish`/`basic.deliver` do AMQP, `Produce`/`Fetch` do Kafka, a publicação do SQS e do SNS) | Contá-las onde o gancho for barato e acrescentar `messagesIn`/`messagesOut` ao `GET /nodes/{nodeId}/gateways`; hoje o campo fica de fora em vez de responder um zero que não é verdade |
 
 ## 1. Sem bloqueio
 

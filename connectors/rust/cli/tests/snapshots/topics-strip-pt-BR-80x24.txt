@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ saudável                        12:00:22 UTC
- 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
 3 tópicos  ordenado por nome (s)  dead-letter escondidas: 1 (v)
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │Nome                  Tipo         Prof.    Pub/s  Cons/s Idade   Estado      │

@@ -971,6 +971,99 @@
         }
       }
     },
+    "/nodes/{nodeId}/gateways": {
+      "get": {
+        "tags": [
+          "Cluster"
+        ],
+        "summary": "The gateways of one node (doc 39): which protocols are on, on which port, and what each one served — the\nconnections open and the ones accepted, closed and refused, the calls to the client API and the failures.\nThe node that receives the call asks the one named, once, on the cluster port.",
+        "description": "Permission: `admin`.",
+        "operationId": "getNodeGateways",
+        "parameters": [
+          {
+            "name": "nodeId",
+            "in": "path",
+            "description": "The node `id` (`GET /nodes`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The gateways of the node, one entry per protocol.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeGateways"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`auth.unauthorized`: the token is missing, malformed, unknown, revoked or expired. Only with authentication on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`auth.forbidden` (the token lacks the permission; `required` says which) or `auth.out-of-scope` (the topic is\noutside the token's prefixes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`node.not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The rate limit of the route's category was exceeded. `Retry-After` says in how many seconds to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`forward.bad-gateway`: the node did not answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`forward.timeout`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/nodes/{nodeId}/metrics": {
       "get": {
         "tags": [
@@ -5185,6 +5278,101 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "NodeGateway": {
+        "type": "object",
+        "description": "One gateway of a node, in `GET /nodes/{nodeId}/gateways` (doc 39): what the configuration says (`enabled`\nand `port`) and what the counters (`gateway::stats`) say it served.",
+        "required": [
+          "protocol",
+          "enabled",
+          "connections",
+          "connectionsTotal",
+          "connectionsClosed",
+          "connectionsRefused",
+          "requests",
+          "errors"
+        ],
+        "properties": {
+          "connections": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Connections open right now (AMQP and Kafka hold a connection; SQS and SNS are one call each)."
+          },
+          "connectionsClosed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Connections that ended.",
+            "minimum": 0
+          },
+          "connectionsRefused": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Connections refused at a limit (`max-connections` or `accept-rate`).",
+            "minimum": 0
+          },
+          "connectionsTotal": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Connections accepted since the node started.",
+            "minimum": 0
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "`gateway.<protocol>.enabled`. A gateway that is off keeps its counters at zero."
+          },
+          "errors": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Calls that ended in a failure (a client error or the gateway's own).",
+            "minimum": 0
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The TCP port it listens on; `null` while it is off (the AWS protocols share one port).",
+            "minimum": 0
+          },
+          "protocol": {
+            "type": "string",
+            "description": "`sqs`, `sns`, `amqp` or `kafka`."
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Calls the gateway made to the client API.",
+            "minimum": 0
+          }
+        }
+      },
+      "NodeGateways": {
+        "type": "object",
+        "description": "The gateways of one node, in `GET /nodes/{nodeId}/gateways` (doc 39).",
+        "required": [
+          "nodeId",
+          "collectedAt",
+          "gateways"
+        ],
+        "properties": {
+          "collectedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was read."
+          },
+          "gateways": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeGateway"
+            },
+            "description": "One entry per protocol, in the order `sqs`, `sns`, `amqp`, `kafka`."
+          },
+          "nodeId": {
+            "type": "string",
+            "description": "The node this is about (the one the call was addressed to)."
           }
         }
       },

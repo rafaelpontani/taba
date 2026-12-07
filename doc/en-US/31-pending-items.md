@@ -3,7 +3,7 @@ title: Pending items
 summary: Everything that remains open in the project — design questions (D…), problems of logic, risk or limit (PRB-…) and the known limits, each with its evidence.
 type: reference
 status: partial
-verified-on: 2026-12-05 @ ac45aee
+verified-on: 2026-12-07
 sources: [crates/taba-node/src, connectors, doc/en-US/30-decisions.md]
 ---
 
@@ -13,7 +13,7 @@ sources: [crates/taba-node/src, connectors, doc/en-US/30-decisions.md]
 >
 > **Legend:** `[ ]` open, undecided; `[~]` partially resolved (the text carries **only the questions still missing**, each with its sub-code); **Depends on** = the question can only be answered after another.
 >
-> **Maintained by hand**, in every language folder, in the commit of the change that opens, changes or closes an item. The next free codes follow the highest already used (today **D247** and **PRB-114**; D217 and PRB-108 are taken by plans still in development).
+> **Maintained by hand**, in every language folder, in the commit of the change that opens, changes or closes an item. The next free codes follow the highest already used (today **D342** and **PRB-165**; D217, D332 to D337, PRB-108 and PRB-159 to PRB-161 are taken by plans still in development).
 
 ## Known limits
 
@@ -207,6 +207,14 @@ Found while building the Kafka gateway ([39-gateway.md](39-gateway.md#kafka), D3
 | **PRB-146** | **A commit from a Kafka member ends the leases of the native members of the same group** on that partition: `OffsetCommit` writes the offset through the reset of the group. A group shared by Kafka and HTTP consumers sees the HTTP member read again from the committed offset | A commit route of the engine that moves the committed offset without ending the leases |
 | **PRB-147** | **A Kafka client cannot produce to a distributor** (D303): `Metadata` shows only streams, so a distributor that reaches several streams is not a Kafka topic | Show a distributor whose targets are all streams as a topic with the partitions of a target, and send the batch to each target |
 | **PRB-148** | **Each AMQP consumer of a stream queue is a reader of its own** that polls the client API: every read counts for the rate limit of the token, `x-stream-offset: last` starts at the last record (RabbitMQ: the last chunk) and `queue.declare-ok` answers zero messages | Give the stream engine a pushed session, as the queues have, and count the records |
+
+## Gateway monitoring (new problems and limits)
+
+Found while giving the gateways a status of their own ([39-gateway.md](39-gateway.md#monitoring)): they now count, per protocol, the connections (AMQP and Kafka) and the calls they make to the client API.
+
+| Code | Effect | Proposal |
+|---|---|---|
+| **PRB-162** | **The gateway counts no messages.** What a protocol has is the connections, the calls to the client API and the failures; a call that delivers one message and a call that delivers a hundred count the same, so the status cannot say how much traffic each gateway carries. Counting messages needs a hook in each protocol (AMQP `basic.publish`/`basic.deliver`, Kafka `Produce`/`Fetch`, the publish of SQS and SNS) | Count them where the hook is cheap and add `messagesIn`/`messagesOut` to `GET /nodes/{nodeId}/gateways`; the field is left out today rather than answering a zero that is not true |
 
 ## 1. Unblocked
 

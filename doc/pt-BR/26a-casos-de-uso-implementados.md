@@ -3,7 +3,7 @@ título: Casos de uso implementados
 resumo: O catálogo dos casos de uso do Taba que têm ao menos um teste que os cita, por área, com o caso, o nível e os testes que o provam.
 tipo: referência
 status: estável
-verificado-em: 2026-12-05 @ ac45aee
+verificado-em: 2026-12-07
 fontes: [crates/taba-node/tests, crates/taba-node/src, connectors/rust, connectors/csharp, connectors/terraform]
 ---
 
@@ -5230,6 +5230,71 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ---
 
+### UC-CLI-050
+
+**Caso:** A aba **Gateways** da tela lista uma linha por nó e protocolo (SQS, SNS, AMQP, Kafka), com o estado, a porta, as conexões abertas, as requisições e os erros, lidos de `GET /nodes/{nodeId}/gateways`; o cursor anda pelas linhas e para na primeira e na última.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_table_is_one_row_per_node_and_protocol`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_selection_moves_over_the_rows_and_stops_at_the_ends`
+
+---
+
+### UC-CLI-051
+
+**Caso:** Um gateway **desligado** (`gateway.<protocol>.enabled` falso) aparece como desligado, sem porta e com zeros, e **não** é uma leitura falha: o nó continua na tabela e a leitura não tem erro.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_gateway_that_is_off_is_not_a_failed_read`
+
+---
+
+### UC-CLI-052
+
+**Caso:** `Enter` numa linha abre os números completos daquele protocolo naquele nó (conexões abertas, aceitas, fechadas e recusadas, requisições e erros), que a tabela não tem largura para mostrar; `Esc` fecha. Uma linha de nó sem leitura não abre nada.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::enter_opens_the_numbers_of_the_selected_protocol`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_row_with_nothing_to_show_opens_no_popup`
+  - `connectors/rust/cli/src/tui/screens/gateways/view/tests.rs::the_popup_says_off_when_the_gateway_is_off`
+  - `connectors/rust/cli/src/tui/screens/gateways/view/tests.rs::the_popup_says_the_same_thing_in_portuguese`
+
+---
+
+### UC-CLI-053
+
+**Caso:** Um nó que não responde **não é lido** e fica marcado sob a tabela, sem impedir a leitura dos outros; uma leitura que falha depois de já ter respondido mantém os últimos números, marcados como antigos.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_node_that_is_out_is_not_read_and_does_not_hold_the_table`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_read_that_fails_is_named_under_the_table`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_read_that_fails_after_answering_keeps_the_last_numbers`
+
+---
+
+### UC-CLI-054
+
+**Caso:** O `g` numa linha abre os **gráficos do fluxo** do nó dono daquela linha — as conexões abertas, as requisições e os erros por segundo, uma linha por protocolo daquele nó —, amostrados das leituras da aba no intervalo do histórico, com as taxas vindas de duas leituras seguidas e um buraco onde um contador diminuiu; o `Esc` volta para a tabela, uma linha de nó sem leitura diz no rodapé que não há o que desenhar, e a movimentação, a janela, o congelamento, a escala e a tela cheia são os de todo gráfico.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::g_opens_the_charts_of_the_node_the_row_belongs_to`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_row_without_a_gateway_reading_has_nothing_to_chart`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_charts_sample_the_connections_and_both_rates`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_counter_that_goes_down_leaves_a_gap_not_a_negative_rate`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_charts_move_between_the_indicators_and_the_full_screen`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_gateway_charts_in_both_sizes_and_languages`
+
+---
+
+### UC-CLI-055
+
+**Caso:** O `e` nos gráficos dos gateways abre o diálogo de exportação e grava as linhas visíveis do gráfico em tela em CSV — a hora em UTC e uma coluna por protocolo — no arquivo que a pessoa nomear.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_chart_on_screen_is_written_to_a_file`
+
+---
+
 ## ESC: Escrita: registro + commit, quórum, rollback, teto de commit
 
 ### UC-ESC-001
@@ -10058,6 +10123,17 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `src/cluster/health/tests.rs::the_reduced_profile_is_an_informative_warning`
 
 ---
+
+### UC-OPS-056
+
+**Caso:** `GET /nodes/{nodeId}/gateways` — e o gêmeo `GET /node/gateways` na porta de operação — diz o que são os gateways de um nó e o que atenderam ([39-gateway.md](39-gateway.md#monitoramento)): uma entrada por protocolo, na ordem `sqs`, `sns`, `amqp`, `kafka`, com `enabled` e `port` vindos da configuração e os contadores `connections`, `connectionsTotal`, `connectionsClosed`, `connectionsRefused`, `requests` e `errors`  
+**Então:** um gateway desligado responde `enabled: false` com `port: null` e os contadores em zero; um `nodeId` desconhecido é `404 node.not-found`.  
+**Nível:** U, I  
+**Testes:**
+  - `src/gateway/stats/tests.rs::the_configuration_says_which_gateways_are_on_and_on_which_port`
+  - `tests/gateway_sqs.rs::the_gateways_status_says_which_are_on_and_what_they_served`
+
+---
 ### UC-CLR-001
 
 **Caso:** Toda rota `/cluster/*` só aceita quem consta na tabela de membros (`403` `cluster.not-member`), salvo as quatro exceções (UC-SEG-018).  
@@ -12231,4 +12307,15 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Testes:**
   - `src/gateway/amqp/connection/tests.rs::the_stream_offset_argument_says_where_a_consumer_starts`
   - `tests/gateway_amqp.rs::a_stream_queue_is_read_by_offset_with_the_prefetch_as_credit`
+
+### UC-GTW-051
+
+**Caso:** O gateway conta, por protocolo, as conexões que abre, fecha e recusa e as chamadas que faz à API do cliente, expostas como `taba.gateway.*` ([13-observabilidade.md](13-observabilidade.md#gateways))  
+**Nível:** U  
+**Testes:**
+  - `src/gateway/stats/tests.rs::each_protocol_has_its_own_counters`
+  - `src/gateway/stats/tests.rs::a_protocol_is_found_by_name`
+  - `src/gateway/backend/tests.rs::a_call_is_counted_and_a_failure_is_counted_as_an_error`
+  - `src/gateway/connection/tests.rs::the_connection_counters_follow_the_connections`
+  - `tests/gateway_sqs.rs::the_metrics_count_the_requests_of_the_gateway_by_protocol`
 

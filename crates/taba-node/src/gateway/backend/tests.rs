@@ -46,7 +46,7 @@ async fn gone() -> impl IntoResponse {
 }
 
 fn backend() -> Backend {
-    Backend::new(
+    Backend::uncounted(
         Router::new()
             .route("/who", get(who))
             .route("/echo", post(echo))
@@ -150,4 +150,44 @@ async fn each_aws_protocol_translates_the_failure_its_own_way() {
         .into();
     assert_eq!(refused.json_code, "ServiceUnavailable");
     assert_eq!(refused.retry_after, Some(5));
+}
+
+/// UC: UC-GTW-051
+#[tokio::test]
+async fn a_call_is_counted_and_a_failure_is_counted_as_an_error() {
+    use std::sync::atomic::Ordering;
+
+    let stats = Arc::new(GatewayStats::default());
+    let backend = Backend::new(
+        Router::new()
+            .route("/who", get(who))
+            .route("/gone", get(gone)),
+        Protocol::Kafka,
+        stats.clone(),
+    );
+    let counters = stats.counters(Protocol::Kafka);
+
+    backend
+        .call(&caller(None), Method::GET, "/who", None, Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(counters.requests.load(Ordering::Relaxed), 1);
+    assert_eq!(counters.errors.load(Ordering::Relaxed), 0);
+
+    // A `404` of the client API is an answer, but a failure: it counts as an error.
+    backend
+        .call(&caller(None), Method::GET, "/gone", None, Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(counters.requests.load(Ordering::Relaxed), 2);
+    assert_eq!(counters.errors.load(Ordering::Relaxed), 1);
+
+    // Another protocol keeps its own counters.
+    assert_eq!(
+        stats
+            .counters(Protocol::Sqs)
+            .requests
+            .load(Ordering::Relaxed),
+        0
+    );
 }

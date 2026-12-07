@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ saudável                        12:00:02 UTC
- 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
 Tó┌ Publicar uma mensagem ───────────────────────────────────────────────────┐
 Fi│▶ Corpo              (3 linhas)                                           │
 ┌ │    1 │{                                                                  │─┐

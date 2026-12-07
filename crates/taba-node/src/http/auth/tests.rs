@@ -136,6 +136,7 @@ fn the_monitoring_routes_split_between_any_token_and_the_root_token() {
     for route in [
         "/cluster/status",
         "/nodes/{nodeId}/metrics",
+        "/nodes/{nodeId}/gateways",
         "/nodes/{nodeId}/drain",
         "/nodes/{nodeId}/backup",
         "/nodes/{nodeId}/backup/flush",

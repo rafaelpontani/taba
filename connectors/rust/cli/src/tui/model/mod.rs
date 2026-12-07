@@ -1,18 +1,20 @@
 //! The state of the whole interface (doc 34, section 4): everything the screens show, with no input or output.
 //! `update` changes it and `view` only reads it, so both are tested without a terminal or a network.
 
+use std::collections::HashMap;
+
 use taba_client::json::Fields;
 use taba_client::Error;
 
 use crate::profile::ConfigFile;
 use crate::tui::api::{
-    ApiCall, Backup, ClusterStatus, Drain, FlushReport, Me, Missing, Nodes, Severity, StopReport,
-    Token, Topic, TopicNumbers,
+    ApiCall, Backup, ClusterStatus, Drain, FlushReport, GatewayInfo, GatewayStatus, Me, Missing,
+    Nodes, Severity, StopReport, Token, Topic, TopicNumbers,
 };
 use crate::tui::editor::Editor;
-use crate::tui::history::History;
+use crate::tui::history::{History, Point, Ring};
 use crate::tui::i18n::{self, Lang};
-use crate::tui::prom::Metrics;
+use crate::tui::prom::{self, Metrics};
 use crate::tui::theme::Theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,10 +23,17 @@ pub enum Tab {
     Topics,
     Tokens,
     Profiles,
+    Gateways,
 }
 
 /// The messages are not a tab: they are one of the views of a topic (`Topics › name › Messages`).
-pub const TABS: [Tab; 4] = [Tab::Cluster, Tab::Topics, Tab::Tokens, Tab::Profiles];
+pub const TABS: [Tab; 5] = [
+    Tab::Cluster,
+    Tab::Topics,
+    Tab::Tokens,
+    Tab::Profiles,
+    Tab::Gateways,
+];
 
 impl Tab {
     pub fn index(self) -> usize {
@@ -37,6 +46,7 @@ impl Tab {
             Tab::Topics => "tab.topics",
             Tab::Tokens => "tab.tokens",
             Tab::Profiles => "tab.profiles",
+            Tab::Gateways => "tab.gateways",
         }
     }
 }
@@ -259,6 +269,10 @@ pub enum InputPurpose {
     TopicFilter,
     /// The file the charts of a queue are written to (every line of the three charts).
     ExportTopicCsv,
+    /// The file the charts of a node's gateways are written to (one column per protocol).
+    ExportGatewayCsv {
+        chart: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -299,6 +313,11 @@ pub enum Modal {
     Input(Input),
     /// What a condition means and what to do (`Enter` on a condition).
     Condition(String),
+    /// The numbers of one protocol of one node's gateway (`Enter` on a row of the Gateways tab).
+    Gateway {
+        node: String,
+        gateway: GatewayInfo,
+    },
     /// Which profile to connect with.
     Profiles {
         selected: usize,
@@ -646,6 +665,136 @@ impl Default for TopicsScreen {
     }
 }
 
+/// The gateways of one node, and the last answer to `GET /nodes/{nodeId}/gateways` of that node.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GatewayRead {
+    pub node: String,
+    pub feed: Feed<GatewayStatus>,
+}
+
+/// The charts of the gateways of one node (`g`): the connections, the flow and the errors of every protocol.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GatewayCharts {
+    /// The node being charted.
+    pub node: String,
+    /// The window, the freeze and the scale, as in the charts of the cluster.
+    pub monitor: Monitor,
+}
+
+/// The Gateways tab (doc 34, section 6.8): the gateway of every node, one row per protocol — on or off, the
+/// port, the connections, the requests and the errors. A gateway that is off is not a failed read.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct GatewaysScreen {
+    /// One read per node, kept once the node was seen (it stays after the node leaves the list).
+    pub reads: Vec<GatewayRead>,
+    /// The selected row of the flat table (a node and a protocol).
+    pub selected: usize,
+    /// The samples of the charts: one ring per `(node, protocol, line)`, where the line is `connections`, or
+    /// `requests` and `errors` (a rate). The `History` of the cluster is keyed by `(node, Series)`, and `Series`
+    /// is a fixed enum that cannot tell the protocols apart, so the tab keeps its own rings.
+    pub series: HashMap<(String, String, String), Ring>,
+    /// The last reading of each `(node, protocol)`, for the two per-second rates.
+    counters: HashMap<(String, String), (u64, f64, f64)>,
+    /// The instant of the last sample of each node: the reads are one per node, so the interval of the history is
+    /// kept per node, and the reply of one node never swallows the sample of another.
+    last_sample: HashMap<String, u64>,
+    /// The charts of the gateways (`g`), or none while the table is shown.
+    pub charts: Option<GatewayCharts>,
+}
+
+impl GatewaysScreen {
+    /// The read of a node, created on first use.
+    pub fn read(&mut self, node: &str) -> &mut Feed<GatewayStatus> {
+        if let Some(at) = self.reads.iter().position(|r| r.node == node) {
+            return &mut self.reads[at].feed;
+        }
+        self.reads.push(GatewayRead {
+            node: node.to_owned(),
+            feed: Feed::default(),
+        });
+        self.reads
+            .last_mut()
+            .map(|r| &mut r.feed)
+            .expect("just pushed")
+    }
+
+    /// The last read of a node, if it was ever asked for.
+    pub fn status(&self, node: &str) -> Option<&Feed<GatewayStatus>> {
+        self.reads.iter().find(|r| r.node == node).map(|r| &r.feed)
+    }
+
+    /// Forgets every read (the list of nodes is read again from scratch).
+    pub fn reset(&mut self) {
+        self.reads.clear();
+        self.selected = 0;
+        self.series.clear();
+        self.counters.clear();
+        self.last_sample.clear();
+        self.charts = None;
+    }
+
+    /// Samples the reads of the tab, at most once per interval and per node: the connections open, and the
+    /// requests and the errors per second, from two consecutive reads. A read that did not come back leaves a gap.
+    pub fn sample(&mut self, now: u64, interval_ms: u64, cap: usize) {
+        let mut sampled: Vec<((String, String, String), Point)> = Vec::new();
+        for read in &self.reads {
+            let due = !self
+                .last_sample
+                .get(&read.node)
+                .is_some_and(|t| now < t + interval_ms);
+            if !due {
+                continue;
+            }
+            self.last_sample.insert(read.node.clone(), now);
+            sample_read(read, &mut self.counters, now, &mut sampled);
+        }
+        for (key, point) in sampled {
+            self.series
+                .entry(key)
+                .or_insert_with(|| Ring::new(cap))
+                .push(point);
+        }
+    }
+}
+
+/// One reading of one node: the connections open, and the requests and the errors per second. A counter that went
+/// down is a node that restarted — no sample, never a negative rate. A read that failed after answering keeps its
+/// last numbers, marked as an incomplete sample.
+fn sample_read(
+    read: &GatewayRead,
+    counters: &mut HashMap<(String, String), (u64, f64, f64)>,
+    now: u64,
+    out: &mut Vec<((String, String, String), Point)>,
+) {
+    let Some(status) = read.feed.data.as_ref() else {
+        return;
+    };
+    let partial = read.feed.error.is_some();
+    for gateway in &status.gateways {
+        let at = |value: f64| Point {
+            at: now,
+            value,
+            partial,
+        };
+        let key = |line: &str| (read.node.clone(), gateway.protocol.clone(), line.to_owned());
+        out.push((key("connections"), at(gateway.connections.max(0) as f64)));
+        let previous = counters.insert(
+            (read.node.clone(), gateway.protocol.clone()),
+            (now, gateway.requests as f64, gateway.errors as f64),
+        );
+        let Some((then, requests, errors)) = previous else {
+            continue;
+        };
+        let seconds = now.saturating_sub(then) as f64 / 1000.0;
+        if let Some(rate) = prom::rate(requests, gateway.requests as f64, seconds) {
+            out.push((key("requests"), at(rate)));
+        }
+        if let Some(rate) = prom::rate(errors, gateway.errors as f64, seconds) {
+            out.push((key("errors"), at(rate)));
+        }
+    }
+}
+
 /// The Profiles tab (doc 34, section 6.7): the profiles file and the selected profile.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfilesScreen {
@@ -679,6 +828,7 @@ pub struct Model {
     pub cluster: ClusterScreen,
     pub tokens: TokensScreen,
     pub topics: TopicsScreen,
+    pub gateways: GatewaysScreen,
     pub profiles: ProfilesScreen,
     /// Waiting for the person to choose a profile: nothing is read until then.
     pub awaiting_profile: bool,
@@ -724,6 +874,7 @@ impl Model {
             cluster: ClusterScreen::default(),
             tokens: TokensScreen::default(),
             topics: TopicsScreen::default(),
+            gateways: GatewaysScreen::default(),
             profiles: ProfilesScreen {
                 selected: options.profiles.default.clone(),
                 file: options.profiles,
@@ -753,6 +904,7 @@ impl Model {
         self.cluster = ClusterScreen::default();
         self.tokens = TokensScreen::default();
         self.topics = TopicsScreen::default();
+        self.gateways = GatewaysScreen::default();
         let retention = self.history.retention_ms() / 1000;
         let interval = self.history.interval_ms() / 1000;
         self.history = History::new(retention, interval);

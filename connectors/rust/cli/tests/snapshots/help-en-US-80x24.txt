@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ healthy                         12:00:00 UTC
- 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
 ┌ Co┌ Help ────────────────────────────────────────────────────────────────┐───┐
 │✔ h│i               Detail of the node, or what a condition means        ▲│   │
 └───│d               Drain the node                                       █│───┘
@@ -8,7 +8,7 @@ Memb│u               Return the node                                      █�
 │Nod│B               Flush the backup of every node                       █│q  │
 │▶ 0│S               Stop the cluster                                     █│   │
 │  0│m               Charts of the cluster                                █│   │
-│  0│1…4             Go to a tab                                          █│   │
+│  0│1…5             Go to a tab                                          █│   │
 │   │] · Alt+→       Next tab                                             █│   │
 └───│[ · Alt+←       Previous tab                                         ║│───┘
 ┌ Me│Tab             Next panel                                           ║│3 ─┐

@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:02 UTC
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
+┌ 8 linhas ────────────────────────────────────────────────────────────────────┐
+│Nó             Protocolo Estado    Porta  Conex.   Req       Erros            │
+│  01a1…000001  SQS       ligado    9324   0        340       2                │
+│▶   ┌  SNS · 01a1…000001  ───────────────────────────────────────────────┐    │
+│    │Nó: 01a13640-0000-7000-8000-000000000001                            │    │
+│    │Estado: desligado                                                   │    │
+│  01│Porta: —                                                            │    │
+│    │                                                                    │    │
+│    │Conex.: 0                                                           │    │
+│    │Aceitas, total: 0                                                   │    │
+│    │Fechadas: 0                                                         │    │
+│    │Recusadas: 0                                                        │    │
+│    │                                                                    │    │
+│    │Req: 0                                                              │    │
+│    │Erros: 0                                                            │    │
+│    │                                                                    │    │
+│    │Enter ou Esc fecha                                                  │    │
+│    └────────────────────────────────────────────────────────────────────┘    │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ Enter detalhe  g gráficos  l idioma  h ajuda  q sair            ⟳ 5s · L pt-BR

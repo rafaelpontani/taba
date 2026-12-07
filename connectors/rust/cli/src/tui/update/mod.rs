@@ -15,7 +15,7 @@ use crate::tui::model::{
 };
 use crate::tui::msg::Msg;
 use crate::tui::prom::Metrics;
-use crate::tui::screens::{cluster, profiles, tokens, topics};
+use crate::tui::screens::{cluster, gateways, profiles, tokens, topics};
 
 /// How often each thing is read.
 const ME_EVERY_MS: u64 = 300_000;
@@ -27,6 +27,7 @@ const BACKUP_EVERY_MS: u64 = 10_000;
 const DRAIN_EVERY_MS: u64 = 2_000;
 const TOKENS_EVERY_MS: u64 = 10_000;
 const TOPICS_EVERY_MS: u64 = 5_000;
+const GATEWAYS_EVERY_MS: u64 = 5_000;
 
 pub fn update(m: &mut Model, msg: Msg) -> Vec<Effect> {
     match msg {
@@ -113,6 +114,9 @@ pub fn scope_of(m: &Model) -> Scope {
             None => Scope::Topics,
         },
         (Tab::Profiles, _) => Scope::Profiles,
+        // The charts of the gateways are the same chart view as the cluster's, keys included.
+        (Tab::Gateways, _) if m.gateways.charts.is_some() => Scope::Monitor,
+        (Tab::Gateways, _) => Scope::Gateways,
     }
 }
 
@@ -196,6 +200,7 @@ pub fn dispatch(m: &mut Model, action: Action) -> Vec<Effect> {
             Tab::Tokens => tokens::on_action(m, other),
             Tab::Topics => topics::on_action(m, other),
             Tab::Profiles => profiles::on_action(m, other),
+            Tab::Gateways => gateways::on_action(m, other),
         },
     }
 }
@@ -210,6 +215,9 @@ fn refresh(m: &mut Model) {
     m.me.refresh_now();
     m.status.refresh_now();
     m.cluster.nodes.refresh_now();
+    for read in &mut m.gateways.reads {
+        read.feed.refresh_now();
+    }
     m.cluster.metrics.refresh_now();
     m.cluster.backup.refresh_now();
     m.cluster.drain.refresh_now();
@@ -388,7 +396,7 @@ fn on_modal_key(m: &mut Model, event: KeyEvent) -> Vec<Effect> {
             }
         }
         Modal::Secret(secret) => tokens::secret_key(m, secret, event.code),
-        Modal::Report(_) | Modal::Condition(_) | Modal::TopicSummary => {
+        Modal::Report(_) | Modal::Condition(_) | Modal::TopicSummary | Modal::Gateway { .. } => {
             if matches!(
                 event.code,
                 KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')
@@ -429,6 +437,16 @@ fn on_modal_key(m: &mut Model, event: KeyEvent) -> Vec<Effect> {
                             return Vec::new();
                         }
                         let contents = topics::monitor::export_csv(m);
+                        vec![Effect::WriteFile {
+                            path: value,
+                            contents,
+                        }]
+                    }
+                    InputPurpose::ExportGatewayCsv { chart } => {
+                        if value.is_empty() {
+                            return Vec::new();
+                        }
+                        let contents = gateways::export_csv(m, *chart);
                         vec![Effect::WriteFile {
                             path: value,
                             contents,
@@ -527,6 +545,7 @@ fn palette_key(m: &mut Model, event: KeyEvent, query: &mut String, selected: usi
                         Scope::Tokens => m.tab = Tab::Tokens,
                         Scope::Topics | Scope::Messages => m.tab = Tab::Topics,
                         Scope::Profiles => m.tab = Tab::Profiles,
+                        Scope::Gateways => m.tab = Tab::Gateways,
                         Scope::Global => {}
                     }
                 }
@@ -618,6 +637,7 @@ fn on_tick(m: &mut Model, now: u64, wall_ms: i64) -> Vec<Effect> {
         poll_node(m, &mut effects);
         poll_tokens(m, &mut effects);
         poll_topics(m, &mut effects);
+        poll_gateways(m, &mut effects);
         poll_topic_monitor(m, &mut effects);
         poll_topic_preview(m, &mut effects);
     }
@@ -646,16 +666,47 @@ fn poll_me(m: &mut Model, effects: &mut Vec<Effect>) {
 /// The status of the cluster (root) or the list of nodes (any token): it feeds the status line and the
 /// history. On the Cluster tab it is read often; on the others, only as often as the history samples.
 fn poll_overview(m: &mut Model, effects: &mut Vec<Effect>) {
-    let on_cluster = m.tab == Tab::Cluster;
+    // The Gateways tab lists the same nodes, one row per protocol, so it needs the list read just as often.
+    let lists_nodes = matches!(m.tab, Tab::Cluster | Tab::Gateways);
     if m.uses_status() && m.status.due(m.now) {
         let (id, effect) = issue(m, ApiCall::ClusterStatus);
         m.status.in_flight = Some(id);
         effects.push(effect);
     }
     // The list of nodes also feeds the table of a root token: it remembers the nodes that left by drain.
-    if (!m.uses_status() || on_cluster) && m.cluster.nodes.due(m.now) {
+    if (!m.uses_status() || lists_nodes) && m.cluster.nodes.due(m.now) {
         let (id, effect) = issue(m, ApiCall::Nodes);
         m.cluster.nodes.in_flight = Some(id);
+        effects.push(effect);
+    }
+}
+
+/// The gateways of every node, read one node at a time while the tab is open: a node that does not answer does
+/// not hold the others back.
+fn poll_gateways(m: &mut Model, effects: &mut Vec<Effect>) {
+    if m.tab != Tab::Gateways {
+        return;
+    }
+    let nodes: Vec<String> = m
+        .cluster
+        .nodes
+        .data
+        .as_ref()
+        .map(|nodes| {
+            nodes
+                .items
+                .iter()
+                .filter(|node| node.reachable)
+                .map(|node| node.node_id.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    for node in nodes {
+        if !m.gateways.read(&node).due(m.now) {
+            continue;
+        }
+        let (id, effect) = issue(m, ApiCall::Gateways(node.clone()));
+        m.gateways.read(&node).in_flight = Some(id);
         effects.push(effect);
     }
 }
@@ -775,7 +826,7 @@ fn status_every(m: &Model) -> u64 {
 }
 
 fn nodes_every(m: &Model) -> u64 {
-    if m.tab == Tab::Cluster {
+    if matches!(m.tab, Tab::Cluster | Tab::Gateways) {
         NODES_EVERY_MS
     } else {
         NODES_BACKGROUND_MS
@@ -862,6 +913,20 @@ fn on_reply(
                     .ok(now, Metrics::parse(&text), METRICS_EVERY_MS),
                 Err(fail) => m.cluster.metrics.fail(now, fail, METRICS_EVERY_MS),
             }
+        }
+        ApiCall::Gateways(node) => {
+            let feed = m.gateways.read(&node);
+            if feed.in_flight != Some(id) {
+                return Vec::new();
+            }
+            match outcome.and_then(|t| api::parse_gateways(&t).map_err(|e| invalid("gateways", e)))
+            {
+                Ok(status) => feed.ok(now, status, GATEWAYS_EVERY_MS),
+                Err(fail) => feed.fail(now, fail, GATEWAYS_EVERY_MS),
+            }
+            // Every answer feeds the charts, at the interval of the history (the same one the cluster samples).
+            let (interval, cap) = (m.history.interval_ms(), m.history.capacity());
+            m.gateways.sample(now, interval, cap);
         }
         ApiCall::NodeBackup(_) => {
             if m.cluster.backup.in_flight != Some(id) {

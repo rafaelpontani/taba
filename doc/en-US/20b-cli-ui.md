@@ -1,15 +1,15 @@
 ---
 title: Full-screen interface of taba-cli (TUI)
-summary: How to use the full-screen interface of `taba-cli` as it is today — how to open it, the options and configuration, the screens (Cluster, Topics with charts and messages, Tokens, Profiles), every key, what each action asks of the token and what does not exist yet.
+summary: How to use the full-screen interface of `taba-cli` as it is today — how to open it, the options and configuration, the screens (Cluster, Topics with charts and messages, Tokens, Profiles, Gateways), every key, what each action asks of the token and what does not exist yet.
 type: guide
 status: partial
-verified-on: 2026-10-19 @ 55b9495
+verified-on: 2026-12-07
 sources: [connectors/rust/cli/src/tui, doc/diagrams/scripts/capture-tui.sh, connectors/rust/cli/src/commands/tui.rs, connectors/rust/cli/src/settings, connectors/rust/cli/locales, connectors/rust/cli/tests, doc/en-US/20-cli.md, doc/en-US/14-security.md]
 ---
 
 # Full-screen interface of `taba-cli` (TUI)
 
-> **Status: 🟨 partial.** Ready: **Cluster**, **Topics** (list, forms, charts and messages), **Tokens** and **Profiles**. Missing: listening to messages in a loop, repeating a publication, searching and sorting the messages read, and the Configuration and Groups tabs of a topic (see [Not built yet](#not-built-yet)). The one-line commands are in [20-cli.md](20-cli.md).
+> **Status: 🟨 partial.** Ready: **Cluster**, **Topics** (list, forms, charts and messages), **Tokens**, **Profiles** and **Gateways** (reading and charts). Missing: listening to messages in a loop, repeating a publication, searching and sorting the messages read, and the Configuration and Groups tabs of a topic (see [Not built yet](#not-built-yet)). The one-line commands are in [20-cli.md](20-cli.md).
 
 `taba-cli tui` opens a full-screen terminal interface to **watch and operate** a cluster: see the health of the nodes, drain them, create and delete topics, see the charts of a queue, publish and read messages, manage tokens and switch profiles. It uses the **same profile, the same token and the same routes** as the commands ([20-cli.md](20-cli.md)); it **creates nothing on the server**, and everything it does can also be done with the commands.
 
@@ -70,14 +70,14 @@ The interface enables or disables each action **before** calling, and an action 
 | Edit, delete or **empty** a topic | `manage` over the topic |
 | Publish a message | `publish` |
 | Read, acknowledge and give back messages | `consume` |
-| The Tokens tab; conditions, detail, charts, drain, return and backup of nodes | `admin` (or the root token) |
+| The Tokens tab; conditions, detail, charts, drain, return and backup of nodes; the **Gateways tab** | `admin` (or the root token) |
 | Stop the cluster; create, change or revoke an `admin` token | the root token |
 
 ## The screen
 
 ```text
  taba-cli · local · http://127.0.0.1:8080        ● healthy          14:32 UTC
- [1 Cluster]  2 Topics   3 Tokens   4 Profiles
+ [1 Cluster]  2 Topics   3 Tokens   4 Profiles   5 Gateways
 ┌──────────────────────────────────────────────────────────────────────────┐
 │                       the content of the focused tab                     │
 └──────────────────────────────────────────────────────────────────────────┘
@@ -87,11 +87,11 @@ The interface enables or disables each action **before** calling, and an action 
 *(Illustrative: the real drawing changes with the tab and the width.)*
 
 - **Status line:** the profile, the URL, the cluster's **worst condition** (always a word **and** an icon, never color alone) and the clock (UTC). When a node did not answer the read, the badge **incomplete: node X did not answer** appears; the interface never adds nodes up on its own.
-- **Tabs:** Cluster, Topics, Tokens and Profiles (`1` to `4`). **There is no messages tab**: a message always belongs to a topic, so messages are opened from the Topics tab.
+- **Tabs:** Cluster, Topics, Tokens, Profiles and Gateways (`1` to `5`). **There is no messages tab**: a message always belongs to a topic, so messages are opened from the Topics tab.
 - **Footer:** the keys of the focused screen, the refresh state (`⟳ 2s`, paused, or **stale** with the time of the last good data) and the language. At 80 columns some hints are cut off; `h` shows them all.
 - **Offline, `401`, `403`, `429` or `503`:** the frame shows `✖ offline` (or what is missing) **without erasing the last good data**, tries again at growing intervals (up to 30 s) and obeys `Retry-After`. It never hangs.
 - **Scrolling:** everything scrolls (arrows, `PgUp`/`PgDn`, `Home`/`End` and the mouse wheel); the scrollbar only shows when the content overflows. The mouse is optional: **every action has a key**. Only the wheel is used (clicking does nothing).
-- **Refresh:** Cluster every 2 s; the topic and token lists every 5–10 s; paused while a form or box is open.
+- **Refresh:** the Cluster every 2 s and the Gateways every 5 s; the topic and token lists every 5–10 s; paused while a form or box is open.
 
 ## Keys
 
@@ -99,7 +99,7 @@ Arrows and Vim keys do the same (`↑↓` and `k j`). The letters are mnemonic a
 
 | Keys | Action |
 |---|---|
-| `1` to `4` · `[` `]` · `Alt+←` `Alt+→` | Go to a tab · previous / next |
+| `1` to `5` · `[` `]` · `Alt+←` `Alt+→` | Go to a tab · previous / next |
 | `Tab` · `Shift+Tab` | Next / previous panel |
 | `↑ ↓` `k j` · `PgUp PgDn` `Ctrl+u Ctrl+d` · `Home End` | Move · scroll · first / last (`g G` too, where `g` is not another action) |
 | `Enter` | On a list: opens the **action menu** of the selected item (inside a box: confirms) |
@@ -116,9 +116,10 @@ Arrows and Vim keys do the same (`↑↓` and `k j`). The letters are mnemonic a
 | **Cluster** | `Enter` actions of the node · `i` detail · `d` drain · `u` return · `b` backup flush of this node · `B` flush of all · `S` stop the cluster · `m` charts of the cluster |
 | **Topics** | `Enter` actions of the topic · `n` new · `e` edit · `Del` `d` delete · `v` show or hide the dead-letter queues · `i` summary · `g` charts · `x` messages |
 | **Messages** (of a topic) | `Enter` open the message · `p` publish · `r` read · `a` acknowledge (ack) · `A` acknowledge all · `v` give back to the queue · `P` empty the queue · `Esc` back to the list |
-| **Charts** (node or topic) | `↑ ↓ Home End` choose the chart · `Enter` full screen · `+` `-` window · `Space` freeze · `z` scale · `e` export CSV |
+| **Charts** (node, topic or gateways) | `↑ ↓ Home End` choose the chart · `Enter` full screen · `+` `-` window · `Space` freeze · `z` scale · `e` export CSV |
 | **Tokens** | `Enter` actions of the token · `n` new · `e` edit · `c` clone · `Del` `x` revoke |
 | **Profiles** | `Enter` actions of the profile · `c` connect · `n` new · `e` edit · `d` make default · `Del` `x` remove · `t` test the connection |
+| **Gateways** | `Enter` the numbers of the selected protocol · `g` the charts of the flow of that node |
 
 **Forms.** `Tab` and `Shift+Tab` (or `↑ ↓` between fields) move through the fields, `Space` ticks a box, `←` `→` change an option, `Ctrl+s` sends and `Esc` cancels. The server's error (`code: message`) appears **inside** the form, which stays open. A block paste works in any text field (and so does AltGr, like `/` and `@` on an ABNT2 keyboard).
 
@@ -207,16 +208,52 @@ The list shows the profiles of `config.yml`, with the default (●) and the one 
 - A token typed in the form goes to the file **as typed** (`config.yml` is not encrypted) and the screen never draws it (it shows as dots); the form recommends the `token-file`.
 - The command `taba-cli profile`, with no subcommand, still opens the old profile screen ([20-cli.md](20-cli.md#profiles)); the Profiles tab replaces it.
 
+## Gateways
+
+The tab shows what each **gateway** ([39-gateway.md](39-gateway.md)) of each node is doing: the two AWS ports (SQS and SNS), AMQP and Kafka, each off by default. One row per **node and protocol**, read from `GET /nodes/{nodeId}/gateways` (one call per node, **per node**: a client connected to node A does not show up on node B).
+
+| Column | What it is |
+|---|---|
+| **Node** | the node that owns that port (the `*` marks the one in use); the id appears only on the first row of each node |
+| **Protocol** | `SQS`, `SNS`, `AMQP` or `KAFKA` |
+| **State** | `on` or `off`, which comes from the configuration of the node (`gateway.<protocol>.enabled`) |
+| **Port** | the port the node is **listening on** (SQS and SNS share theirs); empty while the gateway is off |
+| **Conn** | long connections open right now (AMQP and Kafka; SQS and SNS serve one call per connection) |
+| **Req** | calls the gateway made to the client API |
+| **Errors** | how many of those calls failed (red when it is not zero) |
+
+- **`Enter`** on a row opens the full numbers of that protocol on that node: besides what the table shows, the connections **accepted** (total), **closed** and **refused**. `Esc`, `Enter` or `q` close it.
+- **Off is not a failure.** A gateway that is off shows `off`, with no port and with zeros — it is a decision of the configuration, not a read that failed. A gateway that is on and was never used also shows zeros, and that is the truth.
+- **A node that does not answer** is not read (the interface does not even call it) and is named **under the table**, as in the Cluster tab; one that stopped answering after having answered keeps the last numbers, with the incomplete-read seal.
+- **The messages per protocol are not counted yet** (PRB-162): the route does not return `messagesIn`/`messagesOut`, and neither the table nor the charts invent zeros for them. The numbers of the same gateway on **another** node are others; adding them up is yours to do.
+- The `taba.gateway.*` metrics of Prometheus and OTLP count the same ([13-observability.md](13-observability.md)), for whoever wants history and alerts.
+
+### Charts of the flow
+
+**`g`** on a row opens the charts of the **node that row belongs to**, one line per protocol (`SQS`, `SNS`, `AMQP`, `KAFKA`), each with its own marker and color in the legend:
+
+| Chart | What it shows |
+|---|---|
+| **Connections** | the long connections open right now (AMQP and Kafka; SQS and SNS serve one call per connection) |
+| **Requests per second** | the calls the gateway made to the client API, from two consecutive readings |
+| **Errors per second** | how many of those calls failed, from two consecutive readings |
+
+- The lines are the protocols **of that node**: a client connected to node A does not show up on node B. A protocol that is off is still a line, at zero.
+- A counter that goes **down** is a node that restarted: the chart leaves a gap there and never draws a negative rate.
+- The history is only what was **sampled since the charts were opened** (every 5 s, the same interval as the Cluster charts), and the note under the chart says how much was collected. For longer history and for alerts, use `GET /metrics`.
+- The window, the freeze, the scale and the CSV export are the ones of every chart ([below](#charts-window-scale-and-export)); a node that never answered has nothing to chart, and `g` says so in the footer.
+- The reading of the node can fail after having answered: the charts keep the last numbers, with the **incomplete read** seal on the line above them.
+
 ## Charts: window, scale and export
 
-They apply to the charts of the node, of the cluster and of the topic.
+They apply to the charts of the node, of the cluster, of the topic and of the gateways.
 
 | Key | What it does |
 |---|---|
 | `+` · `-` | Larger · smaller window (1, 5, 15, 30 or 60 min, never above the retention) |
 | `Space` | Freezes the chart (and resumes) |
 | `z` | Automatic scale, or from zero |
-| `e` | Exports the visible series as CSV: opens a popup with the file name (`taba-<node>-<series>.csv` or `taba-<topic>-charts.csv`) and **never writes over an existing file** |
+| `e` | Exports the visible series as CSV: opens a popup with the file name (`taba-<node>-<series>.csv`, `taba-<topic>-charts.csv` or `taba-<node>-gateways.csv`) and **never writes over an existing file** |
 | `Enter` · `Esc` | Full screen · leave it |
 
 Each line has a name in the legend **and** its own marker, not just color. The title shows the current value. Rates come from counters: a counter that goes down (a restarted node) is a restart, never a negative rate. A partial reading (`partial`) is kept marked as such. The history is only what was sampled since the interface opened, and topic numbers come from the reading **of one node** when the server returns only that (PRB-059), so cluster totals may be below the real ones.

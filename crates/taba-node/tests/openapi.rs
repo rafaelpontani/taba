@@ -514,6 +514,12 @@ async fn the_answers_of_the_client_api_match_the_document() {
     .await;
     api.get("/nodes/{nodeId}/drain", "/nodes/nobody/drain", 404)
         .await;
+    api.get(
+        "/nodes/{nodeId}/gateways",
+        &format!("/nodes/{node_id}/gateways"),
+        200,
+    )
+    .await;
     api.get("/stats/topics", "/stats/topics", 200).await;
     api.get("/stats/topics/{topic}", "/stats/topics/orders", 200)
         .await;

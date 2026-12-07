@@ -9,7 +9,7 @@ use crate::tui::effect::Effect;
 use crate::tui::keymap::{self, Action, Scope};
 use crate::tui::model::{short_id, Menu, Modal, Model, Pane, Tab};
 use crate::tui::screens::cluster as cluster_screen;
-use crate::tui::screens::{profiles, tokens, topics};
+use crate::tui::screens::{gateways, profiles, tokens, topics};
 use crate::tui::update::dispatch;
 
 #[cfg(test)]
@@ -78,6 +78,7 @@ fn scope_of_tab(tab: Tab) -> Scope {
         Tab::Topics => Scope::Topics,
         Tab::Tokens => Scope::Tokens,
         Tab::Profiles => Scope::Profiles,
+        Tab::Gateways => Scope::Gateways,
     }
 }
 
@@ -114,6 +115,8 @@ pub fn open(m: &mut Model) -> Vec<Effect> {
             ),
             None => return refuse(m, "gate.no-node"),
         },
+        // A gateway is not managed from the client API: the only thing to open is what the row shows in full.
+        Tab::Gateways => return gateways::open_detail(m),
     };
     m.modal = Some(Modal::Menu(Menu {
         title,
@@ -136,6 +139,7 @@ pub fn gate(m: &Model, action: Action) -> Option<&'static str> {
         Tab::Tokens => tokens::gate(m, action),
         Tab::Profiles => None,
         Tab::Cluster => cluster_screen::gate(m, action).map(|g| g.key()),
+        Tab::Gateways => None,
     }
 }
 

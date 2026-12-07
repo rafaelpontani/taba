@@ -5,6 +5,7 @@ tab.cluster: "Cluster"
 tab.topics: "Tópicos"
 tab.tokens: "Tokens"
 tab.profiles: "Perfis"
+tab.gateways: "Gateways"
 
 frame.too-small: "O terminal tem %{width}x%{height}. O Taba precisa de pelo menos %{min_width}x%{min_height}: aumente a janela."
 
@@ -52,6 +53,28 @@ col.disk-free: "Disco livre"
 col.sync: "Sinc"
 col.requests: "Req"
 col.rejected: "429"
+col.protocol: "Protocolo"
+col.port: "Porta"
+col.connections: "Conex."
+col.errors: "Erros"
+
+# Aba Gateways (doc 34, seção 6.8). Um gateway desligado é uma decisão de `gateway.<protocol>.enabled`,
+# não uma leitura falha; um nó que não respondeu fica marcado abaixo da tabela, como na aba Cluster.
+gateways.empty: "O cluster não lista nenhum nó para mostrar."
+gateways.on: "ligado"
+gateways.off: "desligado"
+gateways.nodes.one: "%{n} linha"
+gateways.nodes.other: "%{n} linhas"
+gateway.accepted: "Aceitas, total"
+gateway.closed: "Fechadas"
+gateway.refused: "Recusadas"
+
+# Os gráficos dos gateways (`g`): as conexões, o fluxo e os erros de um nó, uma linha por protocolo. As mensagens
+# por segundo não estão aqui: o nó ainda não as conta (PRB-162).
+gateway-chart.connections: "Conexões"
+gateway-chart.flow: "Requisições por segundo"
+gateway-chart.errors: "Erros por segundo"
+gateway-screen-charts: "Gateways › %{name} · Gráficos"
 
 summary.members: "Membros"
 summary.quorum: "quórum"
@@ -482,6 +505,7 @@ keys.topics.delete: "Apagar o tópico e as mensagens dele"
 
 # Gráficos de uma fila (doc 34, TUI-MON-*, TUI-MSG-11).
 gate.topic-no-charts: "Um distribuidor não tem fila, então não há o que mostrar em gráfico."
+gate.gateway-no-charts: "O nó ainda não tem leitura do gateway para mostrar em gráfico."
 topic-chart.messages: "Mensagens"
 topic-chart.visible: "visíveis"
 topic-chart.invisible: "invisíveis"
@@ -554,6 +578,8 @@ hint.actions: "ações"
 hint.charts: "gráficos"
 keys.enter: "Abrir as ações do item, ou confirmar"
 keys.cluster.detail: "Detalhe do nó, ou o que uma condição significa"
+keys.gateways.detail: "Os números do protocolo selecionado"
+keys.gateways.charts: "Os gráficos dos gateways do nó selecionado"
 keys.profiles.use: "Conectar com o perfil"
 keys.topics.charts: "Abrir os gráficos do tópico"
 menu.hint: "↑↓ escolher · Enter executar · Esc fechar"

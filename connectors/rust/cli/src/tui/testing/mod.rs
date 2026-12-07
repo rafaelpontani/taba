@@ -72,6 +72,26 @@ pub fn nodes_json() -> String {
     )
 }
 
+/// `GET /nodes/{nodeId}/gateways`: SQS on and serving, the other three off (`gateway.*.enabled` false).
+pub fn gateways_json(node: &str) -> String {
+    gateways_json_at(node, 0, 340, 2)
+}
+
+/// The same gateways with the counters of the moment: `connections` open, and the totals of `requests` and
+/// `errors`, which the charts turn into a rate out of two consecutive readings.
+pub fn gateways_json_at(node: &str, connections: u64, requests: u64, errors: u64) -> String {
+    format!(
+        r#"{{"nodeId":"{node}","collectedAt":"2026-10-15T12:00:00.000Z","gateways":[{{"protocol":"sqs","enabled":true,"port":9324,"connections":{connections},"connectionsTotal":12,"connectionsClosed":11,"connectionsRefused":1,"requests":{requests},"errors":{errors}}},{{"protocol":"sns","enabled":false,"port":null,"connections":0,"connectionsTotal":0,"connectionsClosed":0,"connectionsRefused":0,"requests":0,"errors":0}},{{"protocol":"amqp","enabled":false,"port":null,"connections":0,"connectionsTotal":0,"connectionsClosed":0,"connectionsRefused":0,"requests":0,"errors":0}},{{"protocol":"kafka","enabled":false,"port":null,"connections":0,"connectionsTotal":0,"connectionsClosed":0,"connectionsRefused":0,"requests":0,"errors":0}}]}}"#
+    )
+}
+
+/// The same two nodes as [`nodes_json`], with the second one out.
+pub fn nodes_out_json() -> String {
+    format!(
+        r#"{{"collectedAt":"2026-10-15T12:00:00.000Z","membersVersion":7,"partial":false,"missingNodes":[],"items":[{{"nodeId":"{NODE_A}","self":true,"reachable":true,"state":"active","drainState":"active","version":"1.4.0","memberState":"active"}},{{"nodeId":"{NODE_B}","self":false,"reachable":false,"state":"active","drainState":"active","version":"1.4.0","memberState":"active"}}]}}"#
+    )
+}
+
 /// `GET /tokens`: one that never expires, one that expires in three days and one that already expired.
 pub fn tokens_json() -> &'static str {
     r#"{"items":[{"id":"0191f3a2-7c1e-7000-8000-00000000000a","name":"orders-app","permissions":["publish","consume"],"topicPrefixes":["orders."],"createdAt":"2026-10-01T10:00:00Z","expiresAt":null},{"id":"0191f3a2-7c1e-7000-8000-00000000000b","name":"billing","permissions":["admin"],"topicPrefixes":[],"createdAt":"2026-10-10T10:00:00Z","expiresAt":"2026-10-18T00:00:00Z"},{"id":"0191f3a2-7c1e-7000-8000-00000000000c","name":"old-batch","permissions":["consume"],"topicPrefixes":["batch.","etl."],"createdAt":"2026-09-01T10:00:00Z","expiresAt":"2026-10-01T00:00:00Z"}]}"#
@@ -253,6 +273,96 @@ impl Sim {
             .expect("the tab asks for the tokens")
             .clone();
         sim.answer(&call, ok(tokens_json()));
+        sim
+    }
+
+    /// A root session on the Gateways tab with the gateways of both nodes of [`nodes_json`] read.
+    pub fn on_gateways(lang: Lang) -> Sim {
+        let mut sim = Sim::root_with_status(lang);
+        sim.press('5');
+        sim.read_gateways(&nodes_json());
+        sim
+    }
+
+    /// Reads the list of nodes and then the gateways of each one that answered, as the tab does on its own.
+    /// Returns the nodes it asked about.
+    pub fn read_gateways(&mut self, list: &str) -> Vec<String> {
+        let is_nodes = |e: &&Effect| {
+            matches!(
+                e,
+                Effect::Call {
+                    call: ApiCall::Nodes,
+                    ..
+                }
+            )
+        };
+        // The list of nodes is read on the first tick of the session, which may be before this tab opens.
+        let nodes = self
+            .tick(1_000)
+            .iter()
+            .find(is_nodes)
+            .or_else(|| self.log.iter().find(is_nodes))
+            .cloned()
+            .expect("the tab reads the list of nodes");
+        self.answer(&nodes, ok(list));
+        let effects = self.tick(2_000);
+        let mut asked = Vec::new();
+        for effect in &effects {
+            let Effect::Call {
+                call: ApiCall::Gateways(node),
+                ..
+            } = effect
+            else {
+                continue;
+            };
+            asked.push(node.clone());
+            self.answer(effect, ok(&gateways_json(node)));
+        }
+        asked
+    }
+
+    /// The charts of the gateways of the first node, opened with `g`, after five readings 5 s apart with the
+    /// counters of SQS moving (the node has 3 connections open, and 20 requests and 0.2 errors per second).
+    pub fn on_gateway_charts(lang: Lang) -> Sim {
+        let mut sim = Sim::on_gateways(lang);
+        sim.press('g');
+        for (step, now) in [7_000u64, 12_000, 17_000, 22_000, 27_000]
+            .into_iter()
+            .enumerate()
+        {
+            let asked: Vec<Effect> = sim
+                .tick(now)
+                .into_iter()
+                .filter(|e| {
+                    matches!(
+                        e,
+                        Effect::Call {
+                            call: ApiCall::Gateways(_),
+                            ..
+                        }
+                    )
+                })
+                .collect();
+            for effect in asked {
+                let Effect::Call {
+                    call: ApiCall::Gateways(node),
+                    ..
+                } = &effect
+                else {
+                    continue;
+                };
+                let step = step as u64;
+                sim.answer(
+                    &effect,
+                    ok(&gateways_json_at(
+                        &node.clone(),
+                        3,
+                        440 + step * 100,
+                        3 + step,
+                    )),
+                );
+            }
+        }
         sim
     }
 

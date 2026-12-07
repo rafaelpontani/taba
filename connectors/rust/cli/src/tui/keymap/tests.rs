@@ -18,6 +18,7 @@ fn no_key_is_bound_twice_in_the_same_scope() {
         Scope::Tokens,
         Scope::Topics,
         Scope::Profiles,
+        Scope::Gateways,
     ] {
         let mut seen: Vec<(Key, Action)> = Vec::new();
         for b in BINDINGS.iter().filter(|b| b.scope == scope) {
@@ -43,6 +44,9 @@ fn a_screen_may_shadow_only_the_global_keys_listed_here() {
         (Key::Char('g'), Scope::Topics),
         // Inside a topic, reading and publishing matter more than pausing or refreshing.
         (Key::Code(KeyCode::Enter), Scope::Monitor),
+        // On the Gateways tab `Enter` opens the numbers of the selected protocol and `g` its charts.
+        (Key::Code(KeyCode::Enter), Scope::Gateways),
+        (Key::Char('g'), Scope::Gateways),
         (Key::Char('p'), Scope::Messages),
         (Key::Char('r'), Scope::Messages),
     ];

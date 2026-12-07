@@ -1075,3 +1075,80 @@ fn the_messages_of_a_topic() {
     sim.press('x');
     snapshot("messages-distributor-en-US-80x24", &render(&sim.m, 80, 24));
 }
+
+/// TUI: TUI-FRM-02
+#[test]
+fn the_gateways_tab_in_both_sizes_and_languages() {
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let mut sim = Sim::on_gateways(lang);
+        let screen = render(&sim.m, 80, 24);
+        assert!(
+            screen.contains("SQS") && screen.contains("KAFKA"),
+            "every protocol has a row: {screen}"
+        );
+        assert!(
+            screen.contains(&short_id(NODE_A)) && screen.contains(&short_id(NODE_B)),
+            "every node has its rows: {screen}"
+        );
+        snapshot(&format!("gateways-{code}-80x24"), &screen);
+        snapshot(&format!("gateways-{code}-120x40"), &render(&sim.m, 120, 40));
+        // A row that is not the first of its node keeps the marker of the selection.
+        sim.code(KeyCode::Down);
+        snapshot(
+            &format!("gateways-row-{code}-80x24"),
+            &render(&sim.m, 80, 24),
+        );
+        // The full numbers of one protocol, which the table has no room for.
+        sim.code(KeyCode::Enter);
+        snapshot(
+            &format!("gateways-detail-{code}-80x24"),
+            &render(&sim.m, 80, 24),
+        );
+    }
+    // A node whose gateway could not be read is named under the table, as in the Cluster tab.
+    let mut sim = Sim::on_gateways(Lang::EnUs);
+    sim.m.gateways.read(NODE_B).fail(
+        2_000,
+        crate::tui::model::Fail {
+            status: 502,
+            code: "forward.bad-gateway".to_owned(),
+            message: "the node did not answer".to_owned(),
+            request_id: None,
+            retry_after: None,
+            required: None,
+        },
+        5_000,
+    );
+    snapshot("gateways-partial-en-US-80x24", &render(&sim.m, 80, 24));
+}
+
+/// TUI: UC-CLI-054
+#[test]
+fn the_gateway_charts_in_both_sizes_and_languages() {
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let mut sim = Sim::on_gateway_charts(lang);
+        let screen = render(&sim.m, 80, 24);
+        assert!(
+            screen.contains("SQS") && screen.contains("KAFKA"),
+            "every protocol is a line of the chart: {screen}"
+        );
+        snapshot(&format!("gateway-charts-{code}-80x24"), &screen);
+        snapshot(
+            &format!("gateway-charts-{code}-120x40"),
+            &render(&sim.m, 120, 40),
+        );
+        // The rate of the flow, and the chart on the whole screen.
+        sim.code(KeyCode::Down);
+        snapshot(
+            &format!("gateway-charts-flow-{code}-80x24"),
+            &render(&sim.m, 80, 24),
+        );
+        sim.code(KeyCode::Enter);
+        snapshot(
+            &format!("gateway-charts-full-{code}-80x24"),
+            &render(&sim.m, 80, 24),
+        );
+    }
+}
