@@ -1,9 +1,9 @@
 ---
 title: Topic types
-summary: Queue, distributor, volatile queue and FIFO queue — what each one does, how it is created, how it behaves, what changes on the ring, and how to choose.
+summary: Queue, distributor, volatile queue and FIFO queue — what each one does, how it is created, how it behaves, what changes on the ring, and how to choose among them and the stream.
 type: explanation
 status: stable
-verified-on: 2026-12-02 @ f13faa3
+verified-on: 2026-12-07 @ feed895
 sources: [crates/taba-node/src/core/topic, crates/taba-node/src/engine/topics, crates/taba-node/src/engine/messages, crates/taba-node/src/cluster/volatile, crates/taba-node/src/http/topics]
 ---
 
@@ -11,9 +11,9 @@ sources: [crates/taba-node/src/core/topic, crates/taba-node/src/engine/topics, c
 
 > Read first: [03-concepts.md](03-concepts.md). Read next: [10-publishing.md](10-publishing.md) and [12-delivery.md](12-delivery.md).
 
-## Two types and two attributes
+## Three types and two attributes
 
-The topic's `type` field has only two values. The **FIFO queue** and the **volatile queue** are **attributes** of a queue, not separate types:
+The topic's `type` field has three values: `queue`, `distributor` and `stream`. The **FIFO queue** and the **volatile queue** are **attributes** of a queue, not separate types:
 
 | Name | Acronym | In the API | In one sentence |
 |---|---|---|---|
@@ -21,8 +21,9 @@ The topic's `type` field has only two values. The **FIFO queue** and the **volat
 | **Distributor topic** | DT | `type: "distributor"` | **Stores nothing**: copies each publication to the queues whose name starts with one of its prefixes |
 | **Volatile queue** | QTV | `queue` + `volatile: true` | A queue that **disappears by itself** if it is left without a consumer |
 | **FIFO queue** | QTF | `queue` + `fifo: true` | A queue that delivers each **group** in order, one message at a time, and deduplicates publications |
+| **Stream topic** | — | `type: "stream"` | A partitioned, replicated **log** read by offset: a record stays after it is read and each consumer group keeps its own position |
 
-QT is the analogue of Amazon SQS and DT is the analogue of Amazon SNS. They are analogues, **not** equivalents: DT has no subscribers or delivery protocols (e-mail, HTTP); it only copies to queues.
+QT is the analogue of Amazon SQS and DT is the analogue of Amazon SNS. They are analogues, **not** equivalents: DT has no subscribers or delivery protocols (e-mail, HTTP); it only copies to queues. The **stream** is the analogue of a Kafka topic, and Kafka clients use it through the [Kafka gateway](39-gateway.md#kafka). This document covers queues and distributors; the stream has its own: [53-streams.md](53-streams.md).
 
 ## How to choose
 
@@ -32,6 +33,7 @@ QT is the analogue of Amazon SQS and DT is the analogue of Amazon SNS. They are 
 | Several systems to receive the same event | **Distributor** + one queue per system (name with the prefix) |
 | A reply queue for an ephemeral consumer, which I do not want to clean up | **Volatile queue** (can be created by the `GET` itself) |
 | Keep the order of events of the same entity (an order, a customer) and avoid duplicates | **FIFO queue**, with the entity's `groupId` |
+| Keep a history that several consumer groups read, each at its own position, or use Kafka clients | **Stream** ([53-streams.md](53-streams.md)) |
 
 ![How to choose the topic type](../diagrams/img/en-US/topic-decision.svg)
 

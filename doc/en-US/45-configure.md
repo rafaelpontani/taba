@@ -1,9 +1,9 @@
 ---
 title: Configure
-summary: Where the configuration of a node lives (file, environment variables, the chart's config), the keys almost everyone sets, and short recipes - tokens, the S3 backup, the SQS/SNS and AMQP gateways and OTLP metrics.
+summary: Where the configuration of a node lives (file, environment variables, the chart's config), the keys almost everyone sets, and short recipes - tokens, the S3 backup, the SQS/SNS, AMQP and Kafka gateways and OTLP metrics.
 type: guide
 status: stable
-verified-on: 2026-12-03 @ a5d95b8
+verified-on: 2026-12-07 @ feed895
 sources: [crates/taba-node/src/config/params/mod.rs, crates/taba-node/src/config/mod.rs, deploy/helm/taba/values.yaml]
 ---
 
@@ -77,12 +77,18 @@ backup:
 
 On AWS the credentials come from the default chain (variables, profile, role). With SeaweedFS, MinIO or another compatible S3, add `backup.s3.endpoint`, `access-key` and `secret-key`. The S3 must honor conditional writes (Garage does not). On Kubernetes, `backup.s3.*` in the chart ([34-helm-chart.md](34-helm-chart.md#s3-backup-doc-33)).
 
-### Applications written for SQS, SNS or RabbitMQ
+### Applications written for SQS, SNS, RabbitMQ or Kafka
 
-The gateways serve the AWS SDKs (SQS and SNS, port 9324) and the RabbitMQ clients (AMQP 0-9-1, port 5672) on the same messages ([39-gateway.md](39-gateway.md)):
+The gateways serve the AWS SDKs (SQS and SNS, port 9324), the RabbitMQ clients (AMQP 0-9-1, port 5672) and the Kafka clients (port 9092, over [stream topics](53-streams.md)) on the same messages ([39-gateway.md](39-gateway.md)):
 
 ```bash
 TABA_GATEWAY_SQS_ENABLED=true TABA_GATEWAY_SNS_ENABLED=true TABA_GATEWAY_AMQP_ENABLED=true taba
+```
+
+The Kafka gateway also needs the address the clients reach (the load balancer in front of the nodes), because every node gives it as the one broker; the client authenticates with SASL/PLAIN and a Taba token ([39-gateway.md](39-gateway.md#kafka)):
+
+```bash
+TABA_GATEWAY_KAFKA_ENABLED=true TABA_GATEWAY_KAFKA_ADVERTISED_ADDRESS=taba.example.com:9092 taba
 ```
 
 The tutorial [From SQS and RabbitMQ](52-tutorial-from-sqs-and-rabbitmq.md) shows the change on the application's side.

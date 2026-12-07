@@ -1,9 +1,9 @@
 ---
 título: Configurar
-resumo: Onde fica a configuração de um nó (arquivo, variáveis de ambiente, o config do chart), as chaves que quase todo mundo ajusta e receitas curtas - tokens, backup em S3, os gateways SQS/SNS e AMQP e métricas por OTLP.
+resumo: Onde fica a configuração de um nó (arquivo, variáveis de ambiente, o config do chart), as chaves que quase todo mundo ajusta e receitas curtas - tokens, backup em S3, os gateways SQS/SNS, AMQP e Kafka e métricas por OTLP.
 tipo: guia
 status: estável
-verificado-em: 2026-12-03 @ a5d95b8
+verificado-em: 2026-12-07 @ feed895
 fontes: [crates/taba-node/src/config/params/mod.rs, crates/taba-node/src/config/mod.rs, deploy/helm/taba/values.yaml]
 ---
 
@@ -77,12 +77,18 @@ backup:
 
 Na AWS as credenciais vêm da cadeia padrão (variáveis, perfil, papel). Com SeaweedFS, MinIO ou outro S3 compatível, acrescente `backup.s3.endpoint`, `access-key` e `secret-key`. O S3 precisa honrar escritas condicionais (o Garage não honra). No Kubernetes, `backup.s3.*` no chart ([34-chart-helm.md](34-chart-helm.md#backup-em-s3-doc-33)).
 
-### Aplicações escritas para SQS, SNS ou RabbitMQ
+### Aplicações escritas para SQS, SNS, RabbitMQ ou Kafka
 
-Os gateways atendem os SDKs da AWS (SQS e SNS, porta 9324) e os clientes RabbitMQ (AMQP 0-9-1, porta 5672) sobre as mesmas mensagens ([39-gateway.md](39-gateway.md)):
+Os gateways atendem os SDKs da AWS (SQS e SNS, porta 9324), os clientes RabbitMQ (AMQP 0-9-1, porta 5672) e os clientes Kafka (porta 9092, sobre os [tópicos stream](53-streams.md)) sobre as mesmas mensagens ([39-gateway.md](39-gateway.md)):
 
 ```bash
 TABA_GATEWAY_SQS_ENABLED=true TABA_GATEWAY_SNS_ENABLED=true TABA_GATEWAY_AMQP_ENABLED=true taba
+```
+
+O gateway Kafka precisa também do endereço que os clientes alcançam (o balanceador na frente dos nós), porque todo nó o informa como o único broker; o cliente se autentica com SASL/PLAIN e um token do Taba ([39-gateway.md](39-gateway.md#kafka)):
+
+```bash
+TABA_GATEWAY_KAFKA_ENABLED=true TABA_GATEWAY_KAFKA_ADVERTISED_ADDRESS=taba.example.com:9092 taba
 ```
 
 O tutorial [Vindo do SQS e do RabbitMQ](52-tutorial-vindo-do-sqs-e-rabbitmq.md) mostra a mudança do lado da aplicação.

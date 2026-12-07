@@ -3,7 +3,7 @@ título: Conceitos
 resumo: O modelo mental do Taba em uma página — nó, cluster, tópico, mensagem, bloco, anel, quórum, invisibilidade, ack — cada termo definido uma vez, com o link do detalhe.
 tipo: explicação
 status: estável
-verificado-em: 2026-10-13 @ 71183b9
+verificado-em: 2026-12-07 @ feed895
 fontes: [crates/taba-node/src/core, crates/taba-node/src/engine, crates/taba-node/src/cluster]
 ---
 
@@ -13,7 +13,7 @@ Este é o vocabulário mínimo para ler o resto da documentação. Cada termo é
 
 ## Em uma frase
 
-Aplicações **publicam mensagens** em **tópicos**; o Taba as guarda em vários **nós** de um **cluster** (espalhando-as por um **anel de hash**), entrega cada uma a **um consumidor** e a apaga quando o consumidor a **confirma**; se ele não confirmar a tempo, a mensagem volta.
+Aplicações **publicam mensagens** em **tópicos**; o Taba as guarda em vários **nós** de um **cluster** (espalhando-as por um **anel de hash**), entrega cada uma a **um consumidor** e a apaga quando o consumidor a **confirma**; se ele não confirmar a tempo, a mensagem volta. Os **streams** são o outro modelo, no estilo do Kafka: os registros ficam num log particionado depois de lidos, e cada leitor guarda a sua posição ([53-streams.md](53-streams.md)).
 
 ## Quem é quem
 
@@ -29,9 +29,10 @@ Aplicações **publicam mensagens** em **tópicos**; o Taba as guarda em vários
 
 | Termo | O que é |
 |---|---|
-| **Tópico** | Canal nomeado. Tem **tipo**: **fila** (`queue`) ou **distribuidor** (`distributor`). Tem um `id` (GUID v7) que identifica a "encarnação": recriar o mesmo nome gera outro `id`. |
+| **Tópico** | Canal nomeado. Tem **tipo**: **fila** (`queue`), **distribuidor** (`distributor`) ou **stream** (`stream`). Tem um `id` (GUID v7) que identifica a "encarnação": recriar o mesmo nome gera outro `id`. |
 | **Fila** | Tópico que guarda mensagens e as entrega, uma para cada consumidor. Pode ser **volátil** (some sozinha se ficar sem consumidor) e/ou **FIFO** (ordem por grupo). |
 | **Distribuidor** | Tópico que **não guarda** mensagens: copia cada publicação para as filas cujo nome começa com um dos seus **prefixos**. |
+| **Stream** | Tópico que guarda um log particionado e replicado: cada registro tem um **offset** na sua **partição** e fica depois de lido; cada **grupo de consumidores** guarda a sua posição. Os clientes Kafka o usam pelo gateway Kafka ([53-streams.md](53-streams.md)). |
 | **Mensagem** | Um corpo (bytes, normalmente JSON) mais metadados: `id` (GUID v7, ordenável no tempo), `contentType`, `publishedAt` e, quando entregue, `deliveryCount`, `invisibleUntil` e `receiptToken`. |
 | **Dead-letter** | Fila `{fila}-dead-letter`, criada com cada fila, para onde vai a mensagem que atinge o limite de entregas sem ack. |
 | **Token** | Credencial da API de cliente, com permissões e prefixos de tópico. O **token raiz** tem acesso total. |
@@ -92,6 +93,7 @@ Detalhes em [15-api-visao-geral.md](15-api-visao-geral.md). Os gateways opcionai
 | O anel, os blocos e os papéis | [06-anel-e-replicacao.md](06-anel-e-replicacao.md) |
 | Como o cluster entra, falha e volta | [07-cluster.md](07-cluster.md) |
 | Os tipos de tópico | [09-topicos.md](09-topicos.md) |
+| Streams (logs particionados, grupos de consumidores) | [53-streams.md](53-streams.md) |
 | Publicar e entregar | [10-publicacao.md](10-publicacao.md), [12-entrega.md](12-entrega.md) |
 
 ## Fontes e provas

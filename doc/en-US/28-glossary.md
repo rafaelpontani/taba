@@ -3,7 +3,7 @@ title: Glossary
 summary: The project's terms in alphabetical order, each with a short definition and the link to the document that explains it.
 type: reference
 status: stable
-verified-on: 2026-10-14 @ efeb47a
+verified-on: 2026-12-07 @ feed895
 sources: [crates/taba-node/src, doc/pt-BR]
 ---
 
@@ -37,7 +37,8 @@ sources: [crates/taba-node/src, doc/pt-BR]
 | **Cluster certificate** | `.crt`/`.key` pair equal on all nodes, used in the mutual TLS of the cluster port | [14](14-security.md) |
 | **Commit** | Phase 2 of the protocol: makes effective what the register left pending | [10](10-publishing.md) |
 | **Condition** | Item of the list returned by `/health/cluster` or by the topic metrics (e.g. `under-replicated`, `backlog`) | [13](13-observability.md) |
-| **Connector** | A Taba client library in a language (today Rust and C#) | [21](21-connectors.md) |
+| **Connector** | A Taba client library in a language (Rust, C#, Java, Python, Node.js, Go, PHP and Ruby) | [21](21-connectors.md) |
+| **Consumer group** | Of a stream: readers that share its partitions, each partition leased to one of them, with the position (offset) the group confirmed | [53](53-streams.md#consumer-groups) |
 | **Coordinator** | The node that received the client's call (or that drives a membership change) | [10](10-publishing.md), [07](07-cluster.md) |
 | **`contentType`** | Immutable metadata of the message: the `Content-Type` of the publication | [16](16-client-api.md) |
 
@@ -76,6 +77,7 @@ sources: [crates/taba-node/src, doc/pt-BR]
 
 | Term | Meaning | Detail |
 |---|---|---|
+| **Gateway** | A part of the node that speaks the wire protocol of another system (SQS, SNS, AMQP 0-9-1, Kafka) and turns each call into a client API call, so those clients run unchanged | [39](39-gateway.md) |
 | **Group (`groupId`)** | Label of the message: in FIFO it defines the order; in the other queues, fair delivery | [09](09-topics.md), [12](12-delivery.md) |
 | **GUID v7** | The format of all identifiers (message, topic, token, node): sortable by time | [15](15-api-overview.md) |
 
@@ -123,6 +125,7 @@ sources: [crates/taba-node/src, doc/pt-BR]
 
 | Term | Meaning | Detail |
 |---|---|---|
+| **Offset** | The position of a record in a stream partition; a consumer group keeps the offset it has confirmed | [53](53-streams.md) |
 | **`operationId`** | GUID v7 of a two-phase operation; the three phases carry it and are idempotent by it | [18](18-cluster-api.md) |
 | **Overflow** | Move of messages from memory to disk when `memory.limit` is reached | [08](08-storage.md) |
 
@@ -130,6 +133,7 @@ sources: [crates/taba-node/src, doc/pt-BR]
 
 | Term | Meaning | Detail |
 |---|---|---|
+| **Partition** | One of the ordered, replicated logs a stream is split into; the key of a record (murmur2) picks it | [53](53-streams.md#partitions-and-keys) |
 | **Port (client / cluster / operations)** | The node's three ports | [04](04-architecture.md) |
 | **Prefix** | Of the distributor: names of destination queues. Of the token: topics it reaches | [09](09-topics.md), [14](14-security.md) |
 | **Primary / secondary / tertiary** | The nodes responsible for a block, in order along the ring; the primary is the delivery owner | [06](06-ring-and-replication.md) |
@@ -160,6 +164,7 @@ sources: [crates/taba-node/src, doc/pt-BR]
 |---|---|---|
 | **Secrets folder** | Created by `taba init`: cluster certificates (`tls/`) and root token (`root-token`) | [14](14-security.md) |
 | **Single writer** | Every write to a SQLite database goes through a single command queue | [04](04-architecture.md), [08](08-storage.md) |
+| **Stream** | A topic that keeps a partitioned, replicated log read by offset, in the style of Kafka | [53](53-streams.md) |
 | **Synchronization** | What a new node does when it joins: load of topics and blocks, replay of the event database, final check | [07](07-cluster.md) |
 
 ## T
@@ -170,7 +175,7 @@ sources: [crates/taba-node/src, doc/pt-BR]
 | **Tag** | Key/value pair of a topic, for telemetry only | [13](13-observability.md) |
 | **Access token** | `tb_<id>.<secret>` credential with permissions and prefixes | [14](14-security.md) |
 | **Root token** | Configuration secret with full access; the only one that manages tokens | [14](14-security.md) |
-| **Topic** | A named channel: queue or distributor | [09](09-topics.md) |
+| **Topic** | A named channel: queue, distributor or stream | [09](09-topics.md), [53](53-streams.md) |
 | **Topic `id`** | GUID v7 generated at creation: identifies the "incarnation" (recreating the name generates another) and positions the manager | [09](09-topics.md) |
 | **Topic database** | `<topic>/_topic.db`: local SQLite with the `messages` table (what is on disk) | [08](08-storage.md) |
 | **`ttl`** | Message lifetime per queue (default 14 days); once expired, it is discarded (does not go to the dead-letter) | [12](12-delivery.md) |
