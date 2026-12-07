@@ -11,7 +11,7 @@
     <RootNamespace>Taba</RootNamespace>
     <PackageId>Taba.Client.Abstractions</PackageId>
     <Version>0.1.0</Version>
-    <Description>Interfaces and models of the Taba C# connector, the clustered message queue.</Description>
+    <Description>Interfaces and models of the Taba C# connector for the clustered messaging system Taba.</Description>
     <Authors>Taba</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

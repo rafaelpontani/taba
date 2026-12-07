@@ -10,7 +10,7 @@
     <RootNamespace>Taba</RootNamespace>
     <PackageId>Taba.Client</PackageId>
     <Version>0.1.0</Version>
-    <Description>Taba C# connector, the clustered message queue.</Description>
+    <Description>Taba C# connector: queues, FIFO, pub/sub and Kafka-style streams of the clustered messaging system Taba.</Description>
     <Authors>Taba</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

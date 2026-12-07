@@ -56,7 +56,7 @@ function editLink({ filePath }: { filePath: string }) {
 
 export default defineConfig({
   title: 'Taba',
-  description: 'Messaging (queues, FIFO and pub/sub) that scales and manages itself, from a single Docker image.',
+  description: 'Messaging (queues, FIFO, pub/sub and Kafka-style streams) that scales and manages itself, from a single Docker image. Run your SQS, SNS, RabbitMQ and Kafka clients unchanged.',
   base: '/taba/',
   srcDir: '..',
   srcExclude,
@@ -80,7 +80,7 @@ export default defineConfig({
     'pt-BR': {
       label: 'Português (Brasil)',
       lang: 'pt-BR',
-      description: 'Mensageria (filas, FIFO e pub/sub) que escala e se administra sozinha, numa única imagem Docker.',
+      description: 'Mensageria (filas, FIFO, pub/sub e streams no estilo Kafka) que escala e se administra sozinha, numa única imagem Docker. Rode seus clients de SQS, SNS, RabbitMQ e Kafka sem mudar o código.',
       themeConfig: { nav: nav('pt-BR'), sidebar: sidebar('pt-BR'), ...pt },
     },
   },
