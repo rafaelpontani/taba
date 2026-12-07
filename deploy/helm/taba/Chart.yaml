@@ -1,10 +1,10 @@
 apiVersion: v2
 name: taba
-description: Taba — fila de mensagens distribuída (cluster com quórum, replicação e backup opcional em S3)
+description: Taba — self-hosted, horizontally scalable messaging cluster (queues, FIFO, pub/sub, Kafka-style streams, plus SQS/SNS/AMQP/Kafka gateways) with quorum replication and optional S3 backup
 type: application
 version: 0.1.0
-# Tag da imagem rafaelpontani/taba usada quando `image.tag` está vazio. `0.1` é o ponteiro seguro (doc 27).
+# Image tag of rafaelpontani/taba used when `image.tag` is empty. `0.1` is the safe pointer (doc 27).
 appVersion: "0.1"
 kubeVersion: ">=1.27.0-0"
 home: https://github.com/rafaelpontani/taba
-keywords: [taba, queue, messaging, cluster]
+keywords: [taba, queue, messaging, streams, kafka, amqp, cluster]
