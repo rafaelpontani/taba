@@ -4,7 +4,7 @@ Gem::Specification.new do |spec|
   spec.name          = 'taba-client'
   spec.version       = Taba::VERSION
   spec.authors       = ['Taba']
-  spec.summary       = 'The Ruby client of Taba'
+  spec.summary       = 'The Ruby client of Taba, the messaging cluster with queues, FIFO, pub/sub and Kafka-style streams'
   spec.description   = 'The nine operations of the Taba client API, subscribe, consuming with a handler (with automatic ' \
                        'renewal of the invisibility) and the call retries of the common contract. No dependencies.'
   spec.homepage      = 'https://github.com/rafaelpontani/taba'

@@ -1,6 +1,6 @@
 [package]
 name = "taba-client"
-description = "The Taba Rust connector: its own HTTP/1.1, TLS through rustls and a minimal JSON reader."
+description = "The Rust connector of Taba, the self-hosted messaging cluster: queues, FIFO, pub/sub and Kafka-style streams (partitions, offsets, consumer groups). Its own HTTP/1.1, TLS through rustls."
 version = "0.1.0"
 edition = "2021"
 license.workspace = true

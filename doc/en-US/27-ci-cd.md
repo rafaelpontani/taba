@@ -3,8 +3,8 @@ title: CI/CD and releases
 summary: How the repository is validated and published — the GitHub Actions workflows, the order of the release (nothing public before everything is green), automatic versioning (semantic-release, candidates and finals), floating tags by digest, publishing to Docker Hub, GHCR, crates.io and nuget.org, and how anyone verifies that an artifact came out of this pipeline.
 type: reference
 status: stable
-verified-on: 2026-12-03 @ a5d95b8
-sources: [.github/workflows, .github/actions/node-binary, .github/scripts/set-version.sh, .github/scripts/package-connectors.sh, .github/scripts/pinned-deps.sh, .github/dependabot.yml, .releaserc.json, .github/actions/registry-login, .github/actions/provenance, Dockerfile, Dockerfile.ci, connectors/csharp/Directory.Build.props, connectors/rust/Cargo.toml, SECURITY.md, .clusterfuzzlite, crates/taba-node/fuzz, site/package.json, connectors/examples/run.sh]
+verified-on: 2026-12-08 @ b7d99b0
+sources: [.github/workflows, .github/actions/node-binary, .github/scripts/set-version.sh, .github/scripts/package-connectors.sh, .github/scripts/pinned-deps.sh, .github/dependabot.yml, .releaserc.json, .github/actions/registry-login, .github/actions/provenance, Dockerfile, Dockerfile.ci, connectors/csharp/Directory.Build.props, connectors/rust/Cargo.toml, SECURITY.md, .clusterfuzzlite, crates/taba-node/fuzz, site/package.json, connectors/examples/run.sh, docker/hub]
 ---
 
 # CI/CD and releases
@@ -61,6 +61,7 @@ feature/*  ── PR ──▶ ci.yml: build + tests (nothing is published, no t
 | `release.yml` | The release (below) |
 | `scorecard.yml` | `ossf/scorecard-action`; the result goes to the Security tab and to the README badge |
 | `vulnerabilities.yml` | `.github/scripts/vulnerabilities.sh` every day on `main` and `release`: an advisory published after the merge fails the run (GitHub notifies it) before the next Scorecard scan |
+| `registry-descriptions.yml` | **Registry descriptions**: on a push to `main` that changes `docker/hub/` (and by hand), writes the short description and the overview of `rafaelpontani/taba` and `rafaelpontani/taba-cli` on Docker Hub from `docker/hub/taba.md` and `docker/hub/taba-cli.md` (D348) |
 | `fuzzing.yml` | ClusterFuzzLite (`.clusterfuzzlite/`): builds the targets of `crates/taba-node/fuzz` with AddressSanitizer and fuzzes them; `code-change` on pull requests, `batch` every day on `main` ([below](#fuzzing)) |
 | `docs-site.yml` | **Documentation site**: on a push to `main` that changes what the site is built from, and by hand, builds `site/` and publishes it to GitHub Pages ([below](#documentation-site)) |
 | `codeql.yml` | CodeQL for `rust`, `csharp` and `actions`, all with `build-mode: none` (independent of the build toolchains); test code (`tests.rs`, `tests/`, `testing/`) is left out by `.github/codeql/codeql-config.yml`, because its panic messages print fake tokens that the `cleartext-logging` query reports as secrets |
@@ -144,7 +145,7 @@ Only the **fixed** tag (`vX.Y.Z`, `vX.Y.Z-rc.N`) is immutable. The floating ones
 
 | Destination | What | How | Turned on when |
 |---|---|---|---|
-| Docker Hub | `rafaelpontani/taba`, `rafaelpontani/taba-cli` | Secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` | Always |
+| Docker Hub | `rafaelpontani/taba`, `rafaelpontani/taba-cli` | Secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (scope **Read, Write, Delete**: with Read & Write the images are pushed but `registry-descriptions.yml` cannot change the descriptions) | Always |
 | GHCR | `ghcr.io/rafaelpontani/taba`, `taba-cli` and `charts/taba` | `GITHUB_TOKEN` (`packages: write`) | Always |
 | GitHub Release | Binaries, packages (including the files of the connectors without a registry, D70.3, and the jar of the OMB driver, D243), chart, `SHA256SUMS` | `GITHUB_TOKEN` | Always |
 | crates.io | `taba-client`, then `taba-cli` | Trusted Publishing (`rust-lang/crates-io-auth-action`); the first publish of each crate uses the `CARGO_REGISTRY_TOKEN` secret | Variable `PUBLISH_CRATES=true` |
@@ -322,6 +323,6 @@ The script currently checks the `doc/pt-BR` folder (the Portuguese keys `resumo`
 
 ## Sources and evidence
 
-- `.github/workflows/{ci,build-server,build-connector-rust,build-connector-csharp,contract-connectors,contract-gateway,contract-gateway-broker,release,scorecard,codeql,vulnerabilities,fuzzing,docs-site}.yml`, `.github/codeql/codeql-config.yml`, `.clusterfuzzlite/`, `crates/taba-node/fuzz/`, `.github/actions/node-binary/action.yml`, `.github/scripts/set-version.sh`, `.github/scripts/package-connectors.sh`, `.github/dependabot.yml`, `.releaserc.json`, `.github/actions/{registry-login,provenance}/action.yml`, `Dockerfile`, `Dockerfile.ci`, `connectors/csharp/Directory.Build.props`, `connectors/rust/{Cargo.toml,client/Cargo.toml,cli/Cargo.toml}`, `SECURITY.md`.
-- Decisions: D159 to D163, D226 to D228, D269 ([30-decisions.md](30-decisions.md)).
+- `.github/workflows/{ci,build-server,build-connector-rust,build-connector-csharp,contract-connectors,contract-gateway,contract-gateway-broker,release,scorecard,codeql,vulnerabilities,fuzzing,docs-site,registry-descriptions}.yml`, `.github/codeql/codeql-config.yml`, `.clusterfuzzlite/`, `crates/taba-node/fuzz/`, `.github/actions/node-binary/action.yml`, `.github/scripts/set-version.sh`, `.github/scripts/package-connectors.sh`, `docker/hub/`, `.github/dependabot.yml`, `.releaserc.json`, `.github/actions/{registry-login,provenance}/action.yml`, `Dockerfile`, `Dockerfile.ci`, `connectors/csharp/Directory.Build.props`, `connectors/rust/{Cargo.toml,client/Cargo.toml,cli/Cargo.toml}`, `SECURITY.md`.
+- Decisions: D159 to D163, D226 to D228, D269, D348 ([30-decisions.md](30-decisions.md)).
 - Use cases: there are no pipeline `UC-` cases; validation is `docker/validate.sh` ([25-testing.md](25-testing.md)).
