@@ -142,9 +142,17 @@ async function amqpCall(fn) {
 }
 
 // A synchronous call after an asynchronous one (ack, nack, publish without confirms), so that a channel the broker closed in
-// the meantime shows up on this line and not on the next one.
+// the meantime shows up on this line and not on the next one. It uses the channel of the call and never opens another: when
+// the broker's close arrived first, channel() would open a new one, the check would work there and the error would be lost
+// (KI-043).
 async function barrier() {
-  await amqpCall(async () => (await channel()).checkExchange('amq.direct'));
+  const ch = STATE.ch;
+  if (!ch) { await channel(); return; }
+  if (STATE.connClosed || STATE.chClosed) {
+    await amqpCall(async () => { throw STATE.connError || STATE.chError || new Error('the channel is closed'); });
+    return;
+  }
+  await amqpCall(async () => ch.checkExchange('amq.direct'));
 }
 
 // ---- the scenario language -------------------------------------------------------------------------------------------
