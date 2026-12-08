@@ -3,7 +3,7 @@ title: Client API
 summary: Route-by-route manual of the API that applications use — topics, messages (publish, consume, invisibility, ack, prune), tokens, who the token is, the nodes and the statistics, and the cluster and node operations for the root token — with parameters, DTOs, statuses and examples.
 type: reference
 status: stable
-verified-on: 2026-12-05
+verified-on: 2026-12-07
 sources: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, crates/taba-node/src/http/tokens, crates/taba-node/src/http/auth, crates/taba-node/src/http/nodes, crates/taba-node/src/http/topic_stats, crates/taba-node/src/core/topic, crates/taba-node/src/core/validation, crates/taba-node/src/core/content]
 ---
 
@@ -36,6 +36,7 @@ sources: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, 
 | `GET` | `/stats/topics`, `/stats/topics/{topic}`, `/stats/topics/{topic}/groups` | valid token, **within its prefixes** | ops | `200` |
 | `GET` | `/cluster/status` | `admin` | ops | `200` `ClusterStatus` |
 | `GET` | `/nodes/{nodeId}/metrics`, `/nodes/{nodeId}/backup` | `admin` | ops | `200` |
+| `GET` | `/nodes/{nodeId}/gateways` | `admin` | ops | `200` `NodeGateways` |
 | `GET` | `/cluster/backup` | `admin` | ops | `200` `ClusterBackup` |
 | `GET` `POST` `DELETE` | `/nodes/{nodeId}/drain` | `admin` | admin | `200` / `202` `DrainStatus` |
 | `POST` | `/nodes/{nodeId}/backup/flush`, `/cluster/backup/flush` | `admin` | admin | `200` |
@@ -491,6 +492,7 @@ The operations API ([17-operations-api.md](17-operations-api.md)) has no token a
 | `GET /cluster/status` | What `GET /health/cluster` answers: the conditions and the `NodeStatus` of every node (which now carries `runtime`: `activeRequests`, `rateLimitRejected`, `channelRttP95Seconds`), with `partial` and `missingNodes`. Accepts `scope=node`. `summary` also says whether the cluster is stopped: `servingNodes` (nodes active and out of drain), `stopped` (every node that answered is in drain), and, when `stopped`, `plannedStop` and `stoppedAt` (the S3 stop list of `POST /cluster/stop`). A node in drain answers this route (and `/nodes`) itself when no other node can take the call. |
 | `GET /cluster/backup` | The S3 backup state of **every** node, each as `GET /nodes/{nodeId}/backup` gives it, with `partial` and `missingNodes` (`422 backup.not-configured` without it) |
 | `GET /nodes/{nodeId}/metrics` | The node's Prometheus text (what `GET /metrics` gives) |
+| `GET /nodes/{nodeId}/gateways` | What the gateways of that node are and what they served (what `/node/gateways` gives): `nodeId`, `collectedAt` and `gateways`, one entry per protocol (in the order `sqs`, `sns`, `amqp`, `kafka`) with `enabled`, `port` (`null` while it is off) and the counters `connections`, `connectionsTotal`, `connectionsClosed`, `connectionsRefused`, `requests` and `errors`. `enabled` comes from the configuration of that node, so a gateway that is on and was never used answers with its counters at zero; `port` is the one the node is **listening on** (a configured `0` asks for any free port, and the answer carries the one it got). The limits of AMQP and Kafka (`max-connections`, `accept-rate`) count as `connectionsRefused` |
 | `GET`, `POST`, `DELETE /nodes/{nodeId}/drain` | Status, start and return from the drain of that node: what `/node/drain` does |
 | `GET /nodes/{nodeId}/backup`, `POST /nodes/{nodeId}/backup/flush` | The S3 backup of that node (`422 backup.not-configured` without it) |
 | `POST /cluster/backup/flush`, `POST /cluster/stop` | The whole cluster: the same as the operations API's, here behind a token (`POST /cluster/restore/force` and `POST /cluster/stop` ask for the root token) |
@@ -501,5 +503,5 @@ Starting or killing **processes** is not offered: it is the orchestrator's job (
 
 - `http/nodes`, `http/topic_stats` (`client_routes`), `http/messages/prune.rs`, `http/topics`, `http/messages`, `http/tokens`, `http/auth`, `core/topic` (definition), `core/validation` (ranges), `core/content` (body form), `engine/topics`, `engine/messages`.
 - All the examples above were run against a real node; the responses are copies.
-- Use cases: UC-TOP (prune: 044 to 048; `PUT` and `ifEmpty`: 050 to 058), UC-MSG (publishing and body), UC-CNS (consumption), UC-ACK, UC-VIS, UC-AUT (tokens; 037 to 039: `required`, `auth/me`, who sees what), UC-OPS (046 to 051: the nodes and the consolidated reads), UC-PAG; see [26a](26a-implemented-use-cases.md). Tests: `tests/topics.rs`, `messages.rs`, `auth.rs`, `definitions.rs`, `nodes_api.rs`.
+- Use cases: UC-TOP (prune: 044 to 048; `PUT` and `ifEmpty`: 050 to 058), UC-MSG (publishing and body), UC-CNS (consumption), UC-ACK, UC-VIS, UC-AUT (tokens; 037 to 039: `required`, `auth/me`, who sees what), UC-OPS (046 to 051: the nodes and the consolidated reads; 056: the gateways of a node), UC-PAG; see [26a](26a-implemented-use-cases.md). Tests: `tests/topics.rs`, `messages.rs`, `auth.rs`, `definitions.rs`, `nodes_api.rs`, `gateway_sqs.rs`.
 - History: `06a-api-cliente.md`.

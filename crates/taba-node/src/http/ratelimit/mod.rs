@@ -193,6 +193,7 @@ pub fn classify(method: &Method, route: &str, query: Option<&str>) -> Option<Cat
         | "/cluster/status"
         | "/cluster/backup"
         | "/nodes/{nodeId}/metrics"
+        | "/nodes/{nodeId}/gateways"
         | "/nodes/{nodeId}/backup" => Some(Category::Ops),
         // Only `scope=cluster` (the default) queries other nodes.
         "/health/cluster" => {

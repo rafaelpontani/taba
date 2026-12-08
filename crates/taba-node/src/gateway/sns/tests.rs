@@ -253,7 +253,7 @@ async fn publish(
 
 pub fn gateway_with(fake: &Fake, credentials: Option<Arc<Credentials>>) -> Router {
     router(Arc::new(SnsState {
-        backend: Backend::new(fake.router()),
+        backend: Backend::uncounted(fake.router()),
         credentials: credentials
             .clone()
             .unwrap_or_else(|| Arc::new(Credentials::none())),
@@ -340,7 +340,7 @@ async fn an_answer_is_xml_with_the_request_id_in_the_body_and_in_the_header() {
 async fn a_body_over_the_limit_is_refused() {
     let fake = Fake::default();
     let router = router(Arc::new(SnsState {
-        backend: Backend::new(fake.router()),
+        backend: Backend::uncounted(fake.router()),
         credentials: Arc::new(Credentials::none()),
         auth_enabled: false,
         clock: Arc::new(SystemClock),

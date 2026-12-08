@@ -11,6 +11,7 @@
 //! protocol turns it into its own error (`aws::errors` for SQS and SNS, `amqp` for the reply codes of AMQP).
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -19,6 +20,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, header};
 use serde_json::Value;
 use tower::ServiceExt;
 
+use crate::gateway::stats::{GatewayStats, Protocol};
 pub use crate::http::streams::WaitMillis;
 
 /// The largest answer of the client API the gateway reads (a batch of 1000 messages of 5 MB is out of its reach, but a
@@ -144,11 +146,25 @@ pub struct Call<'a> {
 #[derive(Clone)]
 pub struct Backend {
     router: Router,
+    /// The gateway protocol this backend serves, for the counters.
+    protocol: Protocol,
+    /// The counters shared by every gateway of the node.
+    stats: Arc<GatewayStats>,
 }
 
 impl Backend {
-    pub fn new(router: Router) -> Self {
-        Self { router }
+    pub fn new(router: Router, protocol: Protocol, stats: Arc<GatewayStats>) -> Self {
+        Self {
+            router,
+            protocol,
+            stats,
+        }
+    }
+
+    /// A backend that does not count, for the tests of the protocols.
+    #[cfg(test)]
+    pub fn uncounted(router: Router) -> Self {
+        Self::new(router, Protocol::Sqs, Arc::new(GatewayStats::default()))
     }
 
     /// Runs one call. `body` is sent with `content_type` when there is one.
@@ -184,6 +200,9 @@ impl Backend {
             body,
             wait_ms,
         } = call;
+        // One call to the client API, and a failure when it does not end well (doc 39).
+        let counters = self.stats.counters(self.protocol);
+        counters.request();
         let mut builder = Request::builder().method(method).uri(path_and_query);
         if let Some(token) = &caller.token {
             builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
@@ -209,20 +228,30 @@ impl Backend {
             Err(never) => match never {},
         };
         let (parts, body) = response.into_parts();
-        let body = to_bytes(body, MAX_REPLY)
-            .await
-            .map_err(|_| Failure::internal("The answer of the client API is too large."))?;
+        let body = match to_bytes(body, MAX_REPLY).await {
+            Ok(body) => body,
+            Err(_) => {
+                counters.error();
+                return Err(Failure::internal(
+                    "The answer of the client API is too large.",
+                ));
+            }
+        };
         let retry_after = parts
             .headers
             .get(header::RETRY_AFTER)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.trim().parse::<u64>().ok());
-        Ok(Reply {
+        let reply = Reply {
             status: parts.status.as_u16(),
             body: body.to_vec(),
             retry_after,
             headers: parts.headers,
-        })
+        };
+        if !reply.is_success() {
+            counters.error();
+        }
+        Ok(reply)
     }
 
     /// A call with a JSON body (or none).

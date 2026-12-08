@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ saudável                        12:00:00 UTC
- 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
 ┌ Co┌ Ajuda ───────────────────────────────────────────────────────────────┐───┐
 │✔ s│i               Detalhe do nó, ou o que uma condição significa       ▲│   │
 └───│d               Drenar o nó                                          █│───┘
@@ -8,7 +8,7 @@ Memb│u               Devolver o nó                                        █
 │Nó │B               Flush do backup de todos os nós                      █│q  │
 │▶ 0│S               Parar o cluster                                      █│   │
 │  0│m               Gráficos do cluster                                  █│   │
-│  0│1…4             Ir a uma aba                                         █│   │
+│  0│1…5             Ir a uma aba                                         █│   │
 │   │] · Alt+→       Aba seguinte                                         █│   │
 └───│[ · Alt+←       Aba anterior                                         ║│───┘
 ┌ Me│Tab             Painel seguinte                                      ║│nto┐

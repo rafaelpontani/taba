@@ -3,7 +3,7 @@ título: Casos de uso implementados
 resumo: O catálogo dos casos de uso do Taba que têm ao menos um teste que os cita, por área, com o caso, o nível e os testes que o provam.
 tipo: referência
 status: estável
-verificado-em: 2026-12-05 @ ac45aee
+verificado-em: 2026-12-07
 fontes: [crates/taba-node/tests, crates/taba-node/src, connectors/rust, connectors/csharp, connectors/terraform]
 ---
 
@@ -5230,6 +5230,215 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ---
 
+### UC-CLI-041
+
+**Caso:** A aba Tópicos da tela recebe um stream de `GET /topics`  
+**Então:** a lista o rotula `stream` e o resumo mostra `(stream, N partições)` e os limites mensagem · ttl · partição; a faixa sob a lista e o polling não o amostram como fila; editá-lo trava o tempo ocioso e o máximo de entregas e deixa o ttl e os bytes editáveis.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::a_stream_is_recognized_with_its_partitions_and_its_limits`
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::a_stream_has_no_queue_charts_and_is_not_received_like_a_queue`
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::editing_a_stream_locks_what_only_a_queue_has`
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_stream_in_the_list_shows_its_partitions_and_limits`
+
+---
+
+### UC-CLI-042
+
+**Caso:** Criar e editar um stream no formulário de tópico da tela  
+**Então:** o tipo é uma opção entre três (`queue`, `stream`, `distributor`) girada com as setas ou o espaço; trocá-lo trava e esvazia os campos dos outros tipos; um stream vai com `type: "stream"`, `partitions` (1 a 1000) e os bytes por partição; ao editar, as partições só crescem (um número menor é recusado antes do envio) e `default` envia `maxBytes: null`.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/editor/tests.rs::a_choice_turns_with_the_arrows_and_the_space_and_takes_no_text`
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::creating_a_stream_chooses_its_type_and_sends_its_partitions`
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::changing_the_type_locks_and_empties_what_does_not_apply`
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::the_partitions_of_a_new_stream_go_from_1_to_1000`
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::the_partitions_of_a_stream_only_grow_and_its_size_goes_back_to_the_default`
+
+---
+
+### UC-CLI-043
+
+**Caso:** Publicar um registro num stream pela tela de Mensagens  
+**Então:** o formulário tem a chave, a partição e os cabeçalhos (um `nome=valor` por linha); eles vão na query de `POST /topics/{topic}/messages`, e nenhum vai quando vazio; um nome de cabeçalho vazio, reservado (`taba.`) ou repetido, ou uma partição fora da faixa, é recusado no formulário, que diz a linha e põe o cursor nela; a resposta mostra a partição e o offset.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::publishing_to_a_stream_sends_the_key_the_partition_and_the_headers`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::a_record_with_no_key_partition_or_headers_sends_none`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::the_headers_and_the_partition_are_checked_in_the_form_and_point_at_the_wrong_line`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::parse_headers_follows_the_rules_of_the_server`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_publish_form_of_a_stream_and_a_read_of_a_partition`
+
+---
+
+### UC-CLI-044
+
+**Caso:** Ir a um offset de uma partição de um stream pela tela de Mensagens (`/`)  
+**Então:** o formulário pede a partição, o início (`earliest`, `latest` ou um offset) e quantos (1 a 1000) e chama `GET /topics/{topic}/messages?partition=` com `from` ou `offset`; a tabela mostra a posição, a chave, os cabeçalhos e o estado `guardado`; a leitura seguinte é oferecida a partir do `nextOffset`; confirmar, devolver e esvaziar são recusados com o motivo.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::reading_a_stream_takes_a_partition_from_an_offset_and_goes_on_from_where_it_ended`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::the_read_form_of_a_stream_checks_the_partition_the_start_and_the_number`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_publish_form_of_a_stream_and_a_read_of_a_partition`
+
+---
+
+### UC-CLI-045
+
+**Caso:** A tela de Partições de um stream (`t` ou o menu)  
+**Então:** lê `GET /topics/{topic}/partitions` a cada intervalo e mostra, por partição, o primário, as réplicas, o início, o fim e os registros, e por grupo de consumidores o atraso total e o atraso da partição sob o cursor; uma partição cujo primário não respondeu é marcada e o resto é mantido; numa fila ou num distribuidor a tecla é recusada, e o menu de um stream tem Partições e nada a esvaziar.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::t_opens_the_partitions_of_a_stream_and_reads_them_every_interval`
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::the_arrows_choose_a_partition_and_stay_inside_a_reading_that_shrank`
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::a_partition_whose_primary_did_not_answer_is_marked_and_the_rest_is_kept`
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::only_a_stream_has_partitions`
+  - `connectors/rust/cli/src/tui/menu/tests.rs::the_menu_of_a_stream_opens_its_partitions_and_has_nothing_to_empty`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_partitions_of_a_stream_and_the_lag_of_its_groups`
+
+---
+
+### UC-CLI-046
+
+**Caso:** Os gráficos de um stream (`g` num stream)  
+**Então:** três gráficos alimentados pela leitura de `/partitions`, nunca pelas estatísticas de `GET /topics/{topic}`: o atraso dos grupos (o maior e até três grupos seguidos), o crescimento por segundo (os fins gravados entre duas leituras; um fim que recuou conta 0) e o fim de cada partição; uma partição que não respondeu deixa um buraco e marca o ponto como incompleto; as setas escolhem o gráfico e `e` exporta o CSV.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::g_opens_the_charts_of_a_stream_fed_by_its_partitions`
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::a_partition_that_did_not_answer_leaves_a_gap_and_the_reading_is_partial`
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::the_charts_of_a_stream_are_chosen_with_the_arrows_and_exported`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_charts_of_a_stream_lag_growth_and_ends`
+
+---
+
+### UC-CLI-047
+
+**Caso:** Navegar pelos registros de um stream na sua tela de Mensagens (`x`, o menu, ou `Enter` numa partição)  
+**Então:** as partições ficam listadas à esquerda e `←` `→` escolhem uma; os seus últimos 100 registros são lidos com o fim dado por `/partitions` e mostrados do mais novo ao mais antigo; descer perto do fim da lista lê a página mais antiga, até o primeiro registro guardado, uma página por vez; `Home` e `End` vão aos mais novos e aos mais antigos; ao vivo, cada leitura das partições que mostra um fim maior traz para o topo os registros gravados (na primeira linha o cursor acompanha o mais novo; mais abaixo, fica no seu registro); `Espaço` pausa e volta aos mais novos; `r` lê a partição de novo a partir dos mais novos sem formulário, e `/` abre o formulário para ir a um offset (recusado numa fila); uma página que falha vira uma linha e as linhas ficam.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::a_stream_opens_on_the_newest_records_of_a_partition_newest_first_and_live`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::going_down_reads_the_older_records_until_the_first_the_partition_keeps`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::live_the_appended_records_come_in_on_top_and_space_pauses_and_resumes`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::enter_on_a_partition_reads_its_records`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::end_reads_the_oldest_records_and_a_page_that_failed_is_told`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::r_in_a_stream_reads_the_partition_again_from_the_newest_and_slash_goes_to_an_offset`
+  - `connectors/rust/cli/src/tui/menu/tests.rs::read_messages_in_the_menu_of_a_stream_opens_its_records_without_a_form`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_publish_form_of_a_stream_and_a_read_of_a_partition`
+
+---
+
+### UC-CLI-050
+
+**Caso:** A aba **Gateways** da tela lista uma linha por nó e protocolo (SQS, SNS, AMQP, Kafka), com o estado, a porta, as conexões abertas, as requisições e os erros, lidos de `GET /nodes/{nodeId}/gateways`; o cursor anda pelas linhas e para na primeira e na última.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_table_is_one_row_per_node_and_protocol`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_selection_moves_over_the_rows_and_stops_at_the_ends`
+
+---
+
+### UC-CLI-051
+
+**Caso:** Um gateway **desligado** (`gateway.<protocol>.enabled` falso) aparece como desligado, sem porta e com zeros, e **não** é uma leitura falha: o nó continua na tabela e a leitura não tem erro.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_gateway_that_is_off_is_not_a_failed_read`
+
+---
+
+### UC-CLI-052
+
+**Caso:** `Enter` numa linha abre os números completos daquele protocolo naquele nó (conexões abertas, aceitas, fechadas e recusadas, requisições e erros), que a tabela não tem largura para mostrar; `Esc` fecha. Uma linha de nó sem leitura não abre nada.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::enter_opens_the_numbers_of_the_selected_protocol`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_row_with_nothing_to_show_opens_no_popup`
+  - `connectors/rust/cli/src/tui/screens/gateways/view/tests.rs::the_popup_says_off_when_the_gateway_is_off`
+  - `connectors/rust/cli/src/tui/screens/gateways/view/tests.rs::the_popup_says_the_same_thing_in_portuguese`
+
+---
+
+### UC-CLI-053
+
+**Caso:** Um nó que não responde **não é lido** e fica marcado sob a tabela, sem impedir a leitura dos outros; uma leitura que falha depois de já ter respondido mantém os últimos números, marcados como antigos.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_node_that_is_out_is_not_read_and_does_not_hold_the_table`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_read_that_fails_is_named_under_the_table`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_read_that_fails_after_answering_keeps_the_last_numbers`
+
+---
+
+### UC-CLI-054
+
+**Caso:** O `g` numa linha abre os **gráficos do fluxo** do nó dono daquela linha — as conexões abertas, as requisições e os erros por segundo, uma linha por protocolo daquele nó —, amostrados das leituras da aba no intervalo do histórico, com as taxas vindas de duas leituras seguidas e um buraco onde um contador diminuiu; o `Esc` volta para a tabela, uma linha de nó sem leitura diz no rodapé que não há o que desenhar, e a movimentação, a janela, o congelamento, a escala e a tela cheia são os de todo gráfico.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::g_opens_the_charts_of_the_node_the_row_belongs_to`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_row_without_a_gateway_reading_has_nothing_to_chart`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_charts_sample_the_connections_and_both_rates`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::a_counter_that_goes_down_leaves_a_gap_not_a_negative_rate`
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_charts_move_between_the_indicators_and_the_full_screen`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_gateway_charts_in_both_sizes_and_languages`
+
+---
+
+### UC-CLI-055
+
+**Caso:** O `e` nos gráficos dos gateways abre o diálogo de exportação e grava as linhas visíveis do gráfico em tela em CSV — a hora em UTC e uma coluna por protocolo — no arquivo que a pessoa nomear.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_chart_on_screen_is_written_to_a_file`
+
+---
+
+### UC-CLI-056
+
+**Caso:** A hora de um registro de um stream e um grupo de consumidores mostrado como referência (`c`)  
+**Então:** cada registro mostra a hora em que foi publicado (`publishedAt`), não a hora em que foi lido; `c` pega os grupos da última leitura de `/partitions` um após o outro por nome e depois nenhum, sem pedir nada; com um grupo, a linha acima da tabela diz o offset confirmado e o atraso dele na partição, a lista de partições o atraso em cada uma, e cada registro fica `pendente` (offset ≥ confirmado) ou `processado`; uma partição onde o grupo não tem offset diz isso; numa fila a tecla é recusada com o motivo.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::a_record_shows_when_it_was_published_and_a_group_marks_what_it_has_not_processed`
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_stream_with_a_group_of_reference_a_search_and_the_move_of_the_group`
+
+---
+
+### UC-CLI-057
+
+**Caso:** Filtrar os registros de um stream por um texto, ou buscá-lo nas mensagens lidas (`f`, `n`)  
+**Então:** `f` pede um texto, procurado sem diferenciar maiúsculas na chave, nos cabeçalhos, no corpo, no id e na posição. Num stream as linhas passam a ser só os registros que o têm, a tela deixa de seguir o fim e as páginas mais antigas são lidas até haver 50 linhas abaixo do cursor (até 1000 registros por rodada, `n` lê mais para trás); a linha de estado diz quantos foram achados em quantos lidos; outro texto recomeça nos registros mais novos, `←` `→` levam o filtro para a outra partição e `Esc`, `Espaço` ou um texto vazio o encerram (todos os registros, ao vivo; o `Esc` seguinte fecha a tela). Numa fila vai à próxima linha com o texto e `n` à seguinte, sem filtrar; um texto vazio encerra a busca e o `n` então diz que não há nenhuma.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::f_filters_a_stream_to_the_records_with_the_text_and_reads_the_older_ones`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::f_in_a_queue_goes_to_the_next_row_with_the_text`
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_stream_with_a_group_of_reference_a_search_and_the_move_of_the_group`
+
+---
+
+### UC-CLI-058
+
+**Caso:** Ir à partição de uma chave ou a um momento de um stream (`/`)  
+**Então:** o formulário tem uma chave, que escolhe a partição com o murmur2 como o servidor faz (acima da partição digitada), e **a partir de** aceita um momento (um instante RFC 3339, uma data, uma hora de hoje em UTC ou um tempo atrás: `15m`, `2h`, `1d`), mandado como `from=<instante>`; o cursor vai ao registro mais novo da chave, ou ao registro onde a leitura começou.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::slash_goes_to_the_partition_of_a_key_and_to_a_moment`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::a_moment_is_an_instant_a_date_a_time_of_today_or_a_time_ago`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::the_read_form_of_a_stream_checks_the_partition_the_start_and_the_number`
+
+---
+
+### UC-CLI-059
+
+**Caso:** Mover um grupo de consumidores de um stream pela tela de Mensagens (`R`)  
+**Então:** o formulário oferece o grupo de referência e o offset sob o cursor; `earliest`, `latest` e um momento movem o grupo em todas as partições, um offset só na partição que está sendo navegada; um destino errado ou um grupo vazio são recusados no formulário; nada é mandado até o nome do grupo ser digitado na confirmação; então vai `PUT /topics/{topic}/offsets` com `consumerGroup` e `to` ou `offsets`, a linha de resultado diz onde o grupo ficou em cada partição e as partições são lidas de novo; sem `manage`, e numa fila, a tecla é recusada com o motivo.  
+**Nível:** U  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::r_moves_a_group_after_its_name_is_typed`
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_stream_with_a_group_of_reference_a_search_and_the_move_of_the_group`
+
+---
+
 ## ESC: Escrita: registro + commit, quórum, rollback, teto de commit
 
 ### UC-ESC-001
@@ -10058,6 +10267,17 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `src/cluster/health/tests.rs::the_reduced_profile_is_an_informative_warning`
 
 ---
+
+### UC-OPS-056
+
+**Caso:** `GET /nodes/{nodeId}/gateways` — e o gêmeo `GET /node/gateways` na porta de operação — diz o que são os gateways de um nó e o que atenderam ([39-gateway.md](39-gateway.md#monitoramento)): uma entrada por protocolo, na ordem `sqs`, `sns`, `amqp`, `kafka`, com `enabled` e `port` vindos da configuração e os contadores `connections`, `connectionsTotal`, `connectionsClosed`, `connectionsRefused`, `requests` e `errors`  
+**Então:** um gateway desligado responde `enabled: false` com `port: null` e os contadores em zero; um `nodeId` desconhecido é `404 node.not-found`.  
+**Nível:** U, I  
+**Testes:**
+  - `src/gateway/stats/tests.rs::the_configuration_says_which_gateways_are_on_and_on_which_port`
+  - `tests/gateway_sqs.rs::the_gateways_status_says_which_are_on_and_what_they_served`
+
+---
 ### UC-CLR-001
 
 **Caso:** Toda rota `/cluster/*` só aceita quem consta na tabela de membros (`403` `cluster.not-member`), salvo as quatro exceções (UC-SEG-018).  
@@ -12231,4 +12451,15 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Testes:**
   - `src/gateway/amqp/connection/tests.rs::the_stream_offset_argument_says_where_a_consumer_starts`
   - `tests/gateway_amqp.rs::a_stream_queue_is_read_by_offset_with_the_prefetch_as_credit`
+
+### UC-GTW-051
+
+**Caso:** O gateway conta, por protocolo, as conexões que abre, fecha e recusa e as chamadas que faz à API do cliente, expostas como `taba.gateway.*` ([13-observabilidade.md](13-observabilidade.md#gateways))  
+**Nível:** U  
+**Testes:**
+  - `src/gateway/stats/tests.rs::each_protocol_has_its_own_counters`
+  - `src/gateway/stats/tests.rs::a_protocol_is_found_by_name`
+  - `src/gateway/backend/tests.rs::a_call_is_counted_and_a_failure_is_counted_as_an_error`
+  - `src/gateway/connection/tests.rs::the_connection_counters_follow_the_connections`
+  - `tests/gateway_sqs.rs::the_metrics_count_the_requests_of_the_gateway_by_protocol`
 

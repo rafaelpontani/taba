@@ -806,3 +806,84 @@ async fn the_queue_named_as_the_dead_letter_queue_shows_what_the_source_dead_let
     assert_eq!(status, 200, "{reused}");
     node.shutdown().await;
 }
+
+/// UC: UC-GTW-051
+#[tokio::test]
+async fn the_metrics_count_the_requests_of_the_gateway_by_protocol() {
+    let node = builder().start().await;
+    // One call through the gateway, so the protocol has something to count.
+    let (status, _) = json_call(&node, "CreateQueue", json!({"QueueName": "gw-metrics"})).await;
+    assert_eq!(status, 200);
+
+    let text = node.client_get_ops("/metrics").await.text().await.unwrap();
+    assert!(
+        common::series(&text, "taba_gateway_requests_total{protocol=\"sqs\"}").unwrap_or(0.0)
+            >= 1.0,
+        "{text}"
+    );
+    // A protocol that was not used stays at zero, and the long protocols have their gauge.
+    assert_eq!(
+        common::series(&text, "taba_gateway_requests_total{protocol=\"sns\"}"),
+        Some(0.0)
+    );
+    assert_eq!(
+        common::series(&text, "taba_gateway_connections{protocol=\"amqp\"}"),
+        Some(0.0)
+    );
+}
+
+/// UC: UC-OPS-056
+#[tokio::test]
+async fn the_gateways_status_says_which_are_on_and_what_they_served() {
+    let node = builder().start().await;
+    // One call through the gateway, so the SQS protocol has something to count.
+    let (status, _) = json_call(&node, "CreateQueue", json!({"QueueName": "gw-status"})).await;
+    assert_eq!(status, 200);
+
+    let node_id = node.node.node_id();
+    let body: Value = node
+        .client_get(&format!("/nodes/{node_id}/gateways"))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(body["nodeId"], node_id);
+    let entry = |name: &str| {
+        body["gateways"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["protocol"] == name)
+            .unwrap_or_else(|| panic!("{name} is missing from {body}"))
+            .clone()
+    };
+    let names: Vec<&str> = body["gateways"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["protocol"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["sqs", "sns", "amqp", "kafka"]);
+
+    // The one that is on says its port and what it served; SQS is one call per request, not a connection.
+    let sqs = entry("sqs");
+    assert_eq!(sqs["enabled"], true);
+    assert_eq!(sqs["port"], gateway(&node).port());
+    assert!(sqs["requests"].as_u64().unwrap() >= 1, "{sqs}");
+    assert_eq!(sqs["errors"], 0, "{sqs}");
+    assert_eq!(sqs["connections"], 0, "{sqs}");
+    assert_eq!(sqs["connectionsTotal"], 0, "{sqs}");
+
+    // A gateway that is off says so, has no port, and keeps its counters at zero.
+    for off in ["sns", "amqp", "kafka"] {
+        let entry = entry(off);
+        assert_eq!(entry["enabled"], false, "{entry}");
+        assert_eq!(entry["port"], Value::Null, "{entry}");
+        assert_eq!(entry["requests"], 0, "{entry}");
+        assert_eq!(entry["connections"], 0, "{entry}");
+    }
+
+    // An unknown node is the same `404` every `/nodes/{nodeId}/...` answers.
+    let missing = node.client_get("/nodes/nobody/gateways").await;
+    assert_eq!(common::error_code(missing, 404).await, "node.not-found");
+}

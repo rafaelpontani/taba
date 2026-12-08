@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:27 UTC
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
+Gateways › 01a1…000001 · Gráficos
+┌ Gráficos ────────────────┐┌ Requisições por segundo  ● SQS 20,00/s  ◆ SNS 0,0┐
+│  Conexões               3││22,00/s│                                          │
+│▶ Requisições por  20,00/s││       │                                      ⠐⠒⠒⠒│
+│  Erros por segundo 0,20/s││       │                                          │
+│                          ││       │                                          │
+│                          ││       │                                          │
+│                          ││       │                                          │
+│                          ││       │                                          │
+│                          ││11,00/s│                                          │
+│                          ││       │                                          │
+│                          ││       │                                          │
+│                          ││       │                                          │
+│                          ││       │                                          │
+│                          ││       │                                          │
+│                          ││0,00/s │                                      ⢀⣀⣀⣀│
+│                          ││       └──────────────────────────────────────────│
+│                          ││ -5m 00s                                     agora│
+└──────────────────────────┘└──────────────────────────────────────────────────┘
+25s coletados: o histórico é só o que foi amostrado desde que o app abriu ·
+escala automática
+ Esc voltar  ↑ rolar  l idioma  h ajuda  q sair                  ⟳ 5s · L pt-BR

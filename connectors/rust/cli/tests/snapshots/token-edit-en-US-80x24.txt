@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
- 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
 3 tokens  sorted by newest first (s)
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │N┌ Edit the token ──────────────────────────────────────────────────────────┐ │

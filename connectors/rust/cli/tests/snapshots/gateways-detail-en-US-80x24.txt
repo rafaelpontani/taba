@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:02 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+┌ 8 rows ──────────────────────────────────────────────────────────────────────┐
+│Node           Protocol  State     Port   Conn     Req       Errors           │
+│  01a1…000001  SQS       on        9324   0        340       2                │
+│▶   ┌  SNS · 01a1…000001  ───────────────────────────────────────────────┐    │
+│    │Node: 01a13640-0000-7000-8000-000000000001                          │    │
+│    │State: off                                                          │    │
+│  01│Port: —                                                             │    │
+│    │                                                                    │    │
+│    │Conn: 0                                                             │    │
+│    │Accepted, total: 0                                                  │    │
+│    │Closed: 0                                                           │    │
+│    │Refused: 0                                                          │    │
+│    │                                                                    │    │
+│    │Req: 0                                                              │    │
+│    │Errors: 0                                                           │    │
+│    │                                                                    │    │
+│    │Enter or Esc closes                                                 │    │
+│    └────────────────────────────────────────────────────────────────────┘    │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ Enter detail  g charts  r refresh  l language  h help  q quit   ⟳ 5s · L en-US

@@ -10,11 +10,18 @@
 # medido desde que a TUI abriu e as taxas são médias móveis de 5 min, por isso cada gravação
 # espera o histórico encher (WARMUP, 330 s).
 # Rode da raiz do repositório.
+#
+#   SHOTS="stream gateways" capture-tui.sh       # só essas sessões (padrão: cluster topics stream gateways)
+#   TABA_CLI_BIN=/caminho/taba-cli capture-tui.sh # um taba-cli Linux local em vez do último Release
+#
+# Sessões e capturas: cluster (tui-cluster, tui-node), topics (tui-topics, tui-queue-chart),
+# stream (tui-stream-charts, tui-stream-partitions, tui-stream) e gateways (tui-gateways).
 set -euo pipefail
 
 LANGS=(en-US pt-BR)
 if [[ "${1:-}" == "--lang" ]]; then LANGS=("$2"); fi
 
+SHOTS=(${SHOTS:-cluster topics stream gateways})
 VHS_IMAGE="${VHS_IMAGE:-ghcr.io/charmbracelet/vhs:v0.10.0}"
 WARMUP="${WARMUP:-330}"
 NETWORK="${NETWORK:-taba_default}"
@@ -32,8 +39,12 @@ fi
 
 docker compose run --rm --entrypoint cat taba-cli /secrets/root-token > "$WORK/root-token" 2>/dev/null
 
-VERSION="$(gh release view -R rafaelpontani/taba --json tagName -q .tagName)"
-gh release download "$VERSION" -R rafaelpontani/taba -p "taba-cli-${VERSION#v}-x86_64-unknown-linux-musl" -O "$WORK/taba-cli"
+if [[ -n "${TABA_CLI_BIN:-}" ]]; then
+  cp "$TABA_CLI_BIN" "$WORK/taba-cli"
+else
+  VERSION="$(gh release view -R rafaelpontani/taba --json tagName -q .tagName)"
+  gh release download "$VERSION" -R rafaelpontani/taba -p "taba-cli-${VERSION#v}-x86_64-unknown-linux-musl" -O "$WORK/taba-cli"
+fi
 chmod +x "$WORK/taba-cli"
 
 cat > "$WORK/config.yml" <<'EOF'
@@ -76,22 +87,45 @@ for lang in "${LANGS[@]}"; do
 Type \"i\"
 Sleep 2s
 Screenshot tui-node-$lang.png"
-  # orders é o 6º tópico em ordem de nome (as dead-letter ficam escondidas).
+  # O filtro (/) escolhe o tópico pelo nome, seja qual for a lista do cluster.
   tape "$lang" topics "Type \"2\"
 Sleep 2s
-Down 5" "Screenshot tui-topics-$lang.png
+Type \"/orders\"
+Enter
+Sleep 1s" "Screenshot tui-topics-$lang.png
 Type \"g\"
 Sleep 2s
 Down
 Enter
 Sleep 2s
 Screenshot tui-queue-chart-$lang.png"
+  # O stream clicks: os gráficos (medidos durante a espera), as partições com o atraso dos grupos e
+  # as mensagens com o grupo analytics como referência (c), que marca o que ele ainda não processou.
+  tape "$lang" stream "Type \"2\"
+Sleep 2s
+Type \"/clicks\"
+Enter
+Sleep 1s
+Type \"g\"" "Screenshot tui-stream-charts-$lang.png
+Escape
+Sleep 1s
+Type \"t\"
+Sleep 4s
+Screenshot tui-stream-partitions-$lang.png
+Escape
+Sleep 1s
+Type \"x\"
+Sleep 4s
+Type \"c\"
+Sleep 1s
+Screenshot tui-stream-$lang.png"
+  tape "$lang" gateways "Type \"5\"" "Screenshot tui-gateways-$lang.png"
 done
 
 # Todas as sessões gravam em paralelo, sob a mesma carga.
 pids=()
 for lang in "${LANGS[@]}"; do
-  for name in cluster topics; do
+  for name in "${SHOTS[@]}"; do
     docker run --rm --network "$NETWORK" -v "$WORK:/vhs" -w /vhs "$VHS_IMAGE" "$name-$lang.tape" > "$WORK/vhs-$name-$lang.log" 2>&1 &
     pids+=($!)
   done
@@ -100,8 +134,9 @@ for pid in "${pids[@]}"; do wait "$pid"; done
 cat "$WORK/load.log"
 
 for lang in "${LANGS[@]}"; do
-  for shot in cluster node topics queue-chart; do
-    cp "$WORK/tui-$shot-$lang.png" "$ROOT/doc/diagrams/img/$lang/tui-$shot.png"
+  for png in "$WORK"/tui-*-"$lang".png; do
+    shot="$(basename "$png" "-$lang.png")"
+    cp "$png" "$ROOT/doc/diagrams/img/$lang/$shot.png"
+    echo "doc/diagrams/img/$lang/$shot.png"
   done
-  echo "doc/diagrams/img/$lang/tui-{cluster,node,topics,queue-chart}.png"
 done

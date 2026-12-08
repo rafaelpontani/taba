@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:01 UTC
+ 1┌ Publicar um registro ────────────────────────────────────────────────────┐
+Tó│  Corpo            (1 linhas)                                             │
+p0│    1 │{"click":1}                                                        │ca
+┌ │      │                                                                   │─┐
+│▶│      │                                                                   │ │
+│ │      │                                                                   │m│
+│ │  Tipo de conteúdo application/json                                       │ │
+│ │  Corpo em base64  [ ]                                                    │ │
+│ │  Chave                                                                   │ │
+│ │  Partição                                                                │ │
+│ │▶ Cabeçalhos       (2 cabeçalhos)                                         │ │
+│ │    1 │trace=abc                                                          │ │
+└─│    2 │source: web▏                                                       │─┘
+┌ │      │                                                                   │─┐
+│S│      │                                                                   │ │
+│ │                                                                          │ │
+│ │A chave escolhe a partição; um número de partição tem precedência.        │ │
+│ │Cabeçalhos: um nome=valor por linha (# e linhas em branco são ignoradas). │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+└─│Tab próximo campo · Enter nova linha no corpo · Ctrl+s enviar · Esc cancel│─┘
+  └──────────────────────────────────────────────────────────────────────────┘
+ Esc voltar  Space ao vivo  / ir a  f buscar  l idioma  h ajuda  ⟳ 5s · L pt-BR

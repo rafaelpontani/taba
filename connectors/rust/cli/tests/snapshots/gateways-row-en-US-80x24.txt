@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:02 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+┌ 8 rows ──────────────────────────────────────────────────────────────────────┐
+│Node           Protocol  State     Port   Conn     Req       Errors           │
+│  01a1…000001  SQS       on        9324   0        340       2                │
+│▶              SNS       off       —      0        0         0                │
+│               AMQP      off       —      0        0         0                │
+│               KAFKA     off       —      0        0         0                │
+│  01a1…000002  SQS       on        9324   0        340       2                │
+│               SNS       off       —      0        0         0                │
+│               AMQP      off       —      0        0         0                │
+│               KAFKA     off       —      0        0         0                │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ Enter detail  g charts  r refresh  l language  h help  q quit   ⟳ 5s · L en-US

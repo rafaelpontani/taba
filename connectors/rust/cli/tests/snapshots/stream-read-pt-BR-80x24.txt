@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:01 UTC
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
+Tópicos › events · Mensagens
+p0: offsets — · mostrando 40–42, mais novo no topo · ← → partição · / ir a · f b
+┌ Partições ───────┐┌ Registros (3) · pausado · Espaço: ao vivo ───────────────┐
+│▶ p0             —││Hora       Posição    Chave      Cab  Estado       Bytes  │
+│  p1             —││  10:00:00 0:42       user-42       2 guardado         12 │
+│  p2             —││  10:00:00 0:41       user-41       2 guardado         12 │
+│  p3             —││▶ 10:00:00 0:40       user-40       2 guardado         12 │
+│  p4             —││                                                          │
+│  p5             —││                                                          │
+│                  ││                                                          │
+│                  ││                                                          │
+└──────────────────┘└──────────────────────────────────────────────────────────┘
+┌ Mensagem ────────────────────────────────────────────────────────────────────┐
+│Id 01a1-r40  Estado guardado                                                  │
+│partição 0 · offset 40 · chave user-40 · application/json · 12 bytes          │
+│cabeçalhos: trace=t-40 · source=web                                           │
+│{"click":40}                                                                  │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ ✔ Lidos 3 da partição 0: a próxima leitura começa no offset 43
+ Esc voltar  Space ao vivo  / ir a  f buscar  l idioma  h ajuda  ⟳ 5s · L pt-BR

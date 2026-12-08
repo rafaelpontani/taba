@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:01 UTC
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
+Tópicos › events · Mensagens
+p0: offsets 0–100 · mostrando 9–99, mais novo no topo · grupo billing: confirmad
+┌ Atraso de billing┐┌ Registros (11) · só user-9 de 100 lidos · Esc: limpar ───┐
+│▶ p0   ┌ Mover o grupo de consumidores? ──────────────────────────────┐Bytes  │
+│  p1   │O grupo billing de events vai para o offset 99 da partição 0  │    12 │
+│  p2   │(as outras não mudam). Os membros perdem as partições (leases)│    12 │
+│  p3   │e leem dali na próxima leitura: registros podem ser           │    12 │
+│  p4   │processados de novo ou pulados.                               │    12 │
+│  p5   │                                                              │    12 │
+│       │                                                              │    12 │
+│       │                                                              │    12 │
+└───────│                                                              │───────┘
+┌ Mensag│Digite billing para confirmar:                                │───────┐
+│Id 01a1│> ▏                                                           │       │
+│partiçã│                                                              │       │
+│cabeçal│                  [ Cancelar ]  [ Confirmar ]                 │       │
+│{"click└──────────────────────────────────────────────────────────────┘       │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ ✔ Filtro user-9: 11 encontrados em 100 registros lidos, até o primeiro guardado
+ Esc limpar filtro  Space ao vivo  / ir a  l idioma  h ajuda     ⟳ 5s · L pt-BR

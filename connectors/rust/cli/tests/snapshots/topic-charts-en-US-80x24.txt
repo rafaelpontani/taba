@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ healthy                         12:00:22 UTC
- 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
 Topics › orders · Charts
 ┌ Charts ──────────────────┐┌ Messages  ● visible 1,800  ◆ invisible 40 ───────┐
 │▶ Messages           1,800││1,978 │                                           │

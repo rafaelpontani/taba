@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
+ 1┌ Publish a record ────────────────────────────────────────────────────────┐
+To│  Body           (1 lines)                                                │
+p0│    1 │{"click":1}                                                        │c
+┌ │      │                                                                   │─┐
+│▶│      │                                                                   │ │
+│ │      │                                                                   │ │
+│ │  Content type   application/json                                         │ │
+│ │  Body is base64 [ ]                                                      │ │
+│ │  Key                                                                     │ │
+│ │  Partition                                                               │ │
+│ │▶ Headers        (2 headers)                                              │ │
+│ │    1 │trace=abc                                                          │ │
+└─│    2 │source: web▏                                                       │─┘
+┌ │      │                                                                   │─┐
+│S│      │                                                                   │ │
+│ │                                                                          │ │
+│ │The key picks the partition; a partition number overrides it. Headers: one│ │
+│ │name=value per line (# and blank lines are skipped).                      │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+└─│Tab next field · Enter new line in the body · Ctrl+s send · Esc cancel    │─┘
+  └──────────────────────────────────────────────────────────────────────────┘
+ Esc back  Space live  / go to  f find  l language  h help       ⟳ 5s · L en-US

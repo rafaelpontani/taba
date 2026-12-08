@@ -3,7 +3,7 @@ título: Pendências
 resumo: Tudo o que continua em aberto no projeto — dúvidas de design (D…), problemas de lógica, risco ou limite (PRB-…) e os limites conhecidos, cada um com a evidência.
 tipo: referência
 status: parcial
-verificado-em: 2026-12-05 @ ac45aee
+verificado-em: 2026-12-07
 fontes: [crates/taba-node/src, connectors, doc/pt-BR/30-decisoes.md]
 ---
 
@@ -13,7 +13,7 @@ fontes: [crates/taba-node/src, connectors, doc/pt-BR/30-decisoes.md]
 >
 > **Legenda:** `[ ]` em aberto, sem decisão; `[~]` parcialmente resolvida (o texto traz **só as perguntas que faltam**, cada uma com seu sub-código); **Depende de** = a dúvida só se responde depois de outra.
 >
-> **Mantido à mão**, nas duas pastas de idioma, no commit da mudança que abre, altera ou fecha um item. Os próximos códigos livres seguem os mais altos já usados (hoje **D247** e **PRB-114**; D217 e PRB-108 estão tomados por planos ainda em desenvolvimento).
+> **Mantido à mão**, nas duas pastas de idioma, no commit da mudança que abre, altera ou fecha um item. Os próximos códigos livres seguem os mais altos já usados (hoje **D347** e **PRB-165**; D217 e PRB-108 estão tomados por planos ainda em desenvolvimento).
 
 ## Limites conhecidos
 
@@ -186,7 +186,6 @@ Achados ao planejar e construir as cinco primeiras fases do tipo stream ([53-str
 | **PRB-137** | **O fetch entre nós trafega como JSON com base64** (`POST /cluster/streams/fetch`): um terço a mais de bytes e uma codificação por lote | Um corpo binário (os lotes como estão em disco, com um cabeçalho pequeno), medido com o benchmark |
 | **PRB-138** | **As estatísticas e as métricas de tópico tratam um stream como distribuidor.** `GET /stats/topics` e as métricas de tópico contam um tópico sem fila como distribuidor, sem contadores; `GET /topics/{topic}/groups` responde que um distribuidor não tem grupos. O stream tem métricas próprias (`taba.stream.*`) e `GET /topics/{topic}/partitions` | Os contadores do stream (fim, confirmado, atraso dos grupos) em `/stats/topics` e uma resposta própria na rota de grupos |
 | **PRB-139** | **As pastas de um stream apagado enquanto um nó estava fora ficam no disco desse nó**, e não há teste de partida a frio do cluster inteiro com streams | Limpar, na partida do nó, as pastas cujo id de tópico não está nas definições; um teste de partida a frio em `tests/stream_cluster.rs` |
-| **PRB-142** | **A TUI não desenha o atraso de um stream por grupo de consumidores** (planejado com os conectores, STR-11). O monitor de um tópico amostra as estatísticas da fila; um stream tem as partições e os grupos só em `GET /topics/{topic}/partitions` e nas métricas `taba.stream.*`. `taba-cli topic partitions` mostra o atraso numa tabela | Uma amostra de `/partitions` no worker da TUI e uma linha por grupo (a soma do atraso dele nas partições) no monitor do tópico |
 | **PRB-149** | **O bucket de um stream compactado guarda todas as versões.** A compactação só roda nos discos: o que o bucket recebeu fica lá (um stream só `compact` nunca apaga um objeto), então o bucket cresce a cada escrita, e uma restauração traz as versões antigas de volta até a próxima passagem local | Compactar também no bucket: o primário reescreve os objetos antigos a partir dos segmentos compactados e apaga os que eles substituem |
 | **PRB-150** | **Os campos novos do stream só estão na API e no gateway Kafka.** Os conectores, o `taba-cli`, o conector Go, o Terraform e o Pulumi não definem `cleanupPolicy`, `localTtl` nem `localMaxBytes`, nem publicam um tombstone pelo nome | Incluir junto com as operações de stream dos outros conectores (fase 10), gerando de novo a documentação do provider e os SDKs do Pulumi |
 | **PRB-155** | **Seis conectores não têm as operações de stream.** Java, Node.js, Python, Go (registros), PHP e Ruby não leem por offset nem usam grupos de um stream; o driver OMB do Taba não mede o stream pela API nativa (o stream é medido pelo gateway Kafka) | Escrever as operações sobre o cenário `connectors/contract/scenarios/stream.scn`, um conector por vez, com os campos da PRB-150; depois o modo stream do driver em `connectors/omb` |
@@ -207,6 +206,23 @@ Encontrados ao construir o gateway Kafka ([39-gateway.md](39-gateway.md#kafka), 
 | **PRB-146** | **Um commit de um membro Kafka encerra as concessões dos membros nativos do mesmo grupo** naquela partição: o `OffsetCommit` grava o offset pelo reset do grupo. Um grupo dividido entre consumidores Kafka e HTTP vê o membro HTTP ler de novo a partir do offset confirmado | Uma rota de commit do motor que move o offset confirmado sem encerrar as concessões |
 | **PRB-147** | **Um client Kafka não produz num distribuidor** (D303): o `Metadata` mostra só streams, então um distribuidor que alcança vários streams não é um tópico do Kafka | Mostrar um distribuidor cujos alvos são todos streams como um tópico com as partições de um alvo, e mandar o lote para cada alvo |
 | **PRB-148** | **Cada consumidor AMQP de uma fila stream é um leitor próprio** que consulta a API de cliente: cada leitura conta no limite de taxa do token, `x-stream-offset: last` começa no último registro (no RabbitMQ, no último bloco) e o `queue.declare-ok` responde zero mensagens | Dar ao motor de stream uma sessão com entrega empurrada, como a das filas, e contar os registros |
+
+## Monitoramento dos gateways (problemas e limites novos)
+
+Encontrados ao dar aos gateways um status próprio ([39-gateway.md](39-gateway.md#monitoramento)): eles agora contam, por protocolo, as conexões (AMQP e Kafka) e as chamadas que fazem à API do cliente.
+
+| Código | Efeito | Proposta |
+|---|---|---|
+| **PRB-162** | **O gateway não conta mensagens.** O que um protocolo tem são as conexões, as chamadas à API do cliente e as falhas; uma chamada que entrega uma mensagem e uma que entrega cem contam igual, então o status não consegue dizer quanto tráfego cada gateway carrega. Contar mensagens pede um gancho em cada protocolo (`basic.publish`/`basic.deliver` do AMQP, `Produce`/`Fetch` do Kafka, a publicação do SQS e do SNS) | Contá-las onde o gancho for barato e acrescentar `messagesIn`/`messagesOut` ao `GET /nodes/{nodeId}/gateways`; hoje o campo fica de fora em vez de responder um zero que não é verdade |
+
+## Streams na TUI (problemas e limites novos)
+
+Encontrados ao ensinar o stream à interface em tela cheia ([20b-cli-ui.md](20b-cli-ui.md#mensagens-de-um-stream), D332 a D337, D343 a D347).
+
+| Código | Efeito | Proposta |
+|---|---|---|
+| **PRB-159** | **Um valor de cabeçalho com quebra de linha não pode ser digitado.** Os cabeçalhos de um registro são editados numa área de um `nome=valor` por linha (D337), então um valor com quebra de linha não cabe; a API o aceita | Raro; use `taba-cli publish --header`, ou ponha o valor no corpo. Se for preciso, um escape (`\n`) na área |
+| **PRB-160** | **A TUI só faz leituras simples de um stream** (D333): partição e offset, sem mover nada. Ler como grupo de consumidores (membros, empréstimos, geração, commit cumulativo) não está na interface | O `taba-cli consume --consumer-group` faz isso. Para inspecionar, a tela mostra um grupo como referência e o move (D345, D347); uma leitura como membro, com o commit do que foi lido, tomaria partições dos consumidores de verdade do grupo, então, se vier, deve ser um grupo próprio, nunca o de uma aplicação |
 
 ## 1. Sem bloqueio
 

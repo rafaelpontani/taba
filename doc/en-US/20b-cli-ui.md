@@ -1,15 +1,15 @@
 ---
 title: Full-screen interface of taba-cli (TUI)
-summary: How to use the full-screen interface of `taba-cli` as it is today — how to open it, the options and configuration, the screens (Cluster, Topics with charts and messages, Tokens, Profiles), every key, what each action asks of the token and what does not exist yet.
+summary: How to use the full-screen interface of `taba-cli` as it is today — how to open it, the options and configuration, the screens (Cluster, Topics with charts and messages, streams with partitions and the lag of the groups, Tokens, Profiles, Gateways), every key, what each action asks of the token and what does not exist yet.
 type: guide
 status: partial
-verified-on: 2026-10-19 @ 55b9495
+verified-on: 2026-12-07
 sources: [connectors/rust/cli/src/tui, doc/diagrams/scripts/capture-tui.sh, connectors/rust/cli/src/commands/tui.rs, connectors/rust/cli/src/settings, connectors/rust/cli/locales, connectors/rust/cli/tests, doc/en-US/20-cli.md, doc/en-US/14-security.md]
 ---
 
 # Full-screen interface of `taba-cli` (TUI)
 
-> **Status: 🟨 partial.** Ready: **Cluster**, **Topics** (list, forms, charts and messages), **Tokens** and **Profiles**. Missing: listening to messages in a loop, repeating a publication, searching and sorting the messages read, and the Configuration and Groups tabs of a topic (see [Not built yet](#not-built-yet)). The one-line commands are in [20-cli.md](20-cli.md).
+> **Status: 🟨 partial.** Ready: **Cluster**, **Topics** (queues, streams and distributors: list, forms, charts, messages and the partitions of a stream), **Tokens**, **Profiles** and **Gateways** (reading and charts). Missing: listening to messages in a loop, repeating a publication, sorting the messages read, reading a stream as a consumer group and the Configuration tab of a topic (see [Not built yet](#not-built-yet)). The one-line commands are in [20-cli.md](20-cli.md).
 
 `taba-cli tui` opens a full-screen terminal interface to **watch and operate** a cluster: see the health of the nodes, drain them, create and delete topics, see the charts of a queue, publish and read messages, manage tokens and switch profiles. It uses the **same profile, the same token and the same routes** as the commands ([20-cli.md](20-cli.md)); it **creates nothing on the server**, and everything it does can also be done with the commands.
 
@@ -70,14 +70,14 @@ The interface enables or disables each action **before** calling, and an action 
 | Edit, delete or **empty** a topic | `manage` over the topic |
 | Publish a message | `publish` |
 | Read, acknowledge and give back messages | `consume` |
-| The Tokens tab; conditions, detail, charts, drain, return and backup of nodes | `admin` (or the root token) |
+| The Tokens tab; conditions, detail, charts, drain, return and backup of nodes; the **Gateways tab** | `admin` (or the root token) |
 | Stop the cluster; create, change or revoke an `admin` token | the root token |
 
 ## The screen
 
 ```text
  taba-cli · local · http://127.0.0.1:8080        ● healthy          14:32 UTC
- [1 Cluster]  2 Topics   3 Tokens   4 Profiles
+ [1 Cluster]  2 Topics   3 Tokens   4 Profiles   5 Gateways
 ┌──────────────────────────────────────────────────────────────────────────┐
 │                       the content of the focused tab                     │
 └──────────────────────────────────────────────────────────────────────────┘
@@ -87,11 +87,11 @@ The interface enables or disables each action **before** calling, and an action 
 *(Illustrative: the real drawing changes with the tab and the width.)*
 
 - **Status line:** the profile, the URL, the cluster's **worst condition** (always a word **and** an icon, never color alone) and the clock (UTC). When a node did not answer the read, the badge **incomplete: node X did not answer** appears; the interface never adds nodes up on its own.
-- **Tabs:** Cluster, Topics, Tokens and Profiles (`1` to `4`). **There is no messages tab**: a message always belongs to a topic, so messages are opened from the Topics tab.
+- **Tabs:** Cluster, Topics, Tokens, Profiles and Gateways (`1` to `5`). **There is no messages tab**: a message always belongs to a topic, so messages are opened from the Topics tab.
 - **Footer:** the keys of the focused screen, the refresh state (`⟳ 2s`, paused, or **stale** with the time of the last good data) and the language. At 80 columns some hints are cut off; `h` shows them all.
 - **Offline, `401`, `403`, `429` or `503`:** the frame shows `✖ offline` (or what is missing) **without erasing the last good data**, tries again at growing intervals (up to 30 s) and obeys `Retry-After`. It never hangs.
 - **Scrolling:** everything scrolls (arrows, `PgUp`/`PgDn`, `Home`/`End` and the mouse wheel); the scrollbar only shows when the content overflows. The mouse is optional: **every action has a key**. Only the wheel is used (clicking does nothing).
-- **Refresh:** Cluster every 2 s; the topic and token lists every 5–10 s; paused while a form or box is open.
+- **Refresh:** the Cluster every 2 s and the Gateways every 5 s; the topic and token lists every 5–10 s; paused while a form or box is open.
 
 ## Keys
 
@@ -99,7 +99,7 @@ Arrows and Vim keys do the same (`↑↓` and `k j`). The letters are mnemonic a
 
 | Keys | Action |
 |---|---|
-| `1` to `4` · `[` `]` · `Alt+←` `Alt+→` | Go to a tab · previous / next |
+| `1` to `5` · `[` `]` · `Alt+←` `Alt+→` | Go to a tab · previous / next |
 | `Tab` · `Shift+Tab` | Next / previous panel |
 | `↑ ↓` `k j` · `PgUp PgDn` `Ctrl+u Ctrl+d` · `Home End` | Move · scroll · first / last (`g G` too, where `g` is not another action) |
 | `Enter` | On a list: opens the **action menu** of the selected item (inside a box: confirms) |
@@ -114,11 +114,14 @@ Arrows and Vim keys do the same (`↑↓` and `k j`). The letters are mnemonic a
 | Screen | Own keys |
 |---|---|
 | **Cluster** | `Enter` actions of the node · `i` detail · `d` drain · `u` return · `b` backup flush of this node · `B` flush of all · `S` stop the cluster · `m` charts of the cluster |
-| **Topics** | `Enter` actions of the topic · `n` new · `e` edit · `Del` `d` delete · `v` show or hide the dead-letter queues · `i` summary · `g` charts · `x` messages |
+| **Topics** | `Enter` actions of the topic · `n` new · `e` edit · `Del` `d` delete · `v` show or hide the dead-letter queues · `i` summary · `g` charts · `x` messages · `t` partitions (a stream) |
 | **Messages** (of a topic) | `Enter` open the message · `p` publish · `r` read · `a` acknowledge (ack) · `A` acknowledge all · `v` give back to the queue · `P` empty the queue · `Esc` back to the list |
-| **Charts** (node or topic) | `↑ ↓ Home End` choose the chart · `Enter` full screen · `+` `-` window · `Space` freeze · `z` scale · `e` export CSV |
+| **Messages** (of a stream) | `↑ ↓` scroll (down reads the older records) · `← →` partition · `Space` live or paused · `Home` the newest · `End` the oldest · `Enter` open the record · `p` publish · `r` read the partition again from the newest · `/` go to an offset, a key or a moment · `f` find · `n` next found · `c` group of reference · `R` move a group · `Esc` back to the list |
+| **Partitions** (of a stream) | `↑ ↓` choose the partition · `Enter` read its records · `Esc` back to the list |
+| **Charts** (node, topic or gateways) | `↑ ↓ Home End` choose the chart · `Enter` full screen · `+` `-` window · `Space` freeze · `z` scale · `e` export CSV |
 | **Tokens** | `Enter` actions of the token · `n` new · `e` edit · `c` clone · `Del` `x` revoke |
 | **Profiles** | `Enter` actions of the profile · `c` connect · `n` new · `e` edit · `d` make default · `Del` `x` remove · `t` test the connection |
+| **Gateways** | `Enter` the numbers of the selected protocol · `g` the charts of the flow of that node |
 
 **Forms.** `Tab` and `Shift+Tab` (or `↑ ↓` between fields) move through the fields, `Space` ticks a box, `←` `→` change an option, `Ctrl+s` sends and `Esc` cancels. The server's error (`code: message`) appears **inside** the form, which stays open. A block paste works in any text field (and so does AltGr, like `/` and `@` on an ABNT2 keyboard).
 
@@ -131,6 +134,7 @@ Arrows and Vim keys do the same (`↑↓` and `k j`). The letters are mnemonic a
 | Item | Menu entries |
 |---|---|
 | Topic | Summary · Charts · Publish a message · Read messages · Empty the queue · Edit · Delete |
+| Stream | Summary · Partitions of the stream · Charts · Publish a message · Read messages · Edit · Delete (nothing to empty) |
 | Node | Detail · Charts · Drain · Return · Flush this node · Flush all · Stop the cluster |
 | Token | Edit · Clone · Revoke |
 | Profile | Connect · Edit · Make default · Test · Remove |
@@ -155,19 +159,20 @@ The Cluster tab shows, from top to bottom, the active **conditions** of the clus
 
 ![The Topics tab: queues, a distributor and a FIFO queue with depth, publish and consume rates, and the three charts of the selected queue](../diagrams/img/en-US/tui-topics.png)
 
-The list shows the name, the type (`queue`, `fifo queue`, `volatile queue`, `distributor`, `dead-letter`), the depth, the publish and consume rates, the age of the oldest and the state (icon and the worst condition, untranslated). Dead-letter queues stay hidden until `v` and, when shown, appear dimmed and with no limits in the detail, since they follow the source queue; a distributor shows "—" where there is no queue. `/` filters by part of the name and `s` sorts (name, newest, oldest, depth). The list reads pages of 200, up to 5 000 topics. If the statistics fail, the table shows the topics without numbers and says "numbers unavailable".
+The list shows the name, the type (`queue`, `fifo queue`, `volatile queue`, `stream`, `distributor`, `dead-letter`), the depth, the publish and consume rates, the age of the oldest and the state (icon and the worst condition, untranslated). Dead-letter queues stay hidden until `v` and, when shown, appear dimmed and with no limits in the detail, since they follow the source queue; a distributor shows "—" where there is no queue. `/` filters by part of the name and `s` sorts (name, newest, oldest, depth). The list reads pages of 200, up to 5 000 topics. If the statistics fail, the table shows the topics without numbers and says "numbers unavailable".
 
-Under the table sit **three charts of the selected queue**, side by side (messages, flow and age), with the current values in the title; under a distributor the summary appears. They use the same reading as the topic charts, one per interval and only while the list is shown.
+Under the table sit **three charts of the selected queue**, side by side (messages, flow and age), with the current values in the title; under a distributor or a stream the summary appears. They use the same reading as the topic charts, one per interval and only while the list is shown.
 
-- **Create** (`n`): name, type (queue or distributor), FIFO, volatile, idle timeout, maximum message bytes, ttl, maximum deliveries, tags (`key=value`) and prefixes. Fields that do not apply to the type are locked. Validation happens on send; the rest is the server's.
-- **Edit** (`e`): type, FIFO and volatile appear **locked** with the reason ("does not change later"). Only what changed goes to the server, and the three limits accept a number or `default` (back to the node's default).
+- **Create** (`n`): name, **type** (an option of three, `queue`, `stream` or `distributor`, changed with `←` `→` or `Space`), FIFO, volatile, idle timeout, maximum message bytes, ttl, maximum deliveries, **partitions**, **maximum bytes per partition**, tags (`key=value`) and prefixes. Fields that do not apply to the chosen type are locked **and emptied** at each change of type, so what is shown is what is sent: a stream has partitions (1 to 1000; empty is the server's default), bytes per partition, ttl and maximum message bytes, and no FIFO, volatile, idle timeout, deliveries or prefixes. Validation happens on send; the rest is the server's.
+- **Edit** (`e`): type, FIFO and volatile appear **locked** with the reason ("does not change later"), and so do the fields of the other types. Only what changed goes to the server, and the limits accept a number or `default` (back to the node's default). In a stream the **partitions only grow**: a smaller number is refused in the form before sending; the bytes per partition and the ttl can be changed, as with `taba-cli topic update`.
 - **Delete** (`Del` or `d`): asks for the topic name typed and warns that the messages (and the dead-letter queue) are lost.
-- **Summary** (`i`): in a box, the name, the id, the creation, the tags and the limits.
+- **Summary** (`i`): in a box, the name, the id, the creation, the tags and the limits; a stream shows `(stream, N partitions)` and its limits as message · ttl · partition.
 - **Charts of the topic** (`g`): a screen headed `Topics › name · Charts`. On the left, the list of three indicators, each with its current value; beside it, the chart of the one under the cursor; `Enter` gives it the full screen.
   - **Messages:** visible and invisible.
   - **Flow** per second: in (published), out (delivered) and deleted (ack).
   - **Age** of the oldest in the queue and of the **three largest groups** (the noisy groups).
 - A distributor has no queue: it has no queue charts and the keys that depend on one are refused with the reason.
+- A stream has [its own charts](#charts-of-a-stream) and a [Partitions](#partitions-of-a-stream) screen.
 
 ![The flow chart of a queue in full screen: messages in, out and acknowledged per second](../diagrams/img/en-US/tui-queue-chart.png)
 
@@ -185,6 +190,48 @@ Under the table sit **three charts of the selected queue**, side by side (messag
 - **Acknowledge and give back:** `a` acknowledges (deletes) the selected message, `A` all that are still held, `v` gives the selected one back to the queue. The receipt is only good while the message is held.
 - **Empty the queue** (`P`): asks for the topic name typed, says how many messages are lost and that **every node** will be told. At the end it shows how many were removed, or the failure `503 cluster.prune-incomplete` with the nodes that did not finish (repeating is safe). Messages published during the emptying are not covered.
 - The keys are refused, with the reason, on a **distributor** and on a **dead-letter** queue (nothing is published to it) and when the token lacks the permission (`publish`, `consume` or `manage`).
+
+### Messages of a stream
+
+A stream **keeps** its records: reading one delivers nothing and moves nothing ([53-streams.md](53-streams.md)). So on a stream the screen **browses** the partitions without being asked, newest first:
+
+![The messages of the clicks stream with analytics as the group of reference: the partitions with its lag in each one, the records newest first with the time they were published, their key and headers, and pending on the ones the group has not processed](../diagrams/img/en-US/tui-stream.png)
+
+- **On the left, the partitions**, each with the records it keeps; `←` `→` choose one. On the right, its records, **the newest on top**. Opening the screen (`x`, *Read messages* of the menu, or `Enter` on a row of the [Partitions](#partitions-of-a-stream) screen) shows the last 100 records of the partition, read from `GET /topics/{topic}/messages?partition=&offset=` with the end the reading of `/partitions` gave.
+- **Scrolling down reads the older records**, 100 at a time, when the cursor comes near the bottom, until the first record the partition keeps; `End` goes straight to the oldest and `Home` back to the newest. The view keeps at most 1000 rows and drops the far end.
+- **Live** (the default): at each reading of the partitions (the interval of the chart history), what was appended comes in **on top**. On the top row the cursor follows the newest; lower down it stays on its record. `Space` pauses and resumes; resuming goes back to the newest. The line above the table says the partition, its offsets and the ones shown, and the title of the table says whether it is live or paused.
+- **Publish** (`p`) opens *Publish a record*: the body (the same multi-line editor), the content type, the **Body is base64** box, the **key** (it picks the partition), the **partition** (`0` to partitions − 1; empty uses the key's) and the **headers**. The headers are a multi-line area, **one `name=value` per line** (`name: value` too; the first `=` or `:` separates the name, so the value may have `=`; blank lines and lines starting with `#` are skipped), with the count beside the label. As the server does, an empty name, a name starting with `taba.` (reserved) and a repeated name are refused, and the error names the line and puts the cursor on it. The result line says the partition and the offset the record took.
+- **`r`** (read) reads the partition under the cursor again from its newest records, live, as the other topics read on `r`; **go to** (`/`) opens *Read a partition*: the **partition**, a **key** (it goes to the partition of the key, computed as the server does, murmur2 like Kafka's Java client, over the partition typed), **from** and how many (1 to 1000). **From** is an offset, `earliest`, `latest` or a **moment**: an RFC 3339 instant (`2026-12-07T14:05:00Z`), a date (its start, UTC), a time of today (`14:05`, UTC, as the rows show it) or a time ago (`15m`, `2h`, `1d`); a moment is read with `from=<instant>`, the first record published at it or after. Its records replace the rows (newest on top), the view is paused there, and the cursor is on the record the read started at. A **key filters** the rows: only its records are shown, newest on top, and the older ones are read as in **Find**; a read without a key shows every record. Scrolling goes on from them, and after a read the form offers the same partition and the `nextOffset` (D346).
+- **The table** shows, for each record, **the time it was published** (`publishedAt`, UTC; not the time it was read, D344), the **position** (`partition:offset`), the **key**, the number of headers and the state `kept`; opening a record shows the partition, the offset, the key, the headers, the full date of publication and the time it was read.
+- **Find** (`f`) is a **filter** on a stream: a text looked for, in any case, in the key, the headers, the body, the id and the position. The rows become **only the records that have it** (newest on top), the view **stops following the end**, and the **older records are read** a page at a time until there are 50 rows below the cursor, up to 1000 records read per round and down to the first record kept. `n`, or `↓` on the last rows, reads further back. The title of the table says the text and how many records were read; the status line, how many have it. Another text starts over on the newest records; `←` `→` take the filter to the other partition. **`Esc`** (the footer shows *clear filter*), `Space`, `Home` or an empty text **end the filter**, and the next `Esc` closes the screen: every record again, from the newest, live. On a **queue** it does not filter (the messages held stay in the list): it goes to the next row with the text, from the cursor down, `n` to the one after, and the rows that have it are highlighted (D346).
+- **Group of reference** (`c`): a consumer group of the stream shown **as a reference**, one after the other in name order and then none. The line above the table says where it is in the partition (committed offset and lag), the list of partitions shows its **lag in each partition**, and each record shows `pending` (offset ≥ the committed offset: the group has not processed it) or `processed`. **Nothing is read as the group**: a member would take partitions from the real consumers and commit (D345). The groups are the ones of the last reading of `/partitions`.
+- **Move a group** (`R`, `manage`): *Move a consumer group* asks for the group (the group of reference, or the first one) and **to**: `earliest`, `latest` or a moment move it in **every** partition; an offset (the one under the cursor is offered) moves it only in the **partition being browsed**. Then the **name of the group is typed** to confirm, as when emptying a queue, and `PUT /topics/{topic}/offsets` is sent. Its members lose their leases and read from the new position at their next read. The result line says where it is in each partition, the group becomes the group of reference and the partitions are read again (D347).
+- Acknowledging, giving back, changing the invisibility and emptying (`a`, `A`, `v`, `P`) are refused with the reason: there is nothing to acknowledge.
+
+## Partitions of a stream
+
+`t` on the list (or *Partitions of the stream* of the menu) opens the screen `Topics › name · Partitions`, read from `GET /topics/{topic}/partitions` at the interval of the chart history. On a queue or a distributor the key is refused with the reason.
+
+![The partitions of the clicks stream: primary, replicas, start, end and records kept of each partition, and the total lag of each consumer group with its committed offset and lag in the partition under the cursor](../diagrams/img/en-US/tui-stream-partitions.png)
+
+- **The table**: one row per partition with the partition, the primary, the replicas, the start, the end and the records kept (end − start). Above it, a line with the number of partitions, the records kept and the consumer groups.
+- **The consumer groups**: for each group, the **total lag** over all partitions (largest first) and the committed offset and the lag of the **partition under the cursor**. `↑ ↓` choose the partition and `Enter` reads its records ([Messages of a stream](#messages-of-a-stream)). Lag is the confirmed end minus the group's committed offset.
+- **Each partition is read from its primary**, so this is not one node's view. A partition whose primary did not answer comes without offsets and groups: its row is marked (yellow, `—`) and a line under the table names it and warns that the totals are low.
+
+### Charts of a stream
+
+`g` on a stream opens its three charts, fed by the **same reading** of `/partitions` as the Partitions screen (a stream never reads the queue statistics):
+
+![The charts of the clicks stream: the lag of the consumer groups, the records appended per second and the end of each partition](../diagrams/img/en-US/tui-stream-charts.png)
+
+| Chart | What it shows |
+|---|---|
+| **Lag of the groups** | the **largest** lag, and one line per followed group (the total over the partitions): the largest when they appeared, at most three, as in the age chart of a queue |
+| **Growth per second** | the records appended between two consecutive readings, counting only the partitions that answered in both; an end that went back (a change of primary) counts 0, never a negative rate |
+| **End of each partition** | one line per partition (at most 8 drawn), to see uneven partitions; the list shows the largest end |
+
+- A reading in which a partition did not answer leaves a **gap** in its line, and the points are marked partial: the note under the chart says that some samples come from incomplete readings.
+- The window, the freeze, the scale and the CSV export are those of every chart. The strip of charts under the list is only for queues.
 
 ## Tokens
 
@@ -207,16 +254,54 @@ The list shows the profiles of `config.yml`, with the default (●) and the one 
 - A token typed in the form goes to the file **as typed** (`config.yml` is not encrypted) and the screen never draws it (it shows as dots); the form recommends the `token-file`.
 - The command `taba-cli profile`, with no subcommand, still opens the old profile screen ([20-cli.md](20-cli.md#profiles)); the Profiles tab replaces it.
 
+## Gateways
+
+The tab shows what each **gateway** ([39-gateway.md](39-gateway.md)) of each node is doing: the two AWS ports (SQS and SNS), AMQP and Kafka, each off by default. One row per **node and protocol**, read from `GET /nodes/{nodeId}/gateways` (one call per node, **per node**: a client connected to node A does not show up on node B).
+
+![The Gateways tab on a four-node cluster with SQS, SNS, AMQP and Kafka on: one row per node and protocol with the state, the port, the connections, the requests and the errors](../diagrams/img/en-US/tui-gateways.png)
+
+| Column | What it is |
+|---|---|
+| **Node** | the node that owns that port (the `*` marks the one in use); the id appears only on the first row of each node |
+| **Protocol** | `SQS`, `SNS`, `AMQP` or `KAFKA` |
+| **State** | `on` or `off`, which comes from the configuration of the node (`gateway.<protocol>.enabled`) |
+| **Port** | the port the node is **listening on** (SQS and SNS share theirs); empty while the gateway is off |
+| **Conn** | long connections open right now (AMQP and Kafka; SQS and SNS serve one call per connection) |
+| **Req** | calls the gateway made to the client API |
+| **Errors** | how many of those calls failed (red when it is not zero) |
+
+- **`Enter`** on a row opens the full numbers of that protocol on that node: besides what the table shows, the connections **accepted** (total), **closed** and **refused**. `Esc`, `Enter` or `q` close it.
+- **Off is not a failure.** A gateway that is off shows `off`, with no port and with zeros — it is a decision of the configuration, not a read that failed. A gateway that is on and was never used also shows zeros, and that is the truth.
+- **A node that does not answer** is not read (the interface does not even call it) and is named **under the table**, as in the Cluster tab; one that stopped answering after having answered keeps the last numbers, with the incomplete-read seal.
+- **The messages per protocol are not counted yet** (PRB-162): the route does not return `messagesIn`/`messagesOut`, and neither the table nor the charts invent zeros for them. The numbers of the same gateway on **another** node are others; adding them up is yours to do.
+- The `taba.gateway.*` metrics of Prometheus and OTLP count the same ([13-observability.md](13-observability.md)), for whoever wants history and alerts.
+
+### Charts of the flow
+
+**`g`** on a row opens the charts of the **node that row belongs to**, one line per protocol (`SQS`, `SNS`, `AMQP`, `KAFKA`), each with its own marker and color in the legend:
+
+| Chart | What it shows |
+|---|---|
+| **Connections** | the long connections open right now (AMQP and Kafka; SQS and SNS serve one call per connection) |
+| **Requests per second** | the calls the gateway made to the client API, from two consecutive readings |
+| **Errors per second** | how many of those calls failed, from two consecutive readings |
+
+- The lines are the protocols **of that node**: a client connected to node A does not show up on node B. A protocol that is off is still a line, at zero.
+- A counter that goes **down** is a node that restarted: the chart leaves a gap there and never draws a negative rate.
+- The history is only what was **sampled since the charts were opened** (every 5 s, the same interval as the Cluster charts), and the note under the chart says how much was collected. For longer history and for alerts, use `GET /metrics`.
+- The window, the freeze, the scale and the CSV export are the ones of every chart ([below](#charts-window-scale-and-export)); a node that never answered has nothing to chart, and `g` says so in the footer.
+- The reading of the node can fail after having answered: the charts keep the last numbers, with the **incomplete read** seal on the line above them.
+
 ## Charts: window, scale and export
 
-They apply to the charts of the node, of the cluster and of the topic.
+They apply to the charts of the node, of the cluster, of the topic and of the gateways.
 
 | Key | What it does |
 |---|---|
 | `+` · `-` | Larger · smaller window (1, 5, 15, 30 or 60 min, never above the retention) |
 | `Space` | Freezes the chart (and resumes) |
 | `z` | Automatic scale, or from zero |
-| `e` | Exports the visible series as CSV: opens a popup with the file name (`taba-<node>-<series>.csv` or `taba-<topic>-charts.csv`) and **never writes over an existing file** |
+| `e` | Exports the visible series as CSV: opens a popup with the file name (`taba-<node>-<series>.csv`, `taba-<topic>-charts.csv` or `taba-<node>-gateways.csv`) and **never writes over an existing file** |
 | `Enter` · `Esc` | Full screen · leave it |
 
 Each line has a name in the legend **and** its own marker, not just color. The title shows the current value. Rates come from counters: a counter that goes down (a restarted node) is a restart, never a negative rate. A partial reading (`partial`) is kept marked as such. The history is only what was sampled since the interface opened, and topic numbers come from the reading **of one node** when the server returns only that (PRB-059), so cluster totals may be below the real ones.
@@ -227,8 +312,10 @@ Each line has a name in the legend **and** its own marker, not just color. The t
 |---|---|
 | **Listening** to a queue (long polling with auto-ack) | Not done: today you only read on request (`r`). For a continuous loop use `taba-cli subscribe` |
 | **Repeating** a publication *n* times | Not done: use `taba-cli publish --count` |
-| **Searching** and **sorting** the messages read, and the charts of the selection | Not done |
-| The **Configuration** and **Groups** tabs of a topic | Not done; the noisy groups appear in the age chart |
+| **Sorting** the messages read, and the charts of the selection | Not done. Finding a text is done (`f`, [Messages of a stream](#messages-of-a-stream)) |
+| The **Configuration** tab of a topic | Not done. The groups of a stream are in its [Partitions](#partitions-of-a-stream) screen; the noisy groups of a queue appear in the age chart |
+| Reading a stream **as a consumer group** (leases, generation, commit) | Not done (D333, D345, PRB-160): the interface reads a partition from an offset and shows a group only as a reference (`c`); it can move a group (`R`). Use `taba-cli consume --consumer-group` |
+| A header value **with a line break** | Not representable in the headers area, one header per line (PRB-159); use `taba-cli publish` |
 | Filtering topics by **tag** and by **condition** | Not done; only the name |
 | Mouse click; a narrow layout designed for under 80 columns | Only the mouse wheel; under 80 columns some hints are cut off |
 | **Starting** or **killing** the process of a node | Out of scope: it belongs to the orchestrator |

@@ -250,9 +250,19 @@ fn the_tabs_navigate_by_number_and_brackets() {
     sim.press(']');
     assert_eq!(sim.m.tab, Tab::Profiles);
     sim.press(']');
+    assert_eq!(sim.m.tab, Tab::Gateways);
+    sim.press(']');
     assert_eq!(sim.m.tab, Tab::Cluster);
+    sim.press('5');
+    assert_eq!(sim.m.tab, Tab::Gateways);
     sim.press('[');
     assert_eq!(sim.m.tab, Tab::Profiles);
+    sim.press('[');
+    assert_eq!(sim.m.tab, Tab::Tokens);
+    // Alt+→ is the same as `]`: the next tab, and from the last one back to the first.
+    sim.send(Msg::Key(KeyEvent::new(KeyCode::Right, KeyModifiers::ALT)));
+    assert_eq!(sim.m.tab, Tab::Profiles);
+    sim.press('5');
     sim.send(Msg::Key(KeyEvent::new(KeyCode::Right, KeyModifiers::ALT)));
     assert_eq!(sim.m.tab, Tab::Cluster);
 }

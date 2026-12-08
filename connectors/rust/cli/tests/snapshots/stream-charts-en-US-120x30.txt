@@ -1,0 +1,30 @@
+ prod https://taba.example:8080  ✔ healthy                                                                 12:00:07 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+Topics › events · Charts
+┌ Charts ──────────────────────────────┐┌ End of each partition  ● p0 150  ◆ p1 300  ▲ p2 450  ■ p3 600  ● p4 750  ◆ p5┐
+│  Lag of the groups                 72││980   │                                                                       │
+│  Growth per second            205.9/s││      │                                                                      ⢀│
+│▶ End of each partition            900││      │                                                                      ⢸│
+│                                      ││      │                                                                      ⡜│
+│                                      ││      │                                                                      ⡇│
+│                                      ││      │                                                                      ⡇│
+│                                      ││      │                                                                     ⢠⠃│
+│                                      ││      │                                                                     ⢸⡇│
+│                                      ││      │                                                                     ⢀⠇│
+│                                      ││      │                                                                     ⢸⡇│
+│                                      ││500   │                                                                     ⠈⡇│
+│                                      ││      │                                                                     ⢸⢸│
+│                                      ││      │                                                                     ⠈⡇│
+│                                      ││      │                                                                     ⢠⠃│
+│                                      ││      │                                                                     ⠈⡸│
+│                                      ││      │                                                                     ⢀⠇│
+│                                      ││      │                                                                     ⠈ │
+│                                      ││      │                                                                      ⡜│
+│                                      ││      │                                                                     ⠈ │
+│                                      ││20    │                                                                       │
+│                                      ││      └───────────────────────────────────────────────────────────────────────│
+│                                      ││-5m 00s                                                                    now│
+└──────────────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────┘
+5s collected: the history is only what was sampled since the app opened · automatic scale
+
+ Esc back  ↑ scroll  Enter full screen  + window  Space freeze  z scale  l language  h help  q quit      ⟳ 5s · L en-US

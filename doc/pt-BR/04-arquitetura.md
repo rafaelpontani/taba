@@ -3,7 +3,7 @@ título: Arquitetura
 resumo: Como um nó do Taba é montado por dentro — camadas, direção das dependências, as três portas, as fronteiras de teste e o mapa de módulos.
 tipo: explicação
 status: estável
-verificado-em: 2026-12-05 @ ac45aee
+verificado-em: 2026-12-07
 fontes: [crates/taba-node/src/lib.rs, crates/taba-node/src/node.rs, crates/taba-node/src/main.rs, crates/taba-node/src/http/mod.rs, crates/taba-node/src/cluster/transport/mod.rs]
 ---
 
@@ -114,7 +114,7 @@ crates/taba-node/src/
                      streams upgrade vote volatile
   http/              auth backup client_ip cluster_api common forward messages metrics observe
                      nodes openapi operations ratelimit streams tokens topic_stats topics
-  gateway/           backend dispatch routing aws (sigv4, auth, credentials, envelope, naming, errors, params, reply, xml, form)
+  gateway/           backend stats dispatch routing aws (sigv4, auth, credentials, envelope, naming, errors, params, reply, xml, form)
                      sqs (protocol_json, protocol_query, queues, messages, receipt) sns
                      connection (auth, session) amqp (codec, connection, naming, message, resources, check) kafka (codec, apis, connection, groups)
   telemetry/         histogram metrics otlp process prometheus trace

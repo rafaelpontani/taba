@@ -819,6 +819,108 @@ fn the_topics_tab_in_both_sizes_and_languages() {
     }
 }
 
+/// UC: UC-CLI-041
+#[test]
+fn a_stream_in_the_list_shows_its_partitions_and_limits() {
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let sim = Sim::on_topics_with(lang, topics_with_stream_json());
+        let screen = render(&sim.m, 80, 24);
+        assert!(
+            screen.contains("events") && screen.contains("stream"),
+            "{screen}"
+        );
+        snapshot(&format!("topics-stream-{code}-80x24"), &screen);
+    }
+}
+
+/// UC: UC-CLI-043, UC-CLI-044, UC-CLI-047
+#[test]
+fn the_publish_form_of_a_stream_and_a_read_of_a_partition() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let ctrl_s = || Msg::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let mut sim = Sim::on_stream_messages(lang);
+        sim.press('p');
+        for c in r#"{"click":1}"#.chars() {
+            sim.press(c);
+        }
+        for _ in 0..5 {
+            sim.code(KeyCode::Tab);
+        }
+        for c in "trace=abc".chars() {
+            sim.press(c);
+        }
+        sim.code(KeyCode::Enter);
+        for c in "source: web".chars() {
+            sim.press(c);
+        }
+        let screen = render(&sim.m, 80, 24);
+        assert!(screen.contains("trace=abc"), "{screen}");
+        snapshot(&format!("stream-publish-{code}-80x24"), &screen);
+        sim.code(KeyCode::Esc);
+        sim.press('/');
+        let effects = sim.send(ctrl_s());
+        let call = effects
+            .iter()
+            .find(|e| matches!(e, Effect::Call { .. }))
+            .expect("the read");
+        sim.answer(call, ok(&stream_page_json(0, 40, 3)));
+        let screen = render(&sim.m, 80, 24);
+        assert!(screen.contains("0:40"), "{screen}");
+        snapshot(&format!("stream-read-{code}-80x24"), &screen);
+    }
+}
+
+/// UC: UC-CLI-056, UC-CLI-057, UC-CLI-059
+#[test]
+fn a_stream_with_a_group_of_reference_a_search_and_the_move_of_the_group() {
+    use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
+    let ctrl_s = || Msg::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+    let asked = |effects: &[Effect], partitions: bool| {
+        effects
+            .iter()
+            .find(|e| match e {
+                Effect::Call {
+                    call: ApiCall::TopicPartitions(_),
+                    ..
+                } => partitions,
+                Effect::Call {
+                    call: ApiCall::StreamPage(_),
+                    ..
+                } => !partitions,
+                _ => false,
+            })
+            .cloned()
+            .expect("the call")
+    };
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let mut sim = Sim::on_stream_messages(lang);
+        let opened = sim.log.clone();
+        let page = sim.answer(&asked(&opened, true), ok(&partitions_json(None)));
+        sim.answer(&asked(&page, false), ok(&stream_page_json(0, 0, 100)));
+        sim.press('c');
+        sim.press('c');
+        sim.press('f');
+        for c in "user-9".chars() {
+            sim.press(c);
+        }
+        sim.code(KeyCode::Enter);
+        let screen = render(&sim.m, 120, 30);
+        // The time of a record is when it was published (10:00), not when it was read (12:00).
+        assert!(screen.contains("10:00:00"), "{screen}");
+        assert!(screen.contains("billing"), "{screen}");
+        snapshot(&format!("stream-group-{code}-120x30"), &screen);
+        sim.press('R');
+        sim.send(ctrl_s());
+        let screen = render(&sim.m, 80, 24);
+        assert!(screen.contains("billing"), "{screen}");
+        snapshot(&format!("stream-reset-{code}-80x24"), &screen);
+    }
+}
+
 /// TUI: TUI-TPF-01, TUI-TPF-03, TUI-TPF-04
 #[test]
 fn the_topic_forms_and_the_delete_confirmation() {
@@ -1074,4 +1176,116 @@ fn the_messages_of_a_topic() {
     let mut sim = Sim::on_topics(Lang::EnUs);
     sim.press('x');
     snapshot("messages-distributor-en-US-80x24", &render(&sim.m, 80, 24));
+}
+
+/// TUI: TUI-FRM-02
+#[test]
+fn the_gateways_tab_in_both_sizes_and_languages() {
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let mut sim = Sim::on_gateways(lang);
+        let screen = render(&sim.m, 80, 24);
+        assert!(
+            screen.contains("SQS") && screen.contains("KAFKA"),
+            "every protocol has a row: {screen}"
+        );
+        assert!(
+            screen.contains(&short_id(NODE_A)) && screen.contains(&short_id(NODE_B)),
+            "every node has its rows: {screen}"
+        );
+        snapshot(&format!("gateways-{code}-80x24"), &screen);
+        snapshot(&format!("gateways-{code}-120x40"), &render(&sim.m, 120, 40));
+        // A row that is not the first of its node keeps the marker of the selection.
+        sim.code(KeyCode::Down);
+        snapshot(
+            &format!("gateways-row-{code}-80x24"),
+            &render(&sim.m, 80, 24),
+        );
+        // The full numbers of one protocol, which the table has no room for.
+        sim.code(KeyCode::Enter);
+        snapshot(
+            &format!("gateways-detail-{code}-80x24"),
+            &render(&sim.m, 80, 24),
+        );
+    }
+    // A node whose gateway could not be read is named under the table, as in the Cluster tab.
+    let mut sim = Sim::on_gateways(Lang::EnUs);
+    sim.m.gateways.read(NODE_B).fail(
+        2_000,
+        crate::tui::model::Fail {
+            status: 502,
+            code: "forward.bad-gateway".to_owned(),
+            message: "the node did not answer".to_owned(),
+            request_id: None,
+            retry_after: None,
+            required: None,
+        },
+        5_000,
+    );
+    snapshot("gateways-partial-en-US-80x24", &render(&sim.m, 80, 24));
+}
+
+/// TUI: UC-CLI-054
+#[test]
+fn the_gateway_charts_in_both_sizes_and_languages() {
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let mut sim = Sim::on_gateway_charts(lang);
+        let screen = render(&sim.m, 80, 24);
+        assert!(
+            screen.contains("SQS") && screen.contains("KAFKA"),
+            "every protocol is a line of the chart: {screen}"
+        );
+        snapshot(&format!("gateway-charts-{code}-80x24"), &screen);
+        snapshot(
+            &format!("gateway-charts-{code}-120x40"),
+            &render(&sim.m, 120, 40),
+        );
+        // The rate of the flow, and the chart on the whole screen.
+        sim.code(KeyCode::Down);
+        snapshot(
+            &format!("gateway-charts-flow-{code}-80x24"),
+            &render(&sim.m, 80, 24),
+        );
+        sim.code(KeyCode::Enter);
+        snapshot(
+            &format!("gateway-charts-full-{code}-80x24"),
+            &render(&sim.m, 80, 24),
+        );
+    }
+}
+
+/// UC: UC-CLI-045
+#[test]
+fn the_partitions_of_a_stream_and_the_lag_of_its_groups() {
+    use ratatui::crossterm::event::KeyCode;
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let mut sim = Sim::on_stream_partitions(lang, Some(4));
+        sim.code(KeyCode::Down);
+        let screen = render(&sim.m, 80, 24);
+        assert!(screen.contains("7f3a…000001"), "{screen}");
+        assert!(screen.contains("billing"), "{screen}");
+        snapshot(&format!("stream-partitions-{code}-80x24"), &screen);
+        let wide = render(&sim.m, 120, 30);
+        snapshot(&format!("stream-partitions-{code}-120x30"), &wide);
+    }
+}
+
+/// UC: UC-CLI-046
+#[test]
+fn the_charts_of_a_stream_lag_growth_and_ends() {
+    use ratatui::crossterm::event::KeyCode;
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let mut sim = Sim::on_stream_charts(lang);
+        let screen = render(&sim.m, 80, 24);
+        assert!(screen.contains("72"), "{screen}");
+        snapshot(&format!("stream-charts-{code}-80x24"), &screen);
+        // The ends of the partitions, one line each.
+        sim.code(KeyCode::End);
+        let wide = render(&sim.m, 120, 30);
+        assert!(wide.contains("p5"), "{wide}");
+        snapshot(&format!("stream-charts-{code}-120x30"), &wide);
+    }
 }
