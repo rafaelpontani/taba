@@ -1,0 +1,62 @@
+# The descriptions of the Docker Hub repositories (rafaelpontani/taba and rafaelpontani/taba-cli): the short
+# description and the overview, from docker/hub/*.md. They are what Docker Hub, search engines and the LLMs that read
+# them show about the images, and the README (over the 25,000-character limit, with relative links) cannot be used.
+# Runs when they change on main, or by hand. The DOCKERHUB_TOKEN of the release environment needs the scope "Read,
+# Write, Delete": a "Read & Write" token pushes images but cannot change a repository (D348).
+name: Registry descriptions
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docker/hub/**
+      - .github/workflows/registry-descriptions.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: registry-descriptions
+  cancel-in-progress: false
+
+jobs:
+  dockerhub:
+    name: Docker Hub descriptions
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE || 'rafaelpontani' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Update the descriptions
+        shell: bash
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$DOCKERHUB_USERNAME" ]]; then
+            echo "::notice::No DOCKERHUB_USERNAME: nothing to update."
+            exit 0
+          fi
+          jwt="$(jq -n --arg u "$DOCKERHUB_USERNAME" --arg p "$DOCKERHUB_TOKEN" '{username: $u, password: $p}' |
+            curl -fsS -H 'Content-Type: application/json' -d @- https://hub.docker.com/v2/users/login | jq -r .token)"
+          ns="${DOCKERHUB_NAMESPACE,,}"
+          # update <repository> <short description, at most 100 characters> <overview file>
+          update() {
+            local repo="$1" short="$2" file="$3" status
+            if (( ${#short} > 100 )); then echo "::error::$repo: the short description has ${#short} characters"; return 1; fi
+            status="$(jq -n --arg d "$short" --rawfile f "$file" '{description: $d, full_description: $f}' |
+              curl -sS -o /tmp/answer.json -w '%{http_code}' -X PATCH -H "Authorization: JWT $jwt" \
+                -H 'Content-Type: application/json' -d @- "https://hub.docker.com/v2/repositories/$ns/$repo/")"
+            if [[ "$status" != 200 ]]; then
+              echo "::error::$repo: Docker Hub answered $status (a token needs the scope Read, Write, Delete): $(cat /tmp/answer.json)"
+              return 1
+            fi
+            echo "$ns/$repo: description updated" >> "$GITHUB_STEP_SUMMARY"
+          }
+          update taba "Self-hosted messaging cluster: queues, FIFO, pub/sub and Kafka-style streams. SQS, SNS, AMQP, Kafka." docker/hub/taba.md
+          update taba-cli "Command line and terminal UI of Taba: topics, queues, streams browsed like a Kafka UI, group lag." docker/hub/taba-cli.md

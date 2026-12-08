@@ -10,7 +10,7 @@
   <packaging>jar</packaging>
 
   <name>Taba client</name>
-  <description>Taba messaging system client: the nine operations, subscribe, call retries. No dependencies.</description>
+  <description>Client of Taba, the self-hosted messaging cluster with queues, FIFO, pub/sub and Kafka-style streams: the nine operations of the client API, subscribe and call retries. No dependencies.</description>
   <url>https://github.com/rafaelpontani/taba</url>
 
   <licenses>

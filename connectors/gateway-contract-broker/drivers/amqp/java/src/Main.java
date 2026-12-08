@@ -192,9 +192,26 @@ public class Main {
     }
 
     /** A synchronous call after an asynchronous one (ack, nack, publish without confirms), so that a channel the broker
-     *  closed in the meantime shows up on this line and not on the next one. */
+     *  closed in the meantime shows up on this line and not on the next one. It uses the channel of the call and never
+     *  opens another: when the broker's close arrived first, channel() would open a new one, the declare would work
+     *  there and the error would be lost (KI-043). */
     static void barrier() throws Exception {
-        amqp(() -> channel().exchangeDeclarePassive("amq.direct"));
+        final Channel current = ch;
+        if (current == null) {
+            channel();
+            return;
+        }
+        if (!current.isOpen()) {
+            ShutdownSignalException s = current.getCloseReason();
+            if (s == null && !conn.isOpen()) {
+                s = conn.getCloseReason();
+            }
+            if (s != null) {
+                throw fromShutdown(s);
+            }
+            throw new AmqpError(0, "channel", "the channel is closed");
+        }
+        amqp(() -> current.exchangeDeclarePassive("amq.direct"));
     }
 
     // ---- the scenario language -------------------------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 {
   "name": "taba-client",
   "version": "0.1.0",
-  "description": "Taba messaging system client: the nine operations, subscribe, call retries. No dependencies.",
+  "description": "Client of Taba, the self-hosted messaging cluster with queues, FIFO, pub/sub and Kafka-style streams: the nine operations of the client API, subscribe and call retries. No dependencies.",
   "license": "Apache-2.0",
   "main": "index.js",
   "types": "index.d.ts",
@@ -25,6 +25,7 @@
     "taba",
     "queue",
     "messaging",
+    "streams",
     "client"
   ]
 }

@@ -1,10 +1,10 @@
 {
     "name": "taba/client",
-    "description": "The PHP client of Taba: the nine operations of the client API, subscribe, consuming with a handler and the call retries of the common contract. No dependencies.",
+    "description": "The PHP client of Taba, the self-hosted messaging cluster with queues, FIFO, pub/sub and Kafka-style streams: the nine operations of the client API, subscribe, consuming with a handler and the call retries of the common contract. No dependencies.",
     "type": "library",
     "license": "Apache-2.0",
     "homepage": "https://github.com/rafaelpontani/taba",
-    "keywords": ["taba", "queue", "messaging", "client"],
+    "keywords": ["taba", "queue", "messaging", "streams", "client"],
     "require": {
         "php": ">=5.6",
         "ext-curl": "*",
