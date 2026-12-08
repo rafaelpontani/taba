@@ -5,7 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { repoLinks, inlineCodeVerbatim, sourceTransforms } from './markdown.mts'
-import { REPO_ROOT, LANGUAGES, nav, sidebar, translations, rewrites, keyOfSource } from './sections.mts'
+import { REPO_ROOT, LANGUAGES, nav, sidebar, translations, rewrites, keyOfSource, pageOfSource, linkOf } from './sections.mts'
 
 const require = createRequire(import.meta.url)
 
@@ -35,6 +35,20 @@ const srcExclude = [
 ]
 
 const GITHUB = 'https://github.com/rafaelpontani/taba'
+const SITE = 'https://rafaelpontani.github.io/taba'
+
+// The llms.txt of doc/ links the files next to it, as GitHub shows them. On the site those links become the absolute
+// URLs of the pages (and a link out of doc/, the file on GitHub): relative ones would end in a 404 for whoever follows
+// them, an AI assistant above all.
+function siteLlms(language: string) {
+  const text = fs.readFileSync(path.join(REPO_ROOT, 'doc', language, 'llms.txt'), 'utf8')
+  return text.replace(/\]\(([^)\s#]+)(#[^)\s]*)?\)/g, (whole: string, target: string, anchor = '') => {
+    if (/^[a-z]+:/.test(target)) return whole
+    const source = path.posix.normalize(`doc/${language}/${target}`)
+    const page = pageOfSource(source)
+    return page ? `](${SITE}${linkOf(page)}${anchor})` : `](${GITHUB}/blob/main/${source}${anchor})`
+  })
+}
 
 const pt = {
   outline: { label: 'Nesta página', level: [2, 3] as [number, number] },
@@ -63,6 +77,8 @@ export default defineConfig({
   rewrites: rewrites(),
   cleanUrls: true,
   lastUpdated: false,
+  // sitemap.xml for the search engines (and the AI assistants that read their index) to find new pages sooner.
+  sitemap: { hostname: `${SITE}/` },
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/taba/logo.svg' }]],
   markdown: {
     config: (md) => md.use(sourceTransforms).use(repoLinks).use(inlineCodeVerbatim),
@@ -119,7 +135,7 @@ export default defineConfig({
     for (const [locale, language] of Object.entries(LANGUAGES)) {
       const target = path.join(outDir, locale === 'root' ? '' : locale)
       fs.mkdirSync(target, { recursive: true })
-      fs.copyFileSync(path.join(REPO_ROOT, 'doc', language, 'llms.txt'), path.join(target, 'llms.txt'))
+      fs.writeFileSync(path.join(target, 'llms.txt'), siteLlms(language))
     }
     fs.mkdirSync(path.join(outDir, 'openapi'), { recursive: true })
     for (const file of ['client.json', 'monitoring.json']) {

@@ -87,7 +87,7 @@ Point the node at the OTLP endpoint with the **standard `OTEL_*` variables**. Wi
 
 ## Node metrics
 
-Exported by **each node**, always, through OTLP and on `GET /metrics`. The list below is generated from the code registry (`telemetry/metrics/defs.rs`): it is what the node **actually** registers (84 metrics). Usual attributes: `http.route`, `http.request.method`, `http.response.status_code`, `server.port` (which of the three ports) and the `taba.*` ones (`taba.phase`, `taba.outcome`, `taba.peer`…). The descriptions are the ones in the code, translated here.
+Exported by **each node**, always, through OTLP and on `GET /metrics`. The list below is generated from the code registry (`telemetry/metrics/defs.rs`): it is what the node **actually** registers (90 metrics). Usual attributes: `http.route`, `http.request.method`, `http.response.status_code`, `server.port` (which of the three ports) and the `taba.*` ones (`taba.phase`, `taba.outcome`, `taba.peer`…). The descriptions are the ones in the code, translated here.
 
 
 #### `process.*`

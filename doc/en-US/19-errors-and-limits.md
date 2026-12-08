@@ -13,7 +13,7 @@ sources: [crates/taba-node/src/core/error/mod.rs, crates/taba-node/src/core/vali
 
 ## Catalogue rule
 
-Every API error is an **`ErrorCode`** of the catalogue (`core/error`), with a **fixed HTTP status**: the same code always comes with the same status. The catalogue has **53 codes**. A new code requires its line in this document **and** its case in the test table (rule of [24-conventions.md](24-conventions.md)). The codes are stable; the `message` is **not** (do not use it in logic).
+Every API error is an **`ErrorCode`** of the catalogue (`core/error`), with a **fixed HTTP status**: the same code always comes with the same status. The catalogue has **58 codes**. A new code requires its line in this document **and** its case in the test table (rule of [24-conventions.md](24-conventions.md)). The codes are stable; the `message` is **not** (do not use it in logic).
 
 ## Validation — `400`
 

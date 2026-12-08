@@ -77,7 +77,7 @@ sources: [doc/pt-BR]
 ## 6. Observability ([13](13-observability.md))
 
 - **OTLP** (push: metrics, traces, logs) · **`/metrics`** Prometheus (one target per node) · **JSON** (`/health/cluster`, `/metrics/topics*`)
-- **84 node metrics** (`taba.*`, `http.server.*`, `process.*`) · topic ones **opt-in** (`telemetry.topics.mode`)
+- **90 node metrics** (`taba.*`, `http.server.*`, `process.*`) · topic ones **opt-in** (`telemetry.topics.mode`)
 - **Cluster conditions (12):** `member-unreachable` · `node-frozen` · `syncing` · `under-replicated` · `write-quorum-at-risk` · `quorum-lost` · `membership-divergent` · `storage-pressure` · `upgrade-stalled` · `members-missing` · `previous-life-pending` · `reduced-profile`
 - **Health:** `/health/live` · `/health/ready` (503 in drain/synchronization)
 

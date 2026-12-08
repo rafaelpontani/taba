@@ -3,7 +3,7 @@ title: Concepts
 summary: The mental model of Taba on one page — node, cluster, topic, message, block, ring, quorum, invisibility, ack — each term defined once, with a link to the detail.
 type: explanation
 status: stable
-verified-on: 2026-10-13 @ 71183b9
+verified-on: 2026-12-07 @ feed895
 sources: [crates/taba-node/src/core, crates/taba-node/src/engine, crates/taba-node/src/cluster]
 ---
 
@@ -13,7 +13,7 @@ This is the minimum vocabulary to read the rest of the documentation. Each term 
 
 ## In one sentence
 
-Applications **publish messages** to **topics**; Taba stores them on several **nodes** of a **cluster** (spreading them over a **hash ring**), delivers each one to **one consumer** and deletes it when the consumer **confirms** it; if the consumer does not confirm in time, the message comes back.
+Applications **publish messages** to **topics**; Taba stores them on several **nodes** of a **cluster** (spreading them over a **hash ring**), delivers each one to **one consumer** and deletes it when the consumer **confirms** it; if the consumer does not confirm in time, the message comes back. **Streams** are the other model, in the style of Kafka: records stay in a partitioned log after they are read, and each reader keeps its own position ([53-streams.md](53-streams.md)).
 
 ## Who is who
 
@@ -29,9 +29,10 @@ Applications **publish messages** to **topics**; Taba stores them on several **n
 
 | Term | What it is |
 |---|---|
-| **Topic** | A named channel. It has a **type**: **queue** (`queue`) or **distributor** (`distributor`). It has an `id` (GUID v7) that identifies the "incarnation": recreating the same name generates another `id`. |
+| **Topic** | A named channel. It has a **type**: **queue** (`queue`), **distributor** (`distributor`) or **stream** (`stream`). It has an `id` (GUID v7) that identifies the "incarnation": recreating the same name generates another `id`. |
 | **Queue** | A topic that stores messages and delivers them, one to each consumer. It can be **volatile** (disappears by itself if it is left without a consumer) and/or **FIFO** (order per group). |
 | **Distributor** | A topic that **does not store** messages: it copies each publication to the queues whose name starts with one of its **prefixes**. |
+| **Stream** | A topic that keeps a partitioned, replicated log: each record has an **offset** in its **partition** and stays after it is read; each **consumer group** keeps its position. Kafka clients use it through the Kafka gateway ([53-streams.md](53-streams.md)). |
 | **Message** | A body (bytes, normally JSON) plus metadata: `id` (GUID v7, sortable by time), `contentType`, `publishedAt` and, when delivered, `deliveryCount`, `invisibleUntil` and `receiptToken`. |
 | **Dead-letter** | The `{queue}-dead-letter` queue, created with each queue, where a message goes when it reaches the delivery limit without an ack. |
 | **Token** | A client API credential, with permissions and topic prefixes. The **root token** has full access. |
@@ -92,6 +93,7 @@ Details in [15-api-overview.md](15-api-overview.md). The optional gateways open 
 | The ring, the blocks and the roles | [06-ring-and-replication.md](06-ring-and-replication.md) |
 | How the cluster joins, fails and returns | [07-cluster.md](07-cluster.md) |
 | The topic types | [09-topics.md](09-topics.md) |
+| Streams (partitioned logs, consumer groups) | [53-streams.md](53-streams.md) |
 | Publishing and delivering | [10-publishing.md](10-publishing.md), [12-delivery.md](12-delivery.md) |
 
 ## Sources and evidence

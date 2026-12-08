@@ -3,7 +3,7 @@ title: Architecture in brief
 summary: Taba on one page - equal nodes with no coordinator, topics placed by a hash ring, any node takes a call, a message is confirmed once a quorum has it, and the cluster heals itself.
 type: explanation
 status: stable
-verified-on: 2026-12-03 @ a5d95b8
+verified-on: 2026-12-07 @ feed895
 sources: [crates/taba-node/src/cluster, crates/taba-node/src/engine, doc/diagrams/source/architecture-in-brief.json]
 ---
 
@@ -15,7 +15,7 @@ sources: [crates/taba-node/src/cluster, crates/taba-node/src/engine, doc/diagram
 
 **2. Each topic lives on a few nodes.** A hash ring maps the name of a topic to the nodes that hold it, one primary and its replicas (three copies by default). Adding a node moves only the share it takes over ([06-ring-and-replication.md](06-ring-and-replication.md)).
 
-**3. Any node takes a call.** An application talks to whichever node the load balancer picks, over HTTP (or the SQS, SNS and AMQP gateways). That node forwards the call to the topic's owner and returns the answer: the application never needs to know where a topic lives ([04-architecture.md](04-architecture.md)).
+**3. Any node takes a call.** An application talks to whichever node the load balancer picks, over HTTP (or the SQS, SNS, AMQP 0-9-1 and Kafka gateways). That node forwards the call to the topic's owner and returns the answer: the application never needs to know where a topic lives ([04-architecture.md](04-architecture.md)).
 
 **4. A message is confirmed only when it is safe.** A publication is answered after a quorum of copies has it, and a consumed message stays hidden until its ack, coming back if the consumer disappears. What was confirmed survives the loss of a node ([37-guarantees.md](37-guarantees.md)).
 

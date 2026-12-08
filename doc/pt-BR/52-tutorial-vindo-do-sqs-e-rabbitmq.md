@@ -3,7 +3,7 @@ título: "Tutorial: vindo do SQS, SNS e RabbitMQ"
 resumo: Rodar no Taba uma aplicação escrita para o AWS SDK (SQS e SNS) ou para um cliente RabbitMQ (AMQP 0-9-1) trocando só o endereço, e ler as mensagens dela pela API nativa.
 tipo: tutorial
 status: estável
-verificado-em: 2026-12-03 @ a5d95b8
+verificado-em: 2026-12-07 @ feed895
 fontes: [crates/taba-node/src/gateway, connectors/gateway-contract/README.md, connectors/gateway-contract-broker/README.md]
 ---
 
@@ -12,6 +12,8 @@ fontes: [crates/taba-node/src/gateway, connectors/gateway-contract/README.md, co
 **O que você vai fazer:** apontar para o Taba uma aplicação que já usa Amazon SQS e SNS, ou RabbitMQ, **sem mudar o código dela**, e ver que as filas dela são filas comuns do Taba.
 
 O nó tem **gateways** que falam os protocolos do SQS e do SNS (porta 9324) e do AMQP 0-9-1 (porta 5672). Cada chamada vira uma chamada à API de cliente, então uma mensagem enviada pelo AWS SDK ou por um cliente RabbitMQ é lida pelo `taba-cli` e pelos conectores, e o contrário também ([39-gateway.md](39-gateway.md)).
+
+> **Clientes Kafka** se conectam do mesmo jeito, a [tópicos stream](53-streams.md): ligue `gateway.kafka.enabled` (porta 9092) e aponte `bootstrap.servers` para o nó, com SASL/PLAIN e um token do Taba. Este tutorial trata de SQS, SNS e RabbitMQ; as configurações do Kafka estão em [39-gateway.md](39-gateway.md#kafka).
 
 ## 1. Subir um nó com os gateways ligados
 
@@ -128,6 +130,7 @@ echo '{"order": 9002}' | taba-cli publish orders --stdin    # a aplicação do S
 
 - Antes de migrar um RabbitMQ, confira o que ele tem: `rabbitmqctl export_definitions /tmp/definitions.json`, depois `docker run --rm -v /tmp/definitions.json:/definitions.json rafaelpontani/taba gateway check-amqp /definitions.json` lista o que o Taba recusaria.
 - Consuma com um conector do Taba o que o SDK publicou ([sua primeira aplicação](47-tutorial-primeira-aplicacao.md)).
+- Aponte um produtor e um consumidor Kafka para um tópico stream ([o gateway Kafka](39-gateway.md#kafka)).
 
 ## Fontes e provas
 

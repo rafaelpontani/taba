@@ -3,7 +3,7 @@ título: Problemas conhecidos
 resumo: "Índice dos problemas conhecidos: os abertos numa tabela, onde estão os abertos (36a) e os corrigidos (36f), e o padrão que toda seção segue."
 tipo: referência
 status: parcial
-verificado-em: 2026-12-01 @ 29b8281
+verificado-em: 2026-12-07 @ ff042e4
 fontes: [AGENTS.md, docker/hang-hunt.sh, crates/taba-node/tests/common/cluster.rs]
 ---
 

@@ -87,7 +87,7 @@ Aponte o nó para o endpoint OTLP com as **variáveis padrão `OTEL_*`**. Sem `O
 
 ## Métricas de nó
 
-Exportadas por **cada nó**, sempre, via OTLP e em `GET /metrics`. A lista abaixo é gerada do registro do código (`telemetry/metrics/defs.rs`): é o que o nó **de fato** registra (84 métricas). Atributos usuais: `http.route`, `http.request.method`, `http.response.status_code`, `server.port` (qual das três portas) e os `taba.*` (`taba.phase`, `taba.outcome`, `taba.peer`…).
+Exportadas por **cada nó**, sempre, via OTLP e em `GET /metrics`. A lista abaixo é gerada do registro do código (`telemetry/metrics/defs.rs`): é o que o nó **de fato** registra (90 métricas). Atributos usuais: `http.route`, `http.request.method`, `http.response.status_code`, `server.port` (qual das três portas) e os `taba.*` (`taba.phase`, `taba.outcome`, `taba.peer`…).
 
 
 #### `process.*`

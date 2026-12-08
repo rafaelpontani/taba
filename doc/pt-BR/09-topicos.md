@@ -1,9 +1,9 @@
 ---
 título: Tipos de tópico
-resumo: Fila, distribuidor, fila volátil e fila FIFO — o que cada um faz, como se cria, como se comporta, o que muda no anel, e como escolher.
+resumo: Fila, distribuidor, fila volátil e fila FIFO — o que cada um faz, como se cria, como se comporta, o que muda no anel, e como escolher entre eles e o stream.
 tipo: explicação
 status: estável
-verificado-em: 2026-12-02 @ f13faa3
+verificado-em: 2026-12-07 @ feed895
 fontes: [crates/taba-node/src/core/topic, crates/taba-node/src/engine/topics, crates/taba-node/src/engine/messages, crates/taba-node/src/cluster/volatile, crates/taba-node/src/http/topics]
 ---
 
@@ -11,9 +11,9 @@ fontes: [crates/taba-node/src/core/topic, crates/taba-node/src/engine/topics, cr
 
 > Leia antes: [03-conceitos.md](03-conceitos.md). Leia depois: [10-publicacao.md](10-publicacao.md) e [12-entrega.md](12-entrega.md).
 
-## Dois tipos e dois atributos
+## Três tipos e dois atributos
 
-O campo `type` do tópico só tem dois valores. A **fila FIFO** e a **fila volátil** são **atributos** de uma fila, não tipos à parte:
+O campo `type` do tópico tem três valores: `queue`, `distributor` e `stream`. A **fila FIFO** e a **fila volátil** são **atributos** de uma fila, não tipos à parte:
 
 | Nome | Sigla | Na API | Em uma frase |
 |---|---|---|---|
@@ -21,8 +21,9 @@ O campo `type` do tópico só tem dois valores. A **fila FIFO** e a **fila volá
 | **Tópico Distribuidor** | DT | `type: "distributor"` | **Não guarda** nada: copia cada publicação para as filas cujo nome começa com um dos seus prefixos |
 | **Fila volátil** | QTV | `queue` + `volatile: true` | Fila que **some sozinha** se ficar sem consumidor |
 | **Fila FIFO** | QTF | `queue` + `fifo: true` | Fila que entrega cada **grupo** em ordem, uma mensagem por vez, e deduplica publicações |
+| **Tópico stream** | — | `type: "stream"` | Um **log** particionado e replicado, lido por offset: um registro fica depois de lido e cada grupo de consumidores guarda a sua posição |
 
-O QT é o análogo do Amazon SQS e o DT é o análogo do Amazon SNS. São análogos, **não** equivalentes: o DT não tem assinantes nem protocolos de entrega (e-mail, HTTP); só copia para filas.
+O QT é o análogo do Amazon SQS e o DT é o análogo do Amazon SNS. São análogos, **não** equivalentes: o DT não tem assinantes nem protocolos de entrega (e-mail, HTTP); só copia para filas. O **stream** é o análogo de um tópico do Kafka, e os clientes Kafka o usam pelo [gateway Kafka](39-gateway.md#kafka). Este documento trata de filas e distribuidores; o stream tem o seu: [53-streams.md](53-streams.md).
 
 ## Como escolher
 
@@ -32,6 +33,7 @@ O QT é o análogo do Amazon SQS e o DT é o análogo do Amazon SNS. São análo
 | Que vários sistemas recebam o mesmo evento | **Distribuidor** + uma fila por sistema (nome com o prefixo) |
 | Fila de resposta de um consumidor efêmero, que não quero limpar | **Fila volátil** (pode ser criada pelo próprio `GET`) |
 | Manter a ordem de eventos de uma mesma entidade (um pedido, um cliente) e evitar duplicatas | **Fila FIFO**, com o `groupId` da entidade |
+| Guardar um histórico que vários grupos de consumidores leem, cada um na sua posição, ou usar clientes Kafka | **Stream** ([53-streams.md](53-streams.md)) |
 
 ![Como escolher o tipo de tópico](../diagrams/img/pt-BR/topic-decision.svg)
 
