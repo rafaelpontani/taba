@@ -7,7 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::Frame;
 
-use crate::tui::api::{FlushReport, Severity, StopReport};
+use crate::tui::api::{FlushReport, ResetTarget, Severity, StopReport};
 use crate::tui::i18n::{self, LANGS};
 use crate::tui::keymap;
 use crate::tui::model::{Confirm, Fail, Input, InputPurpose, Modal, Model, Pending, Report};
@@ -231,6 +231,21 @@ fn pending_keys(pending: &Pending) -> (&'static str, &'static str) {
         ),
         Pending::DeleteTopic(_) => ("confirm.delete-topic.title", "confirm.delete-topic.body"),
         Pending::Prune(_) => ("confirm.prune.title", "confirm.prune.body"),
+        Pending::ResetOffsets(..) => ("confirm.reset.title", "confirm.reset.body"),
+    }
+}
+
+/// Where a reset moves the group, as the confirmation says it.
+fn reset_target_text(m: &Model, to: &ResetTarget) -> String {
+    let tx = m.tx();
+    match to {
+        ResetTarget::Earliest => tx.t("confirm.reset.earliest"),
+        ResetTarget::Latest => tx.t("confirm.reset.latest"),
+        ResetTarget::Time(instant) => tx.tw("confirm.reset.time", &[("at", instant)]),
+        ResetTarget::Offset(partition, offset) => tx.tw(
+            "confirm.reset.offset",
+            &[("partition", partition), ("offset", offset)],
+        ),
     }
 }
 
@@ -244,7 +259,12 @@ fn draw_confirm(f: &mut Frame, area: Rect, m: &Model, confirm: &Confirm) {
         | Pending::RemoveProfile(name)
         | Pending::DeleteTopic(name)
         | Pending::Prune(name) => name.clone(),
+        Pending::ResetOffsets(_, group, _) => group.clone(),
         _ => String::new(),
+    };
+    let (topic, to) = match &confirm.pending {
+        Pending::ResetOffsets(topic, _, to) => (topic.clone(), reset_target_text(m, to)),
+        _ => (String::new(), String::new()),
     };
     let rect = centered(area, 64, 14);
     let inner = popup(f, rect, &tx.t(title), th.warning());
@@ -255,7 +275,16 @@ fn draw_confirm(f: &mut Frame, area: Rect, m: &Model, confirm: &Confirm) {
     ])
     .areas(inner);
     f.render_widget(
-        Paragraph::new(tx.tw(body, &[("node", &node), ("name", &node)])).wrap(Wrap { trim: false }),
+        Paragraph::new(tx.tw(
+            body,
+            &[
+                ("node", &node),
+                ("name", &node),
+                ("topic", &topic),
+                ("to", &to),
+            ],
+        ))
+        .wrap(Wrap { trim: false }),
         text,
     );
     if let Some(typed) = &confirm.typed {
@@ -502,6 +531,7 @@ fn draw_input(f: &mut Frame, area: Rect, m: &Model, input: &Input) {
         InputPurpose::ExportCsv { .. } => ("export.title", "export.prompt", "export.hint"),
         InputPurpose::TokenFilter => ("filter.title", "filter.prompt", "filter.hint"),
         InputPurpose::TopicFilter => ("topic-filter.title", "topic-filter.prompt", "filter.hint"),
+        InputPurpose::MessageFind => ("find.title", "find.prompt", "find.hint"),
     };
     let rect = centered(area, 64, 7);
     let inner = popup(f, rect, &tx.t(title), th.accent());

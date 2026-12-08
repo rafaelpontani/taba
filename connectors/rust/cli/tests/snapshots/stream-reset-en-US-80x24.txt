@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+Topics › events · Messages
+p0: offsets 0–100 · showing 9–99, newest on top · group billing: committed 93, 7
+┌ Lag of billing ──┐┌ Records (11) · only user-9 of 100 read · Esc: clear ─────┐
+│▶ p0   ┌ Move the consumer group? ────────────────────────────────────┐Bytes  │
+│  p1   │The group billing of events goes to offset 99 of partition 0  │    12 │
+│  p2   │(the others do not move). Its members lose their partitions   │    12 │
+│  p3   │(leases) and read from there at their next read: records may  │    12 │
+│  p4   │be processed again or skipped.                                │    12 │
+│  p5   │                                                              │    12 │
+│       │                                                              │    12 │
+│       │                                                              │    12 │
+└───────│                                                              │───────┘
+┌ Messag│Type billing to confirm:                                      │───────┐
+│Id 01a1│> ▏                                                           │       │
+│partiti│                                                              │       │
+│headers│                    [ Cancel ]  [ Confirm ]                   │       │
+│{"click└──────────────────────────────────────────────────────────────┘       │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ ✔ Filter user-9: 11 found in 100 records read, down to the first one kept. Esc
+ Esc clear filter  Space live  / go to  l language  h help       ⟳ 5s · L en-US

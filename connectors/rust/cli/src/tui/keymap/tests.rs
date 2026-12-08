@@ -49,6 +49,8 @@ fn a_screen_may_shadow_only_the_global_keys_listed_here() {
         (Key::Char('g'), Scope::Gateways),
         (Key::Char('p'), Scope::Messages),
         (Key::Char('r'), Scope::Messages),
+        // The messages are not filtered: in a stream `/` goes to an offset.
+        (Key::Char('/'), Scope::Messages),
     ];
     for b in BINDINGS.iter().filter(|b| b.scope != Scope::Global) {
         for key in b.keys {

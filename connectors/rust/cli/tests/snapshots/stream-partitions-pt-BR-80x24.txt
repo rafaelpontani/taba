@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:02 UTC
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
+Tópicos › events · Partições
+6 partições · 1.490 registros guardados · 3 grupos de consumidores
+┌ Partições ───────────────────────────────────────────────────────────────────┐
+│Partição  Primário    Réplicas                      Início       Fim Registros│
+│  0       7f3a…000001 b81d…000002, c9e0…000003           0       100       100│
+│▶ 1       b81d…000002 c9e0…000003, 7f3a…000001          10       200       190│
+│  2       c9e0…000003 7f3a…000001, b81d…000002          20       300       280│
+│  3       7f3a…000001 b81d…000002, c9e0…000003          30       400       370│
+│  4       b81d…000002 c9e0…000003, 7f3a…000001           —         —         —│
+│  5       c9e0…000003 7f3a…000001, b81d…000002          50       600       550│
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌ Grupos de consumidores · atraso em todas as partições e na partição 1 ───────┐
+│Grupo                                 Atraso total     Confirmado       Atraso│
+│  late                                          60              —            —│
+│  billing                                       35            193            7│
+│  audit                                          0            200            0│
+└──────────────────────────────────────────────────────────────────────────────┘
+▲ O primário da partição 4 não respondeu: faltam os offsets e os grupos dela,
+então os totais ficam baixos.
+ Esc voltar  ↑ rolar  r atualizar  l idioma  h ajuda  q sair     ⟳ 5s · L pt-BR

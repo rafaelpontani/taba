@@ -122,7 +122,7 @@ The `receiptToken` changes at each delivery and comes in the `Message`: that is 
 
 | Command | What it does | Options |
 |---|---|---|
-| `tui` | Opens the interface (Cluster, Topics with charts and messages, Tokens, Profiles and Gateways) on the same profile and token as the commands. It needs a terminal: outside one it exits with `2` and prints the help | `--no-mouse`, `--history-retention <time>` (default `1h`, at most `6h`), `--history-interval <time>` (default `5s`, at least `1s`) |
+| `tui` | Opens the interface (Cluster, Topics with charts and messages, streams with their partitions, Tokens, Profiles and Gateways) on the same profile and token as the commands. It needs a terminal: outside one it exits with `2` and prints the help | `--no-mouse`, `--history-retention <time>` (default `1h`, at most `6h`), `--history-interval <time>` (default `5s`, at least `1s`) |
 
 `taba-cli` with no command opens this interface when there is a terminal (the same as `taba-cli tui`); without one it prints the help. The keys, the screens, what each action needs from the token and the configuration are in [20b-cli-ui.md](20b-cli-ui.md).
 

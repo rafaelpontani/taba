@@ -120,7 +120,7 @@ O `receiptToken` muda a cada entrega e vem no `Message`: por isso `consume` **se
 
 | Comando | O que faz | Opções |
 |---|---|---|
-| `tui` | Abre a interface (Cluster, Tópicos com gráficos e mensagens, Tokens, Perfis e Gateways) sobre o mesmo perfil e o mesmo token dos comandos. Precisa de um terminal: fora dele sai com `2` e imprime a ajuda | `--no-mouse`, `--history-retention <tempo>` (padrão `1h`, no máximo `6h`), `--history-interval <tempo>` (padrão `5s`, no mínimo `1s`) |
+| `tui` | Abre a interface (Cluster, Tópicos com gráficos e mensagens, streams com as suas partições, Tokens, Perfis e Gateways) sobre o mesmo perfil e o mesmo token dos comandos. Precisa de um terminal: fora dele sai com `2` e imprime a ajuda | `--no-mouse`, `--history-retention <tempo>` (padrão `1h`, no máximo `6h`), `--history-interval <tempo>` (padrão `5s`, no mínimo `1s`) |
 
 `taba-cli` sem comando abre esta interface quando há terminal (igual a `taba-cli tui`); sem terminal imprime a ajuda. As teclas, as telas, o que cada ação pede do token e a configuração estão em [20b-cli-ui.md](20b-cli-ui.md).
 

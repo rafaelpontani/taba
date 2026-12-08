@@ -4,11 +4,13 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
-use crate::tui::api::Severity;
+use crate::tui::api::{Severity, TopicKind};
 use crate::tui::effect::Effect;
 use crate::tui::keymap::{self, Action, Scope};
 use crate::tui::model::{short_id, Menu, Modal, Model, Pane, Tab};
 use crate::tui::screens::cluster as cluster_screen;
+use crate::tui::screens::topics::messages::no_receive;
+use crate::tui::screens::topics::monitor::{no_charts, no_partitions};
 use crate::tui::screens::{gateways, profiles, tokens, topics};
 use crate::tui::update::dispatch;
 
@@ -21,6 +23,16 @@ const TOPIC: &[Action] = &[
     Action::MsgPublish,
     Action::MsgReceive,
     Action::MsgPrune,
+    Action::TopicEdit,
+    Action::TopicDelete,
+];
+/// A stream has partitions instead of a queue: nothing of it is emptied.
+const STREAM: &[Action] = &[
+    Action::TopicSummary,
+    Action::TopicPartitions,
+    Action::TopicCharts,
+    Action::MsgPublish,
+    Action::MsgReceive,
     Action::TopicEdit,
     Action::TopicDelete,
 ];
@@ -48,6 +60,7 @@ pub fn label_key(action: Action) -> &'static str {
         Action::TopicSummary => "menu.topic-summary",
         Action::TopicCharts => "menu.topic-charts",
         Action::TopicMessages => "menu.topic-messages",
+        Action::TopicPartitions => "menu.topic-partitions",
         Action::MsgPublish => "menu.msg-publish",
         Action::MsgReceive => "menu.msg-receive",
         Action::MsgPrune => "menu.msg-prune",
@@ -97,7 +110,10 @@ pub fn open(m: &mut Model) -> Vec<Effect> {
     let tx = m.tx();
     let (title, items): (String, &'static [Action]) = match m.tab {
         Tab::Topics => match topics::selected(m) {
-            Some(t) => (tx.tw("menu.title-topic", &[("name", &t.name)]), TOPIC),
+            Some(t) => (
+                tx.tw("menu.title-topic", &[("name", &t.name)]),
+                if t.is_stream() { STREAM } else { TOPIC },
+            ),
             None => return refuse(m, "gate.no-topic"),
         },
         Tab::Tokens => match tokens::selected(m) {
@@ -150,12 +166,15 @@ fn topic_gate(m: &Model, action: Action) -> Option<&'static str> {
     }
     let me = m.me.data.as_ref()?;
     let topic = topics::selected(m)?;
-    let distributor = topic.is_distributor();
+    let kind = topic.kind_of();
     match action {
-        Action::TopicCharts if distributor => Some("gate.topic-no-charts"),
+        Action::TopicCharts if no_charts(kind).is_some() => no_charts(kind),
+        Action::TopicPartitions if no_partitions(kind).is_some() => no_partitions(kind),
         Action::MsgPublish if topic.dead_letter => Some("gate.topic-read-only"),
         Action::MsgPublish if !me.can("publish") => Some("gate.need-publish"),
-        Action::MsgReceive | Action::MsgPrune if distributor => Some("gate.topic-no-receive"),
+        // A stream is read (its partitions, newest first), but nothing of it is emptied.
+        Action::MsgReceive if kind == TopicKind::Distributor => no_receive(kind),
+        Action::MsgPrune if no_receive(kind).is_some() => no_receive(kind),
         Action::MsgReceive if !me.can("consume") => Some("gate.need-consume"),
         Action::MsgPrune if !me.can("manage") => Some("gate.need-manage"),
         _ => None,

@@ -1,0 +1,30 @@
+ prod https://taba.example:8080  ✔ saudável                                                                12:00:07 UTC
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
+Tópicos › events · Gráficos
+┌ Gráficos ────────────────────────────┐┌ Fim de cada partição  ● p0 150  ◆ p1 300  ▲ p2 450  ■ p3 600  ● p4 750  ◆ p5 ┐
+│  Atraso dos grupos                 72││980   │                                                                       │
+│  Crescimento por segundo      205,9/s││      │                                                                      ⢀│
+│▶ Fim de cada partição             900││      │                                                                      ⢸│
+│                                      ││      │                                                                      ⡜│
+│                                      ││      │                                                                      ⡇│
+│                                      ││      │                                                                      ⡇│
+│                                      ││      │                                                                     ⢠⠃│
+│                                      ││      │                                                                     ⢸⡇│
+│                                      ││      │                                                                     ⢀⠇│
+│                                      ││      │                                                                     ⢸⡇│
+│                                      ││500   │                                                                     ⠈⡇│
+│                                      ││      │                                                                     ⢸⢸│
+│                                      ││      │                                                                     ⠈⡇│
+│                                      ││      │                                                                     ⢠⠃│
+│                                      ││      │                                                                     ⠈⡸│
+│                                      ││      │                                                                     ⢀⠇│
+│                                      ││      │                                                                     ⠈ │
+│                                      ││      │                                                                      ⡜│
+│                                      ││      │                                                                     ⠈ │
+│                                      ││20    │                                                                       │
+│                                      ││      └───────────────────────────────────────────────────────────────────────│
+│                                      ││-5m 00s                                                                  agora│
+└──────────────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────┘
+5s coletados: o histórico é só o que foi amostrado desde que o app abriu · escala automática
+
+ Esc voltar  ↑ rolar  Enter tela cheia  + janela  Space congelar  z escala  l idioma  h ajuda  q sair    ⟳ 5s · L pt-BR

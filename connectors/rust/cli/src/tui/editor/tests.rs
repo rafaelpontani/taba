@@ -173,3 +173,40 @@ fn pasted_text_keeps_its_lines_in_an_area_and_loses_them_in_a_line_field() {
     editor.insert("x\ny");
     assert_eq!(editor.field("content-type").unwrap().value, "text/plainxy");
 }
+
+/// UC: UC-CLI-042
+#[test]
+fn a_choice_turns_with_the_arrows_and_the_space_and_takes_no_text() {
+    const OPTIONS: &[&str] = &["queue", "stream", "distributor"];
+    let mut e = Editor::new(
+        Purpose::TopicCreate,
+        vec![
+            Field::choice("type", "editor.field.type", OPTIONS, "queue"),
+            Field::choice("fixed", "editor.field.type", OPTIONS, "stream")
+                .locked("editor.locked.topic"),
+            Field::text("name", "editor.field.name", ""),
+        ],
+    );
+    assert_eq!(e.text("type"), "queue");
+    e.handle(&press(KeyCode::Right));
+    assert_eq!(e.text("type"), "stream");
+    e.handle(&press(KeyCode::Char(' ')));
+    assert_eq!(e.text("type"), "distributor");
+    // It goes round at both ends.
+    e.handle(&press(KeyCode::Right));
+    assert_eq!(e.text("type"), "queue");
+    e.handle(&press(KeyCode::Left));
+    assert_eq!(e.text("type"), "distributor");
+    // Letters, Backspace, Ctrl+U and a paste do not touch it.
+    e.handle(&press(KeyCode::Char('x')));
+    e.handle(&press(KeyCode::Backspace));
+    e.handle(&KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    e.insert("stream");
+    assert_eq!(e.text("type"), "distributor");
+    // A locked choice is skipped and keeps its value; an option that is not one of them starts at the first.
+    e.handle(&press(KeyCode::Tab));
+    assert_eq!(e.focus, 2);
+    assert_eq!(e.text("fixed"), "stream");
+    let other = Field::choice("type", "editor.field.type", OPTIONS, "nothing");
+    assert_eq!(other.value, "queue");
+}

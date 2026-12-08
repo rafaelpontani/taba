@@ -9,7 +9,7 @@ use taba_client::Error;
 use crate::profile::ConfigFile;
 use crate::tui::api::{
     ApiCall, Backup, ClusterStatus, Drain, FlushReport, GatewayInfo, GatewayStatus, Me, Missing,
-    Nodes, Severity, StopReport, Token, Topic, TopicNumbers,
+    Nodes, ResetTarget, Severity, StopReport, Token, Topic, TopicKind, TopicNumbers,
 };
 use crate::tui::editor::Editor;
 use crate::tui::history::{History, Point, Ring};
@@ -215,6 +215,8 @@ pub enum Pending {
     DeleteTopic(String),
     /// Throws away every message of the topic, on every node.
     Prune(String),
+    /// Moves a consumer group of a stream (D347): the stream, the group and where to.
+    ResetOffsets(String, String, ResetTarget),
 }
 
 impl Pending {
@@ -229,6 +231,9 @@ impl Pending {
             Pending::RevokeToken(id, _) => ApiCall::TokenRevoke(id.clone()),
             Pending::DeleteTopic(name) => ApiCall::TopicDelete(name.clone()),
             Pending::Prune(name) => ApiCall::Prune(name.clone()),
+            Pending::ResetOffsets(topic, group, to) => {
+                ApiCall::ResetOffsets(topic.clone(), group.clone(), to.clone())
+            }
             Pending::RemoveProfile(_) => return None,
         })
     }
@@ -267,6 +272,8 @@ pub enum InputPurpose {
     TokenFilter,
     /// The part of a topic name the Topics tab filters by.
     TopicFilter,
+    /// What `f` looks for in the rows of the Messages view (D346).
+    MessageFind,
     /// The file the charts of a queue are written to (every line of the three charts).
     ExportTopicCsv,
     /// The file the charts of a node's gateways are written to (one column per protocol).
@@ -539,6 +546,8 @@ pub struct TopicStats {
 pub enum TopicTab {
     Charts,
     Messages,
+    /// The partitions of a stream and the lag of each consumer group.
+    Partitions,
 }
 
 /// A message this session received (TUI-MSG-04): the API does not list a queue, so these rows are what was read.
@@ -560,6 +569,12 @@ pub struct Received {
     pub held_until: Option<u64>,
     /// Acknowledged: it is gone from the queue.
     pub acked: bool,
+    /// A record of a stream: its partition and offset (a stream keeps it, there is no hold).
+    pub position: Option<(u32, u64)>,
+    /// The headers of a record of a stream (a `null` value is `None`).
+    pub headers: Vec<(String, Option<String>)>,
+    /// A record of a stream: when it was published (ms since the epoch), the time its row shows (D344).
+    pub published: Option<i64>,
 }
 
 /// The most received messages kept.
@@ -584,6 +599,46 @@ pub struct Messages {
     pub view: BodyView,
     /// What the last publish, receive or prune said (severity, text).
     pub last: Option<(Severity, String)>,
+    /// A stream: the partition last read and where its next read starts, which the read form offers next.
+    pub next_read: Option<(u32, u64)>,
+    /// A stream: the page being read in the background: the id of the call, which end of the rows it grows and how
+    /// many records it asked for.
+    pub page: Option<(u64, Toward, u32)>,
+    /// A stream: the view follows the end of the partition, and each reading of the partitions brings what was
+    /// appended on top (`Space` pauses and resumes).
+    pub live: bool,
+    /// A stream: put the cursor on the last row (the oldest) when the page that is coming arrives (`End`).
+    pub select_last: bool,
+    /// A stream: the consumer group shown as a reference (`c`, D345): where it is committed in each partition and how
+    /// far behind it is. Nothing is read as that group.
+    pub group: Option<String>,
+    /// What `f` looks for in the rows (D346), and whether the search goes on in the older page that is coming.
+    pub find: Option<Find>,
+}
+
+/// A search in the rows of the Messages view (D346). In a stream it is a filter: the rows are only the records that
+/// have the text, and the older ones are read until the view is filled.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Find {
+    pub text: String,
+    /// A stream: an older page was asked for this filter; it goes on when the page comes.
+    pub pending: bool,
+    /// A stream: the records read in the current round; a round stops at [`MAX_RECEIVED`] until `n` or `↓` at the
+    /// end of the rows asks for more.
+    pub scanned: usize,
+    /// A stream: every record read for this filter, the ones without the text included.
+    pub read: usize,
+    /// A stream: the oldest offset read for this filter, where the next older page ends.
+    pub oldest: Option<u64>,
+}
+
+/// Which end of the rows of a partition a page grows: the newer records on top, or the older ones below.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Toward {
+    Older,
+    Newer,
+    /// A new start (another partition, `Space`, `Home` or `End`): the page replaces the rows.
+    Start,
 }
 
 /// The charts of one queue (TUI-MSG-11, TUI-MON-*): what was sampled since they were opened.
@@ -591,34 +646,51 @@ pub struct Messages {
 pub struct TopicMonitor {
     pub name: String,
     pub tab: TopicTab,
-    /// A distributor has no queue: no numbers, no charts, nothing to receive.
-    pub distributor: bool,
+    /// Only a queue has the queue's numbers, charts and deliveries: a distributor keeps nothing and a stream is
+    /// read by partition and offset.
+    pub kind: TopicKind,
     pub dead_letter: bool,
     pub messages: Messages,
     /// The window, the freeze and the scale, as in the charts of a node.
     pub monitor: Monitor,
     /// The reading on a schedule; its data is unused, the samples go to `series`.
     pub feed: Feed<()>,
-    /// One ring per line: `visible`, `invisible`, `published`, `consumed`, `acked`, `oldest` and `g:<group>`.
+    /// One ring per line: `visible`, `invisible`, `published`, `consumed`, `acked`, `oldest` and `g:<group>` of a
+    /// queue; `lag`, `g:<group>` (its lag), `growth` and `p:<partition>` (its end) of a stream.
     pub series: std::collections::HashMap<String, crate::tui::history::Ring>,
     /// The groups charted, in the order they first showed up (at most three), so their colors stay.
     pub groups: Vec<String>,
+    /// The last reading of the partitions of a stream (`None` until the first one arrives).
+    pub partitions: Option<Vec<taba_client::stream::PartitionInfo>>,
+    /// The partition under the cursor in the Partitions view.
+    pub partition: usize,
+    /// When the last reading of a stream was taken and the end of each partition that answered, so the next one
+    /// gives the growth per second.
+    pub last_ends: Option<(u64, std::collections::HashMap<u32, u64>)>,
 }
 
 impl TopicMonitor {
     /// A monitor with nothing sampled yet.
-    pub fn new(name: String, tab: TopicTab, distributor: bool, dead_letter: bool) -> TopicMonitor {
+    pub fn new(name: String, tab: TopicTab, kind: TopicKind, dead_letter: bool) -> TopicMonitor {
         TopicMonitor {
             name,
             tab,
-            distributor,
+            kind,
             dead_letter,
             messages: Messages::default(),
             monitor: Monitor::default(),
             feed: Feed::default(),
             series: std::collections::HashMap::new(),
             groups: Vec::new(),
+            partitions: None,
+            partition: 0,
+            last_ends: None,
         }
+    }
+
+    /// A queue: it has the queue's numbers and charts and can be received from.
+    pub fn has_queue(&self) -> bool {
+        self.kind == TopicKind::Queue
     }
 }
 

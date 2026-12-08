@@ -1,0 +1,30 @@
+ prod https://taba.example:8080  ✔ healthy                                                                 12:00:01 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+Topics › events · Messages
+p0: offsets 0–100 · showing 9–99, newest on top · group billing: committed 93, 7 behind · ← → partition · / go to · f fi
+┌ Lag of billing ────────┐┌ Records (11) · only user-9 of 100 read · Esc: clear ───────────────────────────────────────┐
+│▶ p0                   7││Time       Position    Key        Hdr  State          Bytes  Body                           │
+│  p1                   7││▶ 10:00:00 0:99        user-99       2 pending            12 {"click":99}                   │
+│  p2                   7││  10:00:00 0:98        user-98       2 pending            12 {"click":98}                   │
+│  p3                   7││  10:00:00 0:97        user-97       2 pending            12 {"click":97}                   │
+│  p4                   7││  10:00:00 0:96        user-96       2 pending            12 {"click":96}                   │
+│  p5                   7││  10:00:00 0:95        user-95       2 pending            12 {"click":95}                   │
+│                        ││  10:00:00 0:94        user-94       2 pending            12 {"click":94}                   │
+│                        ││  10:00:00 0:93        user-93       2 pending            12 {"click":93}                   │
+│                        ││  10:00:00 0:92        user-92       2 processed          12 {"click":92}                   │
+│                        ││  10:00:00 0:91        user-91       2 processed          12 {"click":91}                   │
+│                        ││  10:00:00 0:90        user-90       2 processed          12 {"click":90}                   │
+│                        ││  10:00:00 0:9         user-9        2 processed          11 {"click":9}                    │
+│                        ││                                                                                            │
+│                        ││                                                                                            │
+└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘
+┌ Message ─────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│Id 01a1-r99  State kept                                                                                               │
+│partition 0 · offset 99 · key user-99 · application/json · 12 bytes                                                   │
+│headers: trace=t-99 · source=web                                                                                      │
+│{"click":99}                                                                                                          │
+│                                                                                                                      │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ ✔ Filter user-9: 11 found in 100 records read, down to the first one kept. Esc clears the filter.
+ Esc clear filter  Space live  / go to  f find  c group  p publish  R move group  l language  h help     ⟳ 5s · L en-US

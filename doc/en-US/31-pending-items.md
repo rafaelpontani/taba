@@ -13,7 +13,7 @@ sources: [crates/taba-node/src, connectors, doc/en-US/30-decisions.md]
 >
 > **Legend:** `[ ]` open, undecided; `[~]` partially resolved (the text carries **only the questions still missing**, each with its sub-code); **Depends on** = the question can only be answered after another.
 >
-> **Maintained by hand**, in every language folder, in the commit of the change that opens, changes or closes an item. The next free codes follow the highest already used (today **D342** and **PRB-165**; D217, D332 to D337, PRB-108 and PRB-159 to PRB-161 are taken by plans still in development).
+> **Maintained by hand**, in every language folder, in the commit of the change that opens, changes or closes an item. The next free codes follow the highest already used (today **D347** and **PRB-165**; D217 and PRB-108 are taken by plans still in development).
 
 ## Known limits
 
@@ -186,7 +186,6 @@ Found while planning and building the first five phases of the stream type ([53-
 | **PRB-137** | **The fetch between nodes travels as JSON with base64** (`POST /cluster/streams/fetch`): a third more bytes and an encoding per batch | A binary body (the batches as they are on disk, with a small header), measured with the benchmark |
 | **PRB-138** | **The statistics and the topic metrics treat a stream as a distributor.** `GET /stats/topics` and the topic metrics count a topic with no queue as a distributor, with no counters; `GET /topics/{topic}/groups` answers that a distributor has no groups. The stream has its own metrics (`taba.stream.*`) and `GET /topics/{topic}/partitions` | The stream's counters (end, confirmed, groups' lag) in `/stats/topics` and an answer of its own in the groups route |
 | **PRB-139** | **The folders of a stream deleted while a node was down stay on that node's disk**, and there is no test of a cold start of the whole cluster with streams | Clean the folders whose topic id is not in the definitions when the node starts; a cold-start test in `tests/stream_cluster.rs` |
-| **PRB-142** | **The TUI does not chart a stream's lag per consumer group** (planned with the connectors, STR-11). The monitor of a topic samples the queue statistics; a stream has its partitions and groups only in `GET /topics/{topic}/partitions` and in the `taba.stream.*` metrics. `taba-cli topic partitions` shows the lag as a table | A sample of `/partitions` in the TUI worker and one line per group (the sum of its lag over the partitions) in the topic monitor |
 | **PRB-149** | **The bucket of a compacted stream keeps every version.** Compaction runs on the disks only: what the bucket received stays there (a pure `compact` stream never deletes an object), so the bucket grows with every write, and a restore brings the old versions back until the next local pass | Compact in the bucket too: the primary rewrites old objects from its compacted segments and deletes the ones they replace |
 | **PRB-150** | **The new stream fields are only in the API and in the Kafka gateway.** The connectors, `taba-cli`, the Go connector, Terraform and Pulumi do not set `cleanupPolicy`, `localTtl` or `localMaxBytes`, nor publish a tombstone by name | Add them with the stream operations of the other connectors (phase 10), regenerating the provider documentation and the Pulumi SDKs |
 | **PRB-155** | **Six connectors lack the stream operations.** Java, Node.js, Python, Go (records), PHP and Ruby neither read by offset nor use the groups of a stream; the Taba OMB driver does not measure a stream through the native API (the stream is measured through the Kafka gateway) | Write the operations over the scenario `connectors/contract/scenarios/stream.scn`, one connector at a time, with the fields of PRB-150; then the stream mode of the driver in `connectors/omb` |
@@ -215,6 +214,15 @@ Found while giving the gateways a status of their own ([39-gateway.md](39-gatewa
 | Code | Effect | Proposal |
 |---|---|---|
 | **PRB-162** | **The gateway counts no messages.** What a protocol has is the connections, the calls to the client API and the failures; a call that delivers one message and a call that delivers a hundred count the same, so the status cannot say how much traffic each gateway carries. Counting messages needs a hook in each protocol (AMQP `basic.publish`/`basic.deliver`, Kafka `Produce`/`Fetch`, the publish of SQS and SNS) | Count them where the hook is cheap and add `messagesIn`/`messagesOut` to `GET /nodes/{nodeId}/gateways`; the field is left out today rather than answering a zero that is not true |
+
+## Streams in the TUI (new problems and limits)
+
+Found while teaching the full-screen interface about streams ([20b-cli-ui.md](20b-cli-ui.md#messages-of-a-stream), D332 to D337, D343 to D347).
+
+| Code | Effect | Proposal |
+|---|---|---|
+| **PRB-159** | **A header value with a line break cannot be typed.** The headers of a record are edited in an area of one `name=value` per line (D337), so a value that has a line break does not fit; the API accepts it | Rare; use `taba-cli publish --header`, or put the value in the body. If it is needed, an escape (`\n`) in the area |
+| **PRB-160** | **The TUI reads a stream only with plain reads** (D333): partition and offset, moving nothing. Reading as a consumer group (members, leases, generation, cumulative commit) is not in the interface | `taba-cli consume --consumer-group` does it. For inspecting, the screen shows a group as a reference and moves it (D345, D347); a read as a member, with the commit of what was read, would take partitions from the group's real consumers, so if it comes it should be a group of its own, never the one of an application |
 
 ## 1. Unblocked
 

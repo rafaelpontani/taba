@@ -70,6 +70,8 @@ pub enum Action {
     TopicSummary,
     TopicCharts,
     TopicMessages,
+    /// The partitions of a stream and the lag of its consumer groups.
+    TopicPartitions,
     MsgPublish,
     MsgReceive,
     MsgAck,
@@ -77,6 +79,18 @@ pub enum Action {
     MsgRelease,
     MsgVisibility,
     MsgPrune,
+    /// A stream: follow its newest records as they come, or pause.
+    MsgLive,
+    /// A stream: go to an offset of a partition (a form), and browse from there.
+    MsgSeek,
+    /// Looks for a text in the rows (key, headers, body, id), and in the older records of a stream.
+    MsgFind,
+    /// The next row with the text looked for.
+    MsgFindNext,
+    /// A stream: the consumer group shown as a reference (where it is committed and its lag), one after the other.
+    MsgGroup,
+    /// A stream: moves a consumer group (a form, then the group's name typed).
+    MsgReset,
     /// The numbers of one protocol of one node, on the Gateways tab.
     GatewayDetail,
     /// The charts of the gateways of one node, on the Gateways tab.
@@ -496,6 +510,13 @@ pub const BINDINGS: &[Binding] = &[
         Some("keys.topics.messages"),
     ),
     bind(
+        Action::TopicPartitions,
+        Topics,
+        &[Char('t')],
+        "t",
+        Some("keys.topics.partitions"),
+    ),
+    bind(
         Action::MsgPublish,
         Messages,
         &[Char('p')],
@@ -536,6 +557,49 @@ pub const BINDINGS: &[Binding] = &[
         &[Char('P')],
         "P",
         Some("keys.messages.prune"),
+    ),
+    bind(
+        Action::MsgLive,
+        Messages,
+        &[Char(' ')],
+        "Space",
+        Some("keys.messages.live"),
+    ),
+    // Here `/` filters nothing: in a stream it goes to an offset.
+    bind(
+        Action::MsgSeek,
+        Messages,
+        &[Char('/')],
+        "/",
+        Some("keys.messages.seek"),
+    ),
+    bind(
+        Action::MsgFind,
+        Messages,
+        &[Char('f')],
+        "f",
+        Some("keys.messages.find"),
+    ),
+    bind(
+        Action::MsgFindNext,
+        Messages,
+        &[Char('n')],
+        "n",
+        Some("keys.messages.find-next"),
+    ),
+    bind(
+        Action::MsgGroup,
+        Messages,
+        &[Char('c')],
+        "c",
+        Some("keys.messages.group"),
+    ),
+    bind(
+        Action::MsgReset,
+        Messages,
+        &[Char('R')],
+        "R",
+        Some("keys.messages.reset"),
     ),
     bind(
         Action::GatewayDetail,

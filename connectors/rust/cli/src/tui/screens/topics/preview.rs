@@ -3,6 +3,7 @@
 //! is what is shown. What was sampled of the topics selected lately is kept, so coming back to one does not start
 //! its charts over.
 
+use crate::tui::api::TopicKind;
 use crate::tui::model::{Model, TopicMonitor, TopicTab};
 
 use super::selected;
@@ -10,10 +11,11 @@ use super::selected;
 /// How many topics keep their samples.
 pub const MAX: usize = 8;
 
-/// The strip of the selected topic; none for a distributor, which has no queue, or when nothing is selected.
+/// The strip of the selected topic; none for a topic that is not a queue (a distributor, a stream), or when nothing
+/// is selected.
 pub fn current(m: &Model) -> Option<&TopicMonitor> {
     let topic = selected(m)?;
-    if topic.is_distributor() {
+    if topic.kind_of() != TopicKind::Queue {
         return None;
     }
     m.topics.previews.iter().find(|p| p.name == topic.name)
@@ -22,7 +24,7 @@ pub fn current(m: &Model) -> Option<&TopicMonitor> {
 /// Makes sure the selected topic has its strip, and that it is the most recent one.
 pub fn prepare(m: &mut Model) {
     let Some(topic) = selected(m) else { return };
-    if topic.is_distributor() {
+    if topic.kind_of() != TopicKind::Queue {
         return;
     }
     let previews = &mut m.topics.previews;
@@ -34,7 +36,7 @@ pub fn prepare(m: &mut Model) {
         None => previews.push(TopicMonitor::new(
             topic.name,
             TopicTab::Charts,
-            false,
+            TopicKind::Queue,
             topic.dead_letter,
         )),
     }

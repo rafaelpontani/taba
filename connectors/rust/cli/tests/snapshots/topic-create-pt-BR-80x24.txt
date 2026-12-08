@@ -1,24 +1,24 @@
  prod https://taba.example:8080  ✔ saudável                        12:00:01 UTC
  1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
-3 tópicos  ordenado por nome (s)  dead-letter escondidas: 1 (v)
-┌─┌ Novo tópico ─────────────────────────────────────────────────────────────┐─┐
-│N│▶ Nome                   invoices▏                                        │ │
-│▶│  Tipo: distribuidor     [ ]                                              │ │
+3 ┌ Novo tópico ─────────────────────────────────────────────────────────────┐
+┌─│▶ Nome                   invoices▏                                        │─┐
+│N│  Tipo                   ‹ fila ›                                         │ │
+│▶│  Partições                (só streams)                                   │ │
 │ │  FIFO                   [ ]                                              │ │
 │ │  Volátil                [ ]                                              │ │
 │ │  Tempo ocioso (s)                                                        │ │
 │ │  Bytes máx. da mensagem                                                  │ │
+│ │  Bytes máx. por partição   (só streams)                                  │ │
 │ │  TTL (s)                                                                 │ │
-│ │  Máx. de entregas                                                        │ │
-└─│  Tags (chave=valor)                                                      │─┘
-┌ │  Prefixos                                                                │─┐
-│N│                                                                          │ │
+└─│  Máx. de entregas                                                        │─┘
+┌ │  Tags (chave=valor)                                                      │─┐
+│N│  Prefixos                 (só distribuidores)                            │ │
 │I│                                                                          │ │
-│C│Tipo desmarcado é fila. Tags e prefixos: separados por espaço. Limites    │ │
-│T│vazios (ou default) usam os valores do nó. O servidor confere o resto.    │ │
-│P│                                                                          │ │
+│C│                                                                          │ │
+│T│Tipo: ←/→ ou espaço. Tags e prefixos: separados por espaço. Limites vazios│ │
+│P│(ou default) usam os valores do nó. O servidor confere o resto.           │ │
 │ │                                                                          │ │
-│O│Tab próximo campo · Espaço marca · Enter no último campo ou Ctrl+S salva ·│ │
-│ └──────────────────────────────────────────────────────────────────────────┘ │
-└──────────────────────────────────────────────────────────────────────────────┘
+│O│                                                                          │ │
+│ │Tab próximo campo · Espaço marca · Enter no último campo ou Ctrl+S salva ·│ │
+└─└──────────────────────────────────────────────────────────────────────────┘─┘
  Enter ações  g gráficos  l idioma  h ajuda  q sair              ⟳ 5s · L pt-BR

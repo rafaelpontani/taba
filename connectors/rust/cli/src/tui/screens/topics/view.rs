@@ -6,7 +6,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Cell, Paragraph, Row as TableRow, Table, Wrap};
 use ratatui::Frame;
 
-use crate::tui::api::{Severity, Topic};
+use crate::tui::api::{Severity, Topic, TopicKind};
 use crate::tui::i18n;
 use crate::tui::model::Model;
 use crate::tui::screens::cluster::view::error_text;
@@ -110,14 +110,16 @@ fn draw_strip(f: &mut Frame, area: Rect, m: &Model, topics: &[Topic]) {
     }
 }
 
-/// `queue`, `queue fifo`, `queue vol`, `distributor` or `dead-letter`: the kind and what marks it.
+/// `queue`, `queue fifo`, `queue vol`, `stream`, `distributor` or `dead-letter`: the kind and what marks it.
 fn kind_text(m: &Model, topic: &Topic) -> String {
     let tx = m.tx();
     if topic.dead_letter {
         return tx.t("topics.kind.dead-letter");
     }
-    if topic.is_distributor() {
-        return tx.t("topics.kind.distributor");
+    match topic.kind_of() {
+        TopicKind::Distributor => return tx.t("topics.kind.distributor"),
+        TopicKind::Stream => return tx.t("topics.kind.stream"),
+        TopicKind::Queue => {}
     }
     let mut text = tx.t("topics.kind.queue");
     if topic.fifo {
@@ -283,10 +285,14 @@ pub fn summary_lines(m: &Model, topic: &Topic) -> Vec<Line<'static>> {
             .collect::<Vec<_>>()
             .join(", ")
     };
+    let mut kind = kind_text(m, topic);
+    if let Some(n) = topic.partitions.filter(|_| topic.is_stream()) {
+        kind = format!("{kind}, {}", tx.tn("topics.partitions", u64::from(n)));
+    }
     let mut lines = vec![
         line(
             &tx.t("col.name"),
-            format!("{}  ({})", topic.name, kind_text(m, topic)),
+            format!("{}  ({kind})", topic.name),
             th.title(),
         ),
         line(&tx.t("col.id"), topic.id.clone(), Style::default()),
@@ -310,22 +316,30 @@ pub fn summary_lines(m: &Model, topic: &Topic) -> Vec<Line<'static>> {
         };
         let or_dash =
             |value: Option<u64>, show: &dyn Fn(u64) -> String| value.map_or_else(none, show);
+        let bytes = unset(
+            topic.max_message_bytes,
+            or_dash(topic.effective_max_message_bytes, &|n| {
+                i18n::bytes(m.lang, n)
+            }),
+        );
+        let ttl = unset(topic.ttl, or_dash(topic.effective_ttl, &i18n::duration));
+        if topic.is_stream() {
+            // A stream has no deliveries; what it keeps is bounded per partition (doc 53).
+            let size = topic
+                .max_bytes
+                .map_or_else(|| tx.t("topics.unlimited"), |n| i18n::bytes(m.lang, n));
+            let limits = tx.tw(
+                "topics.stream-limits-value",
+                &[("bytes", &bytes), ("ttl", &ttl), ("size", &size)],
+            );
+            lines.push(line(&tx.t("topics.limits"), limits, Style::default()));
+            return finish(lines, m, topic);
+        }
         let limits = tx.tw(
             "topics.limits-value",
             &[
-                (
-                    "bytes",
-                    &unset(
-                        topic.max_message_bytes,
-                        or_dash(topic.effective_max_message_bytes, &|n| {
-                            i18n::bytes(m.lang, n)
-                        }),
-                    ),
-                ),
-                (
-                    "ttl",
-                    &unset(topic.ttl, or_dash(topic.effective_ttl, &i18n::duration)),
-                ),
+                ("bytes", &bytes),
+                ("ttl", &ttl),
                 (
                     "deliveries",
                     &unset(
@@ -344,6 +358,12 @@ pub fn summary_lines(m: &Model, topic: &Topic) -> Vec<Line<'static>> {
             ));
         }
     }
+    finish(lines, m, topic)
+}
+
+/// The last line of the summary: what does not change, or the queue a dead-letter queue follows.
+fn finish(mut lines: Vec<Line<'static>>, m: &Model, topic: &Topic) -> Vec<Line<'static>> {
+    let tx = m.tx();
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(
         match &topic.source {
@@ -352,7 +372,7 @@ pub fn summary_lines(m: &Model, topic: &Topic) -> Vec<Line<'static>> {
             }
             _ => tx.t("topics.immutable"),
         },
-        th.dim(),
+        m.theme.dim(),
     )));
     lines
 }

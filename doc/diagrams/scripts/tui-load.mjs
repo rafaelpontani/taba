@@ -47,6 +47,19 @@ const QUEUES = [
 ];
 const DISTRIBUTOR = { name: 'events', prefixes: ['events-'] };
 const FANOUT = ['events-audit', 'events-billing'];
+// A stream of clicks with 6 partitions, keyed by user, read by two consumer groups: billing keeps up; analytics reads
+// only 2 s of every 6 s, so it falls behind, its lag grows in the chart and the newest records of the TUI are
+// "pending" for it.
+const clicks = (t) => 30 + 15 * Math.sin(t / 25);
+const STREAM = {
+  name: 'clicks',
+  partitions: 6,
+  pub: clicks,
+  groups: [
+    { name: 'billing', con: clicks },
+    { name: 'analytics', con: (t) => (t % 6 < 2 ? clicks(t) : 0) },
+  ],
+};
 
 async function create(body) {
   const r = await call('POST', '/topics', body);
@@ -57,6 +70,28 @@ async function setup() {
   for (const q of QUEUES) await create({ name: q.name, type: 'queue', fifo: q.fifo, tags: { team: 'demo' } });
   for (const name of FANOUT) await create({ name, type: 'queue' });
   await create({ name: DISTRIBUTOR.name, type: 'distributor', prefixes: DISTRIBUTOR.prefixes });
+  await create({ name: STREAM.name, type: 'stream', partitions: STREAM.partitions, tags: { team: 'demo' } });
+}
+
+const PAGES = ['/', '/pricing', '/checkout', '/docs', '/blog'];
+// A record of the stream: the key (groupId) picks the partition, and two headers go with it.
+async function publishClick() {
+  const n = ++seq;
+  const user = `user-${n % 40}`;
+  const headers = encodeURIComponent(JSON.stringify({ source: n % 3 ? 'web' : 'app', trace: `t-${n}` }));
+  const path = `/topics/${STREAM.name}/messages?groupId=${user}&headers=${headers}`;
+  const r = await call('POST', path, { user, page: PAGES[n % PAGES.length], n });
+  if (r.status === 201 || r.status === 200) counts.published++;
+  else counts.failed[r.status] = (counts.failed[r.status] ?? 0) + 1;
+}
+
+// One read as the only member of a group, committing what it delivered.
+async function readAsGroup(group, max) {
+  const query = `consumerGroup=${group}&consumerId=${group}-1&autoCommit=true&maxMessages=${Math.min(500, Math.max(1, max))}`;
+  const r = await call('GET', `/topics/${STREAM.name}/messages?${query}`);
+  const n = r.json?.messages?.length ?? 0;
+  counts.consumed += n;
+  return n;
 }
 
 let seq = 0;
@@ -108,6 +143,8 @@ async function main() {
   }
   workers.push(pace(() => 15, (n) => many(n, () => call('POST', `/topics/${DISTRIBUTOR.name}/messages`, { event: 'signup', n: ++seq })), start));
   for (const name of FANOUT) workers.push(pace(() => 14, drain(name), start));
+  workers.push(pace(STREAM.pub, (n) => many(n, publishClick), start));
+  for (const g of STREAM.groups) workers.push(pace(g.con, (n) => readAsGroup(g.name, n), start));
 
   console.log(`carga em ${URL_BASE} por ${SECONDS}s`);
   const report = setInterval(() => {

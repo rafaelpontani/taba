@@ -34,7 +34,7 @@ The [Performance](#performance) numbers are of streams, through the Kafka gatewa
 | **Scaling** | **Horizontal**, in both directions: a new node takes its share of the topics; a leaving node drains first. Autoscaling with KEDA on Kubernetes |
 | **Durability** | Each message is confirmed by a **quorum** of nodes (3 copies by default) and backed up **continuously to S3** (AWS, SeaweedFS, MinIO, Ceph...) |
 | **Deployment** | One Docker image (58 MB), Docker Compose, or the **Helm chart** at `oci://ghcr.io/rafaelpontani/charts/taba` |
-| **Operation** | `taba-cli`, a command line with a **full-screen terminal UI** (cluster health, topics, queue charts), plus Prometheus and OpenTelemetry metrics |
+| **Operation** | `taba-cli`, a command line with a **full-screen terminal UI** (cluster health, topics, queue charts, streams browsed like in a Kafka UI with the lag of each consumer group, the gateways of each node), plus Prometheus and OpenTelemetry metrics |
 | **Compatibility** | Applications written for the **AWS SDK (SQS and SNS)**, for a **RabbitMQ client (AMQP 0-9-1)** or for a **Kafka client** connect with no code change ([SQS and SNS](#use-the-aws-sdk-without-changing-your-code), [AMQP 0-9-1](#use-a-rabbitmq-client-amqp-0-9-1), [Kafka](#use-a-kafka-client)) |
 | **Clients** | Plain HTTP from any language; ready connectors for **Java, C#/.NET, Python, PHP, Ruby, Node.js, Go and Rust** (published on crates.io, nuget.org, npm, PyPI, RubyGems, Maven Central and the Go module proxy: [official packages](#official-packages)), all with no dependencies, plus a driver for the [OpenMessaging Benchmark](connectors/omb/README.md) |
 | **License** | Server AGPLv3, connectors Apache-2.0 |
@@ -91,6 +91,10 @@ The `taba-cli` terminal UI (`taba-cli tui`) on the Compose cluster, under a demo
 | ![Cluster tab: conditions, the nodes and the charts of the selected node](doc/diagrams/img/en-US/tui-cluster.png) | ![Topics tab: queues, a distributor and a FIFO queue, with depth and publish and consume rates](doc/diagrams/img/en-US/tui-topics.png) |
 | **Publish and consume flow of a queue** | **A node in detail, with its S3 backup** |
 | ![Flow chart of the orders queue: messages in, out and acknowledged per second](doc/diagrams/img/en-US/tui-queue-chart.png) | ![Node detail: storage, quorum and channel signals and the S3 backup state](doc/diagrams/img/en-US/tui-node.png) |
+| **A stream browsed like in a Kafka UI: newest first, live, with a consumer group as a reference** | **The partitions of a stream and the lag of each consumer group** |
+| ![Messages of the clicks stream: the partitions with the lag of the analytics group, the records newest first with the time they were published, their key and headers, and pending for what the group has not processed yet](doc/diagrams/img/en-US/tui-stream.png) | ![Partitions of the clicks stream: primary, replicas, first and last offset of each partition, and the total lag and committed offset of each consumer group](doc/diagrams/img/en-US/tui-stream-partitions.png) |
+| **The lag of the consumer groups over time** | **The gateways (SQS, SNS, AMQP, Kafka) of each node** |
+| ![Chart of the lag of the consumer groups of the clicks stream over the last five minutes](doc/diagrams/img/en-US/tui-stream-charts.png) | ![Gateways tab: per node and protocol, the state, the port, the connections, the requests and the errors](doc/diagrams/img/en-US/tui-gateways.png) |
 
 Everything the interface does can also be done with one-line commands ([doc/en-US/20b-cli-ui.md](doc/en-US/20b-cli-ui.md)).
 

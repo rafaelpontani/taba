@@ -5230,6 +5230,104 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ---
 
+### UC-CLI-041
+
+**Case:** The Topics tab of the screen gets a stream from `GET /topics`  
+**Then:** the list labels it `stream` and its summary shows `(stream, N partitions)` and the limits message · ttl · partition; the strip under the list and the polling do not sample it as a queue; editing it locks the idle timeout and the maximum deliveries and leaves the ttl and the bytes editable.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::a_stream_is_recognized_with_its_partitions_and_its_limits`
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::a_stream_has_no_queue_charts_and_is_not_received_like_a_queue`
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::editing_a_stream_locks_what_only_a_queue_has`
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_stream_in_the_list_shows_its_partitions_and_limits`
+
+---
+
+### UC-CLI-042
+
+**Case:** Creating and editing a stream in the topic form of the screen  
+**Then:** the type is an option of three (`queue`, `stream`, `distributor`) turned with the arrows or the space; changing it locks and empties the fields of the other types; a stream is sent with `type: "stream"`, `partitions` (1 to 1000) and the bytes per partition; on edit the partitions only grow (a smaller number is refused before sending) and `default` sends `maxBytes: null`.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/editor/tests.rs::a_choice_turns_with_the_arrows_and_the_space_and_takes_no_text`
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::creating_a_stream_chooses_its_type_and_sends_its_partitions`
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::changing_the_type_locks_and_empties_what_does_not_apply`
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::the_partitions_of_a_new_stream_go_from_1_to_1000`
+  - `connectors/rust/cli/src/tui/screens/topics/tests.rs::the_partitions_of_a_stream_only_grow_and_its_size_goes_back_to_the_default`
+
+---
+
+### UC-CLI-043
+
+**Case:** Publishing a record to a stream from the Messages screen  
+**Then:** the form has the key, the partition and the headers (one `name=value` per line); they go in the query of `POST /topics/{topic}/messages`, and none is sent when empty; an empty, reserved (`taba.`) or repeated header name, or a partition out of range, is refused in the form, which names the line and puts the cursor on it; the answer shows the partition and the offset.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::publishing_to_a_stream_sends_the_key_the_partition_and_the_headers`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::a_record_with_no_key_partition_or_headers_sends_none`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::the_headers_and_the_partition_are_checked_in_the_form_and_point_at_the_wrong_line`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::parse_headers_follows_the_rules_of_the_server`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_publish_form_of_a_stream_and_a_read_of_a_partition`
+
+---
+
+### UC-CLI-044
+
+**Case:** Going to an offset of a partition of a stream from the Messages screen (`/`)  
+**Then:** the form asks for the partition, the start (`earliest`, `latest` or an offset) and how many (1 to 1000) and calls `GET /topics/{topic}/messages?partition=` with `from` or `offset`; the table shows the position, the key, the headers and the state `kept`; the next read is offered from the `nextOffset`; acknowledging, giving back and emptying are refused with the reason.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::reading_a_stream_takes_a_partition_from_an_offset_and_goes_on_from_where_it_ended`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::the_read_form_of_a_stream_checks_the_partition_the_start_and_the_number`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_publish_form_of_a_stream_and_a_read_of_a_partition`
+
+---
+
+### UC-CLI-045
+
+**Case:** The Partitions screen of a stream (`t` or the menu)  
+**Then:** reads `GET /topics/{topic}/partitions` at every interval and shows, per partition, the primary, the replicas, the start, the end and the records, and per consumer group the total lag and the lag of the partition under the cursor; a partition whose primary did not answer is marked and the rest is kept; on a queue or a distributor the key is refused, and the menu of a stream has Partitions and nothing to empty.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::t_opens_the_partitions_of_a_stream_and_reads_them_every_interval`
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::the_arrows_choose_a_partition_and_stay_inside_a_reading_that_shrank`
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::a_partition_whose_primary_did_not_answer_is_marked_and_the_rest_is_kept`
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::only_a_stream_has_partitions`
+  - `connectors/rust/cli/src/tui/menu/tests.rs::the_menu_of_a_stream_opens_its_partitions_and_has_nothing_to_empty`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_partitions_of_a_stream_and_the_lag_of_its_groups`
+
+---
+
+### UC-CLI-046
+
+**Case:** The charts of a stream (`g` on a stream)  
+**Then:** three charts fed by the reading of `/partitions`, never by `GET /topics/{topic}` statistics: the lag of the groups (the largest and up to three followed groups), the growth per second (the ends appended between two readings, an end that went back counts 0) and the end of each partition; a partition that did not answer leaves a gap and marks the point partial; the arrows choose the chart and `e` exports the CSV.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::g_opens_the_charts_of_a_stream_fed_by_its_partitions`
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::a_partition_that_did_not_answer_leaves_a_gap_and_the_reading_is_partial`
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::the_charts_of_a_stream_are_chosen_with_the_arrows_and_exported`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_charts_of_a_stream_lag_growth_and_ends`
+
+---
+
+### UC-CLI-047
+
+**Case:** Browsing the records of a stream in its Messages screen (`x`, the menu, or `Enter` on a partition)  
+**Then:** the partitions are listed on the left and `←` `→` choose one; its last 100 records are read with the end given by `/partitions` and shown newest first; going down near the bottom reads the older page, until the first record kept, one page at a time; `Home` and `End` go to the newest and the oldest; while live, each reading of the partitions that shows a larger end brings the appended records on top (the cursor follows the newest on the top row, and stays on its record lower down); `Space` pauses and goes back to the newest; `r` reads the partition again from the newest with no form, and `/` opens the form to go to an offset (refused on a queue); a page that fails is a line and the rows stay.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::a_stream_opens_on_the_newest_records_of_a_partition_newest_first_and_live`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::going_down_reads_the_older_records_until_the_first_the_partition_keeps`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::live_the_appended_records_come_in_on_top_and_space_pauses_and_resumes`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::enter_on_a_partition_reads_its_records`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::end_reads_the_oldest_records_and_a_page_that_failed_is_told`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::r_in_a_stream_reads_the_partition_again_from_the_newest_and_slash_goes_to_an_offset`
+  - `connectors/rust/cli/src/tui/menu/tests.rs::read_messages_in_the_menu_of_a_stream_opens_its_records_without_a_form`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_publish_form_of_a_stream_and_a_read_of_a_partition`
+
+---
+
 ### UC-CLI-050
 
 **Case:** The **Gateways** tab of the screen lists one row per node and protocol (SQS, SNS, AMQP, Kafka), with the state, the port, the open connections, the requests and the errors, read from `GET /nodes/{nodeId}/gateways`; the cursor walks the rows and stops at the first and the last one.  
@@ -5292,6 +5390,52 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Level:** U  
 **Tests:**
   - `connectors/rust/cli/src/tui/screens/gateways/tests.rs::the_chart_on_screen_is_written_to_a_file`
+
+---
+
+### UC-CLI-056
+
+**Case:** The time of a record of a stream and a consumer group shown as a reference (`c`)  
+**Then:** each record shows the time it was published (`publishedAt`), not the time it was read; `c` takes the groups of the last reading of `/partitions` one after the other by name and then none, asking for nothing; with a group, the line above the table says its committed offset and lag in the partition, the list of partitions its lag in each one, and each record is `pending` (offset ≥ committed) or `processed`; a partition where the group has no offset says so; on a queue the key is refused with the reason.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::a_record_shows_when_it_was_published_and_a_group_marks_what_it_has_not_processed`
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_stream_with_a_group_of_reference_a_search_and_the_move_of_the_group`
+
+---
+
+### UC-CLI-057
+
+**Case:** Filtering the records of a stream by a text, or finding it in the messages read (`f`, `n`)  
+**Then:** `f` asks for a text, looked for in any case in the key, the headers, the body, the id and the position. On a stream the rows become only the records that have it, the view stops following the end, and the older pages are read until 50 rows are below the cursor (up to 1000 records per round, `n` reads further back); the status line says how many were found in how many read; another text starts over on the newest records, `←` `→` take the filter to the other partition, and `Esc`, `Space` or an empty text end it (every record, live; the next `Esc` closes the screen). On a queue it goes to the next row with the text and `n` to the one after, without filtering; an empty text ends the search and `n` then says there is none.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::f_filters_a_stream_to_the_records_with_the_text_and_reads_the_older_ones`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::f_in_a_queue_goes_to_the_next_row_with_the_text`
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_stream_with_a_group_of_reference_a_search_and_the_move_of_the_group`
+
+---
+
+### UC-CLI-058
+
+**Case:** Going to the partition of a key or to a moment of a stream (`/`)  
+**Then:** the form has a key, which chooses the partition with murmur2 as the server does (over the partition typed), and **from** takes a moment (an RFC 3339 instant, a date, a time of today in UTC or a time ago: `15m`, `2h`, `1d`), sent as `from=<instant>`; the cursor goes to the newest record of the key, or to the record the read started at.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::slash_goes_to_the_partition_of_a_key_and_to_a_moment`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::a_moment_is_an_instant_a_date_a_time_of_today_or_a_time_ago`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::the_read_form_of_a_stream_checks_the_partition_the_start_and_the_number`
+
+---
+
+### UC-CLI-059
+
+**Case:** Moving a consumer group of a stream from the Messages screen (`R`)  
+**Then:** the form offers the group of reference and the offset under the cursor; `earliest`, `latest` and a moment move the group in every partition, an offset only in the partition being browsed; a wrong target or an empty group is refused in the form; nothing is sent until the name of the group is typed in the confirmation; then `PUT /topics/{topic}/offsets` goes with `consumerGroup` and `to` or `offsets`, the result line says where the group is in each partition and the partitions are read again; without `manage`, and on a queue, the key is refused with the reason.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::r_moves_a_group_after_its_name_is_typed`
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_stream_with_a_group_of_reference_a_search_and_the_move_of_the_group`
 
 ---
 

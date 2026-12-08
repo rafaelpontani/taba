@@ -1,0 +1,30 @@
+ prod https://taba.example:8080  ✔ healthy                                                                 12:00:02 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+Topics › events · Partitions
+6 partitions · 1,490 records kept · 3 consumer groups
+┌ Partitions ──────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│Partition Primary     Replicas                                                               First       End   Records│
+│  0       7f3a…000001 b81d…000002, c9e0…000003                                                   0       100       100│
+│▶ 1       b81d…000002 c9e0…000003, 7f3a…000001                                                  10       200       190│
+│  2       c9e0…000003 7f3a…000001, b81d…000002                                                  20       300       280│
+│  3       7f3a…000001 b81d…000002, c9e0…000003                                                  30       400       370│
+│  4       b81d…000002 c9e0…000003, 7f3a…000001                                                   —         —         —│
+│  5       c9e0…000003 7f3a…000001, b81d…000002                                                  50       600       550│
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+┌ Consumer groups · lag in all partitions and in partition 1 ──────────────────────────────────────────────────────────┐
+│Group                                                                            Total lag      Committed          Lag│
+│  late                                                                                  60              —            —│
+│  billing                                                                               35            193            7│
+│  audit                                                                                  0            200            0│
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+▲ No answer from the primary of partition 4: its offsets and groups are missing, so the totals are low.
+
+ Esc back  ↑ scroll  r refresh  l language  h help  q quit                                               ⟳ 5s · L en-US

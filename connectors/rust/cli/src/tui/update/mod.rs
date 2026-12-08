@@ -5,7 +5,7 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use taba_client::{Error, Reply};
 
-use crate::tui::api::{self, ApiCall, Severity};
+use crate::tui::api::{self, ApiCall, Severity, TopicKind};
 use crate::tui::effect::Effect;
 use crate::tui::i18n::{self, LANGS};
 use crate::tui::keymap::{self, Action, Scope};
@@ -432,6 +432,7 @@ fn on_modal_key(m: &mut Model, event: KeyEvent) -> Vec<Effect> {
                         m.topics.filter = value;
                         Vec::new()
                     }
+                    InputPurpose::MessageFind => topics::messages::find(m, value),
                     InputPurpose::ExportTopicCsv => {
                         if value.is_empty() {
                             return Vec::new();
@@ -747,17 +748,22 @@ fn poll_topics(m: &mut Model, effects: &mut Vec<Effect>) {
     }
 }
 
-/// One reading of the queue whose charts are open, every sampling interval, whatever tab is shown.
+/// One reading of the open topic, every sampling interval, whatever tab is shown: the numbers of a queue, or the
+/// partitions of a stream. A distributor keeps nothing to read.
 fn poll_topic_monitor(m: &mut Model, effects: &mut Vec<Effect>) {
     let now = m.now;
     let Some(mon) = &m.topics.monitor else {
         return;
     };
-    if mon.distributor || !mon.feed.due(now) {
+    if !mon.feed.due(now) {
         return;
     }
-    let name = mon.name.clone();
-    let (id, effect) = issue(m, ApiCall::TopicDetail(name));
+    let call = match mon.kind {
+        TopicKind::Queue => ApiCall::TopicDetail(mon.name.clone()),
+        TopicKind::Stream => ApiCall::TopicPartitions(mon.name.clone()),
+        TopicKind::Distributor => return,
+    };
+    let (id, effect) = issue(m, call);
     if let Some(mon) = &mut m.topics.monitor {
         mon.feed.in_flight = Some(id);
     }
@@ -951,6 +957,32 @@ fn on_reply(
         ApiCall::Topics(_) => return on_topics_reply(m, id, outcome),
         ApiCall::TopicStats(_) => return on_topic_stats_reply(m, id, outcome),
         ApiCall::TopicDetail(name) => return on_topic_detail_reply(m, id, &name, outcome),
+        ApiCall::TopicPartitions(name) => {
+            let (every, cap) = (m.history.interval_ms(), m.history.capacity());
+            let Some(mon) = m
+                .topics
+                .monitor
+                .as_mut()
+                .filter(|mon| mon.name == name && mon.feed.in_flight == Some(id))
+            else {
+                return Vec::new();
+            };
+            match outcome
+                .and_then(|t| api::parse_partitions(&t).map_err(|e| invalid("partitions", e)))
+            {
+                Ok(partitions) => {
+                    topics::monitor::record_stream(mon, cap, now, &partitions);
+                    topics::monitor::record_partitions(mon, partitions);
+                    mon.feed.ok(now, (), every);
+                }
+                Err(fail) => mon.feed.fail(now, fail, every),
+            }
+            // A partition being browsed to its end that grew: what was appended comes in.
+            return topics::messages::on_partitions(m);
+        }
+        ApiCall::StreamPage(_) => {
+            return topics::messages::stream_page(m, id, outcome.map_err(|fail| fail.message));
+        }
         ApiCall::DrainStatus(_) => {
             if m.cluster.drain.in_flight != Some(id) {
                 return Vec::new();
@@ -1140,6 +1172,7 @@ fn on_action_reply(m: &mut Model, call: ApiCall, outcome: Result<String, Fail>) 
                     | ApiCall::TopicUpdate(..)
                     | ApiCall::Publish(_)
                     | ApiCall::Receive(..)
+                    | ApiCall::ReadStream(_)
                     | ApiCall::Visibility(..)
             ) && tokens::refused(m, &fail)
             {
@@ -1196,6 +1229,10 @@ fn on_action_reply(m: &mut Model, call: ApiCall, outcome: Result<String, Fail>) 
         ApiCall::TopicDelete(name) => topics::deleted(m, name),
         ApiCall::Publish(_) => topics::messages::published(m, &text),
         ApiCall::Receive(topic, hold, _) => topics::messages::received(m, topic, *hold, &text),
+        ApiCall::ReadStream(read) => return topics::messages::stream_read(m, read, &text),
+        ApiCall::ResetOffsets(topic, group, _) => {
+            return topics::messages::offsets_reset(m, topic, group, &text)
+        }
         ApiCall::Ack(_, id, _) => topics::messages::acked(m, id),
         ApiCall::Visibility(_, id, _, secs) => topics::messages::visibility_changed(m, id, *secs),
         ApiCall::Prune(_) => topics::messages::pruned(m, &text),

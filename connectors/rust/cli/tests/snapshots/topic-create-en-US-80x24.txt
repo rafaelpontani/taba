@@ -1,24 +1,24 @@
  prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
  1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
-3 topics  sorted by name (s)  dead-letter hidden: 1 (v)
-┌─┌ New topic ───────────────────────────────────────────────────────────────┐─┐
-│N│▶ Name              invoices▏                                             │ │
-│▶│  Type: distributor [ ]                                                   │ │
-│ │  FIFO              [ ]                                                   │ │
-│ │  Volatile          [ ]                                                   │ │
+3 ┌ New topic ───────────────────────────────────────────────────────────────┐
+┌─│▶ Name                   invoices▏                                        │─┐
+│N│  Type                   ‹ queue ›                                        │ │
+│▶│  Partitions               (streams only)                                 │ │
+│ │  FIFO                   [ ]                                              │ │
+│ │  Volatile               [ ]                                              │ │
 │ │  Idle timeout (s)                                                        │ │
 │ │  Max message bytes                                                       │ │
+│ │  Max bytes per partition   (streams only)                                │ │
 │ │  TTL (s)                                                                 │ │
-│ │  Max deliveries                                                          │ │
-└─│  Tags (key=value)                                                        │─┘
-┌ │  Prefixes                                                                │─┐
-│N│                                                                          │ │
+└─│  Max deliveries                                                          │─┘
+┌ │  Tags (key=value)                                                        │─┐
+│N│  Prefixes                 (distributors only)                            │ │
 │I│                                                                          │ │
-│C│Unticked type is a queue. Tags and prefixes: separated by spaces. Empty   │ │
-│T│limits (or default) use the node's values. The server checks the rest.    │ │
-│P│                                                                          │ │
+│C│                                                                          │ │
+│T│Type: ←/→ or space. Tags and prefixes: separated by spaces. Empty limits  │ │
+│P│(or default) use the node's values. The server checks the rest.           │ │
 │ │                                                                          │ │
-│T│Tab next field · Space ticks · Enter on the last field or Ctrl+S saves · E│ │
-│ └──────────────────────────────────────────────────────────────────────────┘ │
-└──────────────────────────────────────────────────────────────────────────────┘
+│T│                                                                          │ │
+│ │Tab next field · Space ticks · Enter on the last field or Ctrl+S saves · E│ │
+└─└──────────────────────────────────────────────────────────────────────────┘─┘
  Enter actions  g charts  l language  h help  q quit             ⟳ 5s · L en-US

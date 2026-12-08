@@ -101,6 +101,11 @@ pub fn topics_json() -> &'static str {
     r#"{"items":[{"id":"01a1-1","name":"orders","type":"queue","fifo":true,"volatile":false,"tags":{"team":"shop"},"createdAt":"2026-10-01T10:00:00Z","maxDeliveries":null,"maxMessageBytes":null,"ttl":3600,"effective":{"maxDeliveries":10,"maxMessageBytes":5242880,"ttl":3600}},{"id":"01a1-2","name":"orders-dead-letter","type":"queue","deadLetter":true,"source":"orders","fifo":false,"volatile":false,"tags":{},"createdAt":"2026-10-01T10:00:00Z"},{"id":"01a1-3","name":"fanout","type":"distributor","prefixes":["orders","billing"],"tags":{},"createdAt":"2026-10-12T10:00:00Z"},{"id":"01a1-4","name":"replies","type":"queue","volatile":true,"fifo":false,"idleTimeout":600,"tags":{},"createdAt":"2026-10-14T10:00:00Z","effective":{"maxDeliveries":10,"maxMessageBytes":5242880,"ttl":1209600}}]}"#
 }
 
+/// `GET /topics` with a stream of six partitions (`events`, which `/stats/topics` does not list) next to a queue.
+pub fn topics_with_stream_json() -> &'static str {
+    r#"{"items":[{"id":"01a1-5","name":"events","type":"stream","partitions":6,"maxMessageBytes":null,"ttl":604800,"maxBytes":10737418240,"cleanupPolicy":"delete","localTtl":null,"localMaxBytes":null,"tags":{"team":"data"},"createdAt":"2026-10-15T10:00:00Z","effective":{"maxMessageBytes":5242880,"ttl":604800}},{"id":"01a1-1","name":"orders","type":"queue","fifo":true,"volatile":false,"tags":{"team":"shop"},"createdAt":"2026-10-01T10:00:00Z","maxDeliveries":null,"maxMessageBytes":null,"ttl":3600,"effective":{"maxDeliveries":10,"maxMessageBytes":5242880,"ttl":3600}}]}"#
+}
+
 pub fn topic_stats_json() -> &'static str {
     r#"{"items":[{"name":"fanout"},{"name":"orders","depth":1500,"publishRate":12.5,"consumeRate":3.0,"oldestAge":125.0,"worstCondition":"backlog","conditions":[{"condition":"backlog","severity":"warning"}]},{"name":"orders-dead-letter","depth":0,"publishRate":0.0,"consumeRate":0.0,"worstCondition":"ok","conditions":[]},{"name":"replies","depth":7,"publishRate":0.2,"consumeRate":0.2,"oldestAge":3.0,"worstCondition":"ok","conditions":[]}],"partial":false}"#
 }
@@ -131,6 +136,69 @@ pub fn messages_json(count: u32) -> String {
         })
         .collect();
     format!(r#"{{"messages":[{}]}}"#, items.join(","))
+}
+
+/// One page of a plain read of a stream: `count` records of `partition` from offset `from`, each with a key and two
+/// headers; `nextOffset` is the one after the last.
+pub fn stream_page_json(partition: u32, from: u64, count: u64) -> String {
+    let items: Vec<String> = (from..from + count)
+        .map(|offset| {
+            format!(
+                r#"{{"id":"01a1-r{offset}","body":{{"click":{offset}}},"contentType":"application/json","groupId":"user-{offset}","partition":{partition},"offset":{offset},"headers":{{"trace":"t-{offset}","source":"web"}},"publishedAt":"2026-10-16T10:00:00.000Z"}}"#
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"messages":[{}],"partition":{partition},"nextOffset":{}}}"#,
+        items.join(","),
+        from + count
+    )
+}
+
+/// `GET /topics/events/partitions` of the stream `events` (6 partitions, three nodes): partition `p` ends at
+/// `100 * (p + 1)` and keeps from `10 * p`; the group `billing` is 7 behind in each partition, `audit` is caught up
+/// and `late` only read partition 0. The partition in `unanswered` came without offsets (its primary did not answer).
+pub fn partitions_json(unanswered: Option<u32>) -> String {
+    grown_partitions_json(unanswered, 0)
+}
+
+/// The same stream after `grown` more records per partition step: partition `p` ends at `(100 + grown) * (p + 1)`
+/// and `billing` is `7 + grown / 10` behind in each partition.
+pub fn grown_partitions_json(unanswered: Option<u32>, grown: u64) -> String {
+    let nodes = [
+        "7f3a9c2e-0000-4000-8000-000000000001",
+        "b81d44f0-0000-4000-8000-000000000002",
+        "c9e05a17-0000-4000-8000-000000000003",
+    ];
+    let items: Vec<String> = (0u32..6)
+        .map(|p| {
+            let at = |i: u32| nodes[((p + i) % 3) as usize];
+            let owners = format!(
+                r#""primary":"{}","replicas":["{}","{}"]"#,
+                at(0),
+                at(1),
+                at(2)
+            );
+            if unanswered == Some(p) {
+                return format!(
+                    r#"{{"partition":{p},{owners},"startOffset":null,"endOffset":null,"groups":{{}}}}"#
+                );
+            }
+            let end = (100 + grown) * u64::from(p + 1);
+            let billing = 7 + grown / 10;
+            let late = if p == 0 {
+                r#","late":{"committed":40,"lag":60}"#
+            } else {
+                ""
+            };
+            format!(
+                r#"{{"partition":{p},{owners},"startOffset":{},"endOffset":{end},"groups":{{"audit":{{"committed":{end},"lag":0}},"billing":{{"committed":{},"lag":{billing}}}{late}}}}}"#,
+                10 * u64::from(p),
+                end - billing
+            )
+        })
+        .collect();
+    format!(r#"{{"partitions":[{}]}}"#, items.join(","))
 }
 
 pub fn ok(body: &str) -> Result<Reply, Error> {
@@ -368,6 +436,11 @@ impl Sim {
 
     /// A root session on the Topics tab with its topics and their numbers read.
     pub fn on_topics(lang: Lang) -> Sim {
+        Sim::on_topics_with(lang, topics_json())
+    }
+
+    /// The same Topics tab, with another list of topics (the numbers are the same).
+    pub fn on_topics_with(lang: Lang, topics: &str) -> Sim {
         let mut sim = Sim::root_with_status(lang);
         sim.press('2');
         let effects = sim.tick(1_000);
@@ -377,7 +450,7 @@ impl Sim {
             };
             match call {
                 ApiCall::Topics(None) => {
-                    sim.answer(effect, ok(topics_json()));
+                    sim.answer(effect, ok(topics));
                 }
                 ApiCall::TopicStats(None) => {
                     sim.answer(effect, ok(topic_stats_json()));
@@ -418,6 +491,60 @@ impl Sim {
         let mut sim = Sim::on_topics(lang);
         sim.press('j');
         sim.press('x');
+        sim
+    }
+
+    /// The Messages view of the stream `events` (6 partitions), the first of its list.
+    pub fn on_stream_messages(lang: Lang) -> Sim {
+        let mut sim = Sim::on_topics_with(lang, topics_with_stream_json());
+        sim.press('x');
+        sim
+    }
+
+    /// The Partitions view of the stream `events`, opened with `t` from the list, after one reading at 2 s.
+    pub fn on_stream_partitions(lang: Lang, unanswered: Option<u32>) -> Sim {
+        let mut sim = Sim::on_topics_with(lang, topics_with_stream_json());
+        sim.press('t');
+        let effects = sim.tick(2_000);
+        let asked = effects
+            .iter()
+            .find(|e| {
+                matches!(
+                    e,
+                    Effect::Call {
+                        call: ApiCall::TopicPartitions(_),
+                        ..
+                    }
+                )
+            })
+            .expect("the view asks for the partitions")
+            .clone();
+        sim.answer(&asked, ok(&partitions_json(unanswered)));
+        sim
+    }
+
+    /// `g` on the stream `events`: two readings of its partitions about 5 s apart, in which partition `p` grew by
+    /// `50 * (p + 1)` records (1050 in all) and the lag of `billing` by 5 in each partition.
+    pub fn on_stream_charts(lang: Lang) -> Sim {
+        let mut sim = Sim::on_topics_with(lang, topics_with_stream_json());
+        sim.press('g');
+        for (now, grown) in [(2_000, 0), (7_100, 50)] {
+            let effects = sim.tick(now);
+            let asked = effects
+                .iter()
+                .find(|e| {
+                    matches!(
+                        e,
+                        Effect::Call {
+                            call: ApiCall::TopicPartitions(_),
+                            ..
+                        }
+                    )
+                })
+                .expect("the charts ask for the partitions")
+                .clone();
+            sim.answer(&asked, ok(&grown_partitions_json(None, grown)));
+        }
         sim
     }
 

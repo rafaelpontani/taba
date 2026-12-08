@@ -3,9 +3,10 @@
 //! ones (a name, a number, a `key=value`); everything else is the server's to refuse, and its reason goes in the
 //! form (TUI-TPF-02).
 
+use taba_client::stream::StreamRequest;
 use taba_client::{Nullable, TopicRequest, TopicUpdate};
 
-use crate::tui::api::{ApiCall, Severity, Topic, TopicNumbers};
+use crate::tui::api::{ApiCall, Severity, Topic, TopicKind, TopicNumbers};
 use crate::tui::editor::{Editor, Field, Outcome, Purpose};
 use crate::tui::effect::Effect;
 use crate::tui::keymap::Action;
@@ -121,9 +122,19 @@ pub fn on_action(m: &mut Model, action: Action) -> Vec<Effect> {
         },
         Action::TopicCharts => monitor::open(m, TopicTab::Charts),
         Action::TopicMessages => monitor::open(m, TopicTab::Messages),
+        Action::TopicPartitions => monitor::open(m, TopicTab::Partitions),
         // From the menu of the list: open the messages of the topic and then do the thing in them.
         Action::MsgPublish | Action::MsgReceive | Action::MsgPrune => {
             let mut effects = monitor::open(m, TopicTab::Messages);
+            // A stream is already being read from its first record: the form is only to jump elsewhere.
+            let browsing = m
+                .topics
+                .monitor
+                .as_ref()
+                .is_some_and(|mon| mon.kind == TopicKind::Stream);
+            if action == Action::MsgReceive && browsing {
+                return effects;
+            }
             if m.topics.monitor.is_some() {
                 effects.extend(messages::on_action(m, action));
             }
@@ -186,34 +197,87 @@ fn pairs_text(tags: &[(String, String)]) -> String {
         .join(" ")
 }
 
+/// The types of a topic, in the order the form's choice goes through them.
+pub const TOPIC_TYPES: &[&str] = &["queue", "stream", "distributor"];
+
+/// The most partitions a stream has (the server refuses more, doc 53).
+pub const MAX_PARTITIONS: u32 = 1000;
+
+/// Why a field of the topic form does not apply to a type, as a catalog key; `None` when it does.
+fn not_for(id: &str, kind: TopicKind) -> Option<&'static str> {
+    let applies = match id {
+        "partitions" | "partition-bytes" => kind == TopicKind::Stream,
+        "fifo" | "volatile" | "idle" | "max-deliveries" => kind == TopicKind::Queue,
+        "max-bytes" | "ttl" => kind != TopicKind::Distributor,
+        "prefixes" => kind == TopicKind::Distributor,
+        _ => true,
+    };
+    match id {
+        _ if applies => None,
+        "partitions" | "partition-bytes" => Some("editor.locked.not-stream"),
+        "max-bytes" | "ttl" => Some("editor.locked.queue-or-stream"),
+        "prefixes" => Some("editor.locked.not-distributor"),
+        _ => Some("editor.locked.not-queue"),
+    }
+}
+
+fn kind_named(name: &str) -> TopicKind {
+    match name {
+        "stream" => TopicKind::Stream,
+        "distributor" => TopicKind::Distributor,
+        _ => TopicKind::Queue,
+    }
+}
+
+fn kind_name(kind: TopicKind) -> &'static str {
+    match kind {
+        TopicKind::Queue => "queue",
+        TopicKind::Stream => "stream",
+        TopicKind::Distributor => "distributor",
+    }
+}
+
+/// Locks, in the form of a new topic, the fields that do not apply to the chosen type and empties them, so what
+/// is shown is what is sent (D332). Run again after every key: the type may have changed.
+fn fit_to_type(editor: &mut Editor) {
+    let kind = kind_named(editor.text("type"));
+    for field in &mut editor.fields {
+        let reason = not_for(field.id, kind);
+        if reason.is_some() && field.locked.is_none() {
+            field.value.clear();
+            field.checked = false;
+        }
+        field.locked = reason;
+    }
+}
+
 fn open_create(m: &mut Model) {
     let fields = vec![
         Field::text("name", "editor.field.name", ""),
-        Field::check("distributor", "editor.field.distributor", false),
+        Field::choice("type", "editor.field.type", TOPIC_TYPES, "queue"),
+        Field::text("partitions", "editor.field.partitions", ""),
         Field::check("fifo", "editor.field.fifo", false),
         Field::check("volatile", "editor.field.volatile", false),
         Field::text("idle", "editor.field.idle", ""),
         Field::text("max-bytes", "editor.field.max-bytes", ""),
+        Field::text("partition-bytes", "editor.field.partition-bytes", ""),
         Field::text("ttl", "editor.field.ttl", ""),
         Field::text("max-deliveries", "editor.field.max-deliveries", ""),
         Field::text("tags", "editor.field.tags", ""),
         Field::text("prefixes", "editor.field.topic-prefixes", ""),
     ];
-    m.modal = Some(Modal::Editor(Editor::new(Purpose::TopicCreate, fields)));
+    let mut editor = Editor::new(Purpose::TopicCreate, fields);
+    fit_to_type(&mut editor);
+    m.modal = Some(Modal::Editor(editor));
 }
 
 fn open_edit(m: &mut Model) {
     let Some(topic) = selected(m) else { return };
-    let distributor = topic.is_distributor();
+    let kind = topic.kind_of();
     let fixed = "editor.locked.topic";
-    let queue_only = |field: Field| {
-        if distributor {
-            field.locked("editor.locked.not-queue")
-        } else {
-            field
-        }
-    };
     let was: Vec<(&'static str, String)> = vec![
+        ("partitions", number_text(topic.partitions.map(u64::from))),
+        ("partition-bytes", number_text(topic.max_bytes)),
         ("idle", number_text(topic.idle_timeout)),
         ("max-bytes", number_text(topic.max_message_bytes)),
         ("ttl", number_text(topic.ttl)),
@@ -221,51 +285,37 @@ fn open_edit(m: &mut Model) {
         ("tags", pairs_text(&topic.tags)),
         ("prefixes", topic.prefixes.join(" ")),
     ];
-    let value = |id: &str| {
-        was.iter()
+    // A field with what the topic has, locked with the reason when it does not apply to its type.
+    let field = |id: &'static str, label: &'static str| {
+        let value = was
+            .iter()
             .find(|(f, _)| *f == id)
-            .map(|(_, v)| v.clone())
-            .unwrap_or_default()
-    };
-    let idle = if distributor {
-        Field::text("idle", "editor.field.idle", &value("idle")).locked("editor.locked.not-queue")
-    } else if topic.volatile {
-        Field::text("idle", "editor.field.idle", &value("idle"))
-    } else {
-        Field::text("idle", "editor.field.idle", &value("idle"))
-            .locked("editor.locked.not-volatile")
-    };
-    let prefixes = {
-        let field = Field::text(
-            "prefixes",
-            "editor.field.topic-prefixes",
-            &value("prefixes"),
-        );
-        if distributor {
-            field
-        } else {
-            field.locked("editor.locked.not-distributor")
+            .map(|(_, v)| v.as_str())
+            .unwrap_or_default();
+        let field = Field::text(id, label, value);
+        match not_for(id, kind) {
+            Some(reason) => field.locked(reason),
+            None => field,
         }
     };
+    let mut idle = field("idle", "editor.field.idle");
+    if kind == TopicKind::Queue && !topic.volatile {
+        idle = idle.locked("editor.locked.not-volatile");
+    }
     let fields = vec![
         Field::text("name", "editor.field.name", &topic.name).locked(fixed),
-        Field::check("distributor", "editor.field.distributor", distributor).locked(fixed),
+        Field::choice("type", "editor.field.type", TOPIC_TYPES, kind_name(kind)).locked(fixed),
+        // The partitions of a stream only grow (D335): `build_update` refuses fewer.
+        field("partitions", "editor.field.partitions"),
         Field::check("fifo", "editor.field.fifo", topic.fifo).locked(fixed),
         Field::check("volatile", "editor.field.volatile", topic.volatile).locked(fixed),
         idle,
-        queue_only(Field::text(
-            "max-bytes",
-            "editor.field.max-bytes",
-            &value("max-bytes"),
-        )),
-        queue_only(Field::text("ttl", "editor.field.ttl", &value("ttl"))),
-        queue_only(Field::text(
-            "max-deliveries",
-            "editor.field.max-deliveries",
-            &value("max-deliveries"),
-        )),
-        Field::text("tags", "editor.field.tags", &value("tags")),
-        prefixes,
+        field("max-bytes", "editor.field.max-bytes"),
+        field("partition-bytes", "editor.field.partition-bytes"),
+        field("ttl", "editor.field.ttl"),
+        field("max-deliveries", "editor.field.max-deliveries"),
+        field("tags", "editor.field.tags"),
+        field("prefixes", "editor.field.topic-prefixes"),
     ];
     m.modal = Some(Modal::Editor(Editor::new(
         Purpose::TopicEdit {
@@ -337,6 +387,19 @@ fn normal(text: &str) -> &str {
     }
 }
 
+/// The partitions of a stream: empty is the server's default, otherwise a whole number from 1 to 1000.
+fn parse_partitions(text: &str) -> Result<Option<u32>, Problem> {
+    match parse_number(text) {
+        Ok(None) => Ok(None),
+        Ok(Some(n)) => u32::try_from(n)
+            .ok()
+            .filter(|n| (1..=MAX_PARTITIONS).contains(n))
+            .map(Some)
+            .ok_or(("partitions", "editor.error.partitions")),
+        Err(()) => Err(("partitions", "editor.error.partitions")),
+    }
+}
+
 fn build_create(editor: &Editor) -> Result<ApiCall, Problem> {
     let name = editor.text("name");
     if name.is_empty() {
@@ -355,11 +418,26 @@ fn build_create(editor: &Editor) -> Result<ApiCall, Problem> {
         number("ttl")?,
         number("max-deliveries")?,
     );
-    let distributor = editor.checked("distributor");
+    let kind = kind_named(editor.text("type"));
     let (fifo, volatile) = (editor.checked("fifo"), editor.checked("volatile"));
+    if kind == TopicKind::Stream {
+        if fifo || volatile || idle.is_some() || deliveries.is_some() || !prefixes.is_empty() {
+            return Err(("type", "editor.error.stream-fields"));
+        }
+        let request = StreamRequest {
+            name: name.to_owned(),
+            partitions: parse_partitions(editor.text("partitions"))?,
+            ttl,
+            max_bytes: number("partition-bytes")?,
+            max_message_bytes: max_bytes,
+            tags,
+        };
+        return Ok(ApiCall::TopicCreate(request.to_json()));
+    }
+    let distributor = kind == TopicKind::Distributor;
     let mut request = TopicRequest {
         name: name.to_owned(),
-        topic_type: if distributor { "distributor" } else { "queue" }.to_owned(),
+        topic_type: kind_name(kind).to_owned(),
         tags,
         prefixes: prefixes.clone(),
         ..TopicRequest::default()
@@ -375,7 +453,7 @@ fn build_create(editor: &Editor) -> Result<ApiCall, Problem> {
             || ttl.is_some()
             || deliveries.is_some()
         {
-            return Err(("distributor", "editor.error.distributor-fields"));
+            return Err(("type", "editor.error.distributor-fields"));
         }
     } else {
         if !prefixes.is_empty() {
@@ -436,7 +514,35 @@ fn build_update(
     update.max_message_bytes = limit("max-bytes")?;
     update.ttl = limit("ttl")?;
     update.max_deliveries = limit("max-deliveries")?;
-    let body = update.to_json();
+    let mut body = update.to_json();
+    // The fields of a stream are not in `TopicUpdate`: they join the same body, as `taba-cli topic update` does.
+    let mut stream_fields = Vec::new();
+    if changed("partitions") {
+        let Some(n) = parse_partitions(editor.text("partitions"))? else {
+            return Err(("partitions", "editor.error.partitions"));
+        };
+        let now = parse_number(before("partitions"))
+            .ok()
+            .flatten()
+            .unwrap_or(0);
+        if u64::from(n) < now {
+            return Err(("partitions", "editor.error.partitions-shrink"));
+        }
+        stream_fields.push(format!("\"partitions\":{n}"));
+    }
+    match limit("partition-bytes")? {
+        Nullable::Keep => {}
+        Nullable::Default => stream_fields.push("\"maxBytes\":null".to_owned()),
+        Nullable::Set(n) => stream_fields.push(format!("\"maxBytes\":{n}")),
+    }
+    if !stream_fields.is_empty() {
+        let joined = stream_fields.join(",");
+        body = if body == "{}" {
+            format!("{{{joined}}}")
+        } else {
+            format!("{},{joined}}}", body.trim_end_matches('}'))
+        };
+    }
     if body == "{}" {
         return Err(("tags", "editor.error.nothing"));
     }
@@ -467,7 +573,10 @@ pub fn submit(m: &mut Model, mut editor: Editor) -> Vec<Effect> {
 }
 
 /// The keys of the form of a topic.
-pub fn editor_key(m: &mut Model, editor: Editor, outcome: Outcome) -> Vec<Effect> {
+pub fn editor_key(m: &mut Model, mut editor: Editor, outcome: Outcome) -> Vec<Effect> {
+    if editor.purpose == Purpose::TopicCreate {
+        fit_to_type(&mut editor);
+    }
     match outcome {
         Outcome::Cancel => {
             m.modal = None;

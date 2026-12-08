@@ -5,10 +5,19 @@
 //! 1. the messages that are visible and those that are invisible (delivered and waiting for their ack);
 //! 2. the flow: published, delivered and acknowledged (deleted) per second;
 //! 3. the age of the oldest message of the queue and of its largest groups.
+//!
+//! A stream has no queue: its partitions (`GET /topics/{name}/partitions`, read on the same schedule) are drawn by
+//! [`partitions`], and each reading also feeds its own three charts ([`STREAM_CHARTS`]):
+//!
+//! 1. the lag of the consumer groups, summed over the partitions (the largest, and the largest groups);
+//! 2. the growth: records appended per second, from the ends of two readings in a row;
+//! 3. the end offset of each partition, to see uneven partitions.
 
 use std::collections::HashMap;
 
-use crate::tui::api::TopicSample;
+use taba_client::stream::PartitionInfo;
+
+use crate::tui::api::{TopicKind, TopicSample};
 use crate::tui::effect::Effect;
 use crate::tui::history::{Point, Ring};
 use crate::tui::i18n;
@@ -18,10 +27,24 @@ use crate::tui::screens::cluster::{allowed_windows, moved, Unit};
 
 use super::{messages, refuse, selected};
 
+pub mod partitions;
 pub mod view;
 
-/// The most groups drawn in the chart of ages.
+/// The most groups drawn in the chart of ages (of a queue) or of lag (of a stream).
 pub const MAX_GROUPS: usize = 3;
+
+/// The most partitions drawn in the chart of the ends of a stream; the others are still sampled.
+pub const MAX_PARTITION_LINES: usize = 8;
+
+/// The lines a chart draws besides its fixed ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Extra {
+    None,
+    /// One per group being followed (`g:<group>`).
+    Groups,
+    /// One per partition of the last reading (`p:<partition>`), at most [`MAX_PARTITION_LINES`].
+    Partitions,
+}
 
 /// What a chart draws: a title and its lines (a key into `TopicMonitor::series` and the catalog key of the legend).
 pub struct ChartDef {
@@ -29,8 +52,7 @@ pub struct ChartDef {
     pub title: &'static str,
     pub unit: Unit,
     pub lines: &'static [(&'static str, &'static str)],
-    /// The largest groups are drawn too, one line each.
-    pub groups: bool,
+    pub extra: Extra,
 }
 
 pub const CHARTS: &[ChartDef] = &[
@@ -42,7 +64,7 @@ pub const CHARTS: &[ChartDef] = &[
             ("visible", "topic-chart.visible"),
             ("invisible", "topic-chart.invisible"),
         ],
-        groups: false,
+        extra: Extra::None,
     },
     ChartDef {
         key: "flow",
@@ -53,16 +75,49 @@ pub const CHARTS: &[ChartDef] = &[
             ("consumed", "topic-chart.consumed"),
             ("acked", "topic-chart.acked"),
         ],
-        groups: false,
+        extra: Extra::None,
     },
     ChartDef {
         key: "age",
         title: "topic-chart.age",
         unit: Unit::Seconds,
         lines: &[("oldest", "topic-chart.oldest")],
-        groups: true,
+        extra: Extra::Groups,
     },
 ];
+
+/// The charts of a stream, fed by the readings of its partitions.
+pub const STREAM_CHARTS: &[ChartDef] = &[
+    ChartDef {
+        key: "lag",
+        title: "topic-chart.lag",
+        unit: Unit::Count,
+        lines: &[("lag", "topic-chart.lag-largest")],
+        extra: Extra::Groups,
+    },
+    ChartDef {
+        key: "growth",
+        title: "topic-chart.growth",
+        unit: Unit::PerSecond,
+        lines: &[("growth", "topic-chart.appended")],
+        extra: Extra::None,
+    },
+    ChartDef {
+        key: "ends",
+        title: "topic-chart.ends",
+        unit: Unit::Count,
+        lines: &[],
+        extra: Extra::Partitions,
+    },
+];
+
+/// The charts of a topic of this kind: a stream has its own; the others (only a queue opens them) the queue's.
+pub fn charts_of(kind: TopicKind) -> &'static [ChartDef] {
+    match kind {
+        TopicKind::Stream => STREAM_CHARTS,
+        TopicKind::Queue | TopicKind::Distributor => CHARTS,
+    }
+}
 
 /// A line of a chart: its series key and its legend text.
 pub struct LineDef {
@@ -81,34 +136,71 @@ pub fn lines_of(m: &Model, mon: &TopicMonitor, def: &ChartDef) -> Vec<LineDef> {
             label: tx.t(label),
         })
         .collect();
-    if def.groups {
-        for group in &mon.groups {
-            lines.push(LineDef {
-                key: format!("g:{group}"),
-                label: tx.tw("topic-chart.group", &[("group", &group)]),
-            });
+    match def.extra {
+        Extra::None => {}
+        Extra::Groups => {
+            for group in &mon.groups {
+                lines.push(LineDef {
+                    key: format!("g:{group}"),
+                    label: tx.tw("topic-chart.group", &[("group", &group)]),
+                });
+            }
+        }
+        Extra::Partitions => {
+            for p in mon.partitions.iter().flatten().take(MAX_PARTITION_LINES) {
+                lines.push(LineDef {
+                    key: format!("p:{}", p.partition),
+                    label: tx.tw("topic-chart.partition", &[("partition", &p.partition)]),
+                });
+            }
         }
     }
     lines
 }
 
-/// `Enter` (the charts) or `x` (the messages) on the list: opens the selected topic. A distributor has no queue, so
-/// it has no charts: only its messages can be opened, to publish.
+/// Why a topic of this kind has no charts, or none when it has them: a distributor keeps nothing. A stream has its
+/// own charts, from its partitions.
+pub fn no_charts(kind: TopicKind) -> Option<&'static str> {
+    match kind {
+        TopicKind::Queue | TopicKind::Stream => None,
+        TopicKind::Distributor => Some("gate.topic-no-charts"),
+    }
+}
+
+/// Why a topic of this kind has no partitions to show, or none when it has them: only a stream is partitioned.
+pub fn no_partitions(kind: TopicKind) -> Option<&'static str> {
+    match kind {
+        TopicKind::Stream => None,
+        TopicKind::Queue | TopicKind::Distributor => Some("gate.topic-no-partitions"),
+    }
+}
+
+/// `g` (the charts), `x` (the messages) or `t` (the partitions of a stream) on the list: opens the selected topic.
+/// A distributor has no queue, so it has no charts: only its messages can be opened, to publish.
 pub fn open(m: &mut Model, tab: TopicTab) -> Vec<Effect> {
     let Some(topic) = selected(m) else {
         return refuse(m, "gate.no-topic");
     };
-    let distributor = topic.is_distributor();
-    if distributor && tab == TopicTab::Charts {
-        return refuse(m, "gate.topic-no-charts");
+    let kind = topic.kind_of();
+    let refused = match tab {
+        TopicTab::Charts => no_charts(kind),
+        TopicTab::Partitions => no_partitions(kind),
+        TopicTab::Messages => None,
+    };
+    if let Some(reason) = refused {
+        return refuse(m, reason);
     }
-    let mut mon = TopicMonitor::new(topic.name, tab, distributor, topic.dead_letter);
+    let mut mon = TopicMonitor::new(topic.name, tab, kind, topic.dead_letter);
     // What the strip under the list already sampled is not thrown away.
     if let Some(seen) = m.topics.previews.iter().find(|p| p.name == mon.name) {
         mon.series = seen.series.clone();
         mon.groups = seen.groups.clone();
     }
     m.topics.monitor = Some(mon);
+    // The messages of a stream open on its first partition, read from its first record: reading moves nothing.
+    if tab == TopicTab::Messages && kind == TopicKind::Stream {
+        return messages::browse(m);
+    }
     Vec::new()
 }
 
@@ -169,6 +261,10 @@ pub fn on_action(m: &mut Model, action: Action) -> Vec<Effect> {
     let Some(shown) = m.topics.monitor.as_ref().map(|mon| mon.tab) else {
         return Vec::new();
     };
+    if action == Action::Esc && shown == TopicTab::Messages && messages::filtering(m) {
+        // A filter of a stream: Esc clears it first, and closes the dialog only after (D346).
+        return messages::clear_filter(m);
+    }
     if action == Action::Esc {
         // On the full screen Esc goes back to the list of charts first.
         match &mut m.topics.monitor {
@@ -177,24 +273,126 @@ pub fn on_action(m: &mut Model, action: Action) -> Vec<Effect> {
         }
         return Vec::new();
     }
-    if shown == TopicTab::Messages {
-        return messages::on_action(m, action);
+    match shown {
+        TopicTab::Messages => messages::on_action(m, action),
+        TopicTab::Partitions => partitions_action(m, action),
+        TopicTab::Charts => charts_action(m, action),
     }
-    charts_action(m, action)
 }
 
-/// The keys of the charts of a queue.
+/// The keys of the partitions of a stream: the arrows choose the partition whose groups are shown.
+fn partitions_action(m: &mut Model, action: Action) -> Vec<Effect> {
+    let Some(mon) = &mut m.topics.monitor else {
+        return Vec::new();
+    };
+    let count = mon.partitions.as_ref().map_or(0, Vec::len);
+    match action {
+        Action::Up => mon.partition = moved(mon.partition, -1, count),
+        Action::Down => mon.partition = moved(mon.partition, 1, count),
+        Action::First => mon.partition = 0,
+        Action::Last => mon.partition = count.saturating_sub(1),
+        // Enter reads the records of the partition under the cursor (the view shares the keys of the charts, where
+        // Enter is the full screen).
+        Action::Enter | Action::ChartFull if count > 0 => {
+            mon.tab = TopicTab::Messages;
+            return messages::browse(m);
+        }
+        _ => {}
+    }
+    Vec::new()
+}
+
+/// A reading of the partitions of a stream: kept whole, and the cursor stays inside it.
+pub fn record_partitions(mon: &mut TopicMonitor, partitions: Vec<PartitionInfo>) {
+    mon.partition = mon.partition.min(partitions.len().saturating_sub(1));
+    mon.partitions = Some(partitions);
+}
+
+/// Keeps a reading of the partitions of a stream as points of its charts: the largest lag and that of the groups
+/// followed (the largest when they first showed up, at most three), the end of each partition that answered and,
+/// from the second reading on, the records appended per second in the partitions that answered both times. A
+/// reading where a partition did not answer is partial: its lag and growth are lower bounds.
+pub fn record_stream(mon: &mut TopicMonitor, cap: usize, now: u64, partitions: &[PartitionInfo]) {
+    let lags = group_lags(partitions);
+    for (group, _) in &lags {
+        if mon.groups.len() < MAX_GROUPS && !mon.groups.contains(group) {
+            mon.groups.push(group.clone());
+        }
+    }
+    let partial = partitions.iter().any(is_unanswered);
+    let at = |value: f64| Point {
+        at: now,
+        value,
+        partial,
+    };
+    let series = &mut mon.series;
+    let largest = lags.first().map_or(0, |(_, lag)| *lag);
+    put(series, cap, "lag", at(largest as f64));
+    for (group, lag) in &lags {
+        if mon.groups.contains(group) {
+            put(series, cap, &format!("g:{group}"), at(*lag as f64));
+        }
+    }
+    let ends: HashMap<u32, u64> = partitions
+        .iter()
+        .filter_map(|p| p.end_offset.map(|end| (p.partition, end)))
+        .collect();
+    for (partition, end) in &ends {
+        put(series, cap, &format!("p:{partition}"), at(*end as f64));
+    }
+    if let Some((before, last)) = &mon.last_ends {
+        let elapsed = now.saturating_sub(*before);
+        if elapsed > 0 {
+            let appended: u64 = ends
+                .iter()
+                .filter_map(|(p, end)| last.get(p).map(|prev| end.saturating_sub(*prev)))
+                .sum();
+            put(
+                series,
+                cap,
+                "growth",
+                at(appended as f64 * 1000.0 / elapsed as f64),
+            );
+        }
+    }
+    mon.last_ends = Some((now, ends));
+}
+
+/// The groups of a stream with their lag summed over the partitions, largest first (then by name). The total is a
+/// lower bound when a partition did not answer (`partial`).
+pub fn group_lags(partitions: &[PartitionInfo]) -> Vec<(String, u64)> {
+    let mut totals: std::collections::BTreeMap<&str, u64> = std::collections::BTreeMap::new();
+    for p in partitions {
+        for (group, _, lag) in &p.groups {
+            *totals.entry(group.as_str()).or_default() += lag;
+        }
+    }
+    let mut out: Vec<(String, u64)> = totals
+        .into_iter()
+        .map(|(g, lag)| (g.to_owned(), lag))
+        .collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out
+}
+
+/// A partition whose primary did not answer comes without offsets (PRB-161): the reading is then incomplete.
+pub fn is_unanswered(p: &PartitionInfo) -> bool {
+    p.end_offset.is_none()
+}
+
+/// The keys of the charts of a queue or a stream.
 fn charts_action(m: &mut Model, action: Action) -> Vec<Effect> {
     let now = m.now;
     let allowed = allowed_windows(m.history.retention_ms());
     let Some(mon) = &mut m.topics.monitor else {
         return Vec::new();
     };
+    let count = charts_of(mon.kind).len();
     match action {
-        Action::Up => mon.monitor.chart = moved(mon.monitor.chart, -1, CHARTS.len()),
-        Action::Down => mon.monitor.chart = moved(mon.monitor.chart, 1, CHARTS.len()),
+        Action::Up => mon.monitor.chart = moved(mon.monitor.chart, -1, count),
+        Action::Down => mon.monitor.chart = moved(mon.monitor.chart, 1, count),
         Action::First => mon.monitor.chart = 0,
-        Action::Last => mon.monitor.chart = CHARTS.len() - 1,
+        Action::Last => mon.monitor.chart = count - 1,
         Action::ChartFull => mon.monitor.full = !mon.monitor.full,
         Action::WindowWider => mon.monitor.window = (mon.monitor.window + 1).min(allowed - 1),
         Action::WindowNarrower => mon.monitor.window = mon.monitor.window.saturating_sub(1),
@@ -223,7 +421,7 @@ pub fn export_csv(m: &Model) -> String {
     let Some(mon) = &m.topics.monitor else {
         return String::new();
     };
-    let lines: Vec<(LineDef, Vec<Point>)> = CHARTS
+    let lines: Vec<(LineDef, Vec<Point>)> = charts_of(mon.kind)
         .iter()
         .flat_map(|def| lines_of(m, mon, def))
         .map(|line| {
