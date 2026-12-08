@@ -3,7 +3,7 @@ title: "Known issues: fixed"
 summary: "The intermittent tests and known issues already fixed, kept as history and for when one comes back: each with its cause, fix, verification and the history of occurrences and attempts. The open ones are in 36a."
 type: reference
 status: partial
-verified-on: 2026-12-05 @ ac45aee
+verified-on: 2026-12-07 @ ff042e4
 sources: [connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
@@ -30,7 +30,6 @@ This file holds the sections of the issues already **fixed**, as history and for
 | KI-031 | [An exclusion whose two phases are not counted on both nodes](#ki-031-an-exclusion-whose-two-phases-are-not-counted-on-both-nodes) | Fixed | 2026-11-10 | 2026-11-10 |
 | KI-030 | [A node restarted at the same address that joins outside the window of the vote](#ki-030-a-node-restarted-at-the-same-address-that-joins-outside-the-window-of-the-vote) | Fixed | 2026-11-10 | 2026-11-10 |
 | KI-029 | [A failure notice that counts reconnections of the channel under load](#ki-029-a-failure-notice-that-counts-reconnections-of-the-channel-under-load) | Fixed | 2026-11-10 | 2026-11-10 |
-| KI-028 | [A new deadline that does not reach every copy in 30 s on arm64](#ki-028-a-new-deadline-that-does-not-reach-every-copy-in-30-s-on-arm64) | Fixed | 2026-11-09 | 2026-11-10 |
 | KI-027 | [A token test that found a piece of the secret in the salt](#ki-027-a-token-test-that-found-a-piece-of-the-secret-in-the-salt) | Fixed | 2026-11-09 | 2026-11-09 |
 | KI-026 | [An acknowledged message brought back by an older life](#ki-026-an-acknowledged-message-brought-back-by-an-older-life) | Fixed | 2026-11-09 | 2026-11-09 |
 | KI-025 | [A cold-start vote that does not close in 30 s](#ki-025-a-cold-start-vote-that-does-not-close-in-30-s) | Fixed | 2026-11-09 | 2026-11-09 |
@@ -309,23 +308,6 @@ This file holds the sections of the issues already **fixed**, as history and for
 |---|---|
 | 2026-11-10 | Found in the hunt that validated KI-013: 86 failures in 240 runs under that load. |
 | 2026-11-10 | Cause found (reconnections 1↔2 during the join of node 3, before the notice); fixed in the test; 448 runs under the hunt with no failure of this test. |
-
-## KI-028: A new deadline that does not reach every copy in 30 s on arm64
-
-**Status:** Fixed · **Found on:** 2026-11-09 · **Fixed on:** 2026-11-10
-
-- **Test:** `tests/replication.rs::the_visibility_can_be_changed_and_an_expired_one_is_redelivered_without_propagation` (UC-INV-007, UC-INV-016).
-- **Symptom:** `waited 30 s for: the new deadline on all the copies` (`common/cluster.rs:89`), in the arm64 server job of the final `release.yml` of `v0.3.11` (run 42725624609, commit `197d008`). The same commit had passed on both architectures in the pull request and in the candidate `v0.3.11-rc.3`; running the failed job again passed.
-- **Cause:** in the server. On a plain queue the owner delivers alone and tells the copies about the delivery afterwards, in the background (D199); a change of deadline (`PUT .../visibility`) goes through the two phases right after the `GET`. On a copy the change could arrive **before** the delivery it refers to: it set the new deadline (600 s) and left the counter at 0, and then the delivery arrived and, since `Messages::apply_deliveries` accepts any delivery with a counter not smaller than the copy's, put back the deadline of the delivery (60 s). The copy ended with the deadline of an older operation. Reproduced by `ROUNDS=8 KEEP_GOING=1 docker/hang-hunt.sh replication` (3 failures in 64 runs) and read in the code.
-- **Fix (2026-11-10, in the server):** the commit of a change of deadline records on each node the `receiptToken` of the delivery it refers to (`Messages::apply_change`); a replicated delivery with that same token is older than the change, so it brings only its `deliveryCount` and never its deadline. A newer delivery (another token) is applied as before. Doc [12](12-delivery.md) says it. Unit test `src/engine/messages/tests/cluster.rs::a_replicated_delivery_older_than_a_change_of_deadline_does_not_bring_the_deadline_back` (UC-INV-007, UC-INV-033), which fails without the fix.
-- **Verification:** `ROUNDS=8 KEEP_GOING=1 docker/hang-hunt.sh replication` twice after the fix: in 128 runs this test did not fail once.
-
-**History**
-
-| Date | Event |
-|---|---|
-| 2026-11-09 | One failure on arm64 in the final release of `v0.3.11`; the job ran again and passed. |
-| 2026-11-10 | Reproduced by the hunt (3 in 64); cause found (a replicated delivery older than a change brought the deadline back); fixed in the server; 128 runs with no failure. |
 
 ## KI-027: A token test that found a piece of the secret in the salt
 

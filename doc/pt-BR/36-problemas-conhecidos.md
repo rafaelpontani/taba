@@ -3,7 +3,7 @@ título: Problemas conhecidos
 resumo: "Índice dos problemas conhecidos: os abertos numa tabela, onde estão os abertos (36a) e os corrigidos (36f), e o padrão que toda seção segue."
 tipo: referência
 status: parcial
-verificado-em: 2026-12-01 @ 29b8281
+verificado-em: 2026-12-07 @ ff042e4
 fontes: [AGENTS.md, docker/hang-hunt.sh, crates/taba-node/tests/common/cluster.rs]
 ---
 
@@ -37,6 +37,7 @@ Uma seção **nunca é apagada**; ela muda de arquivo, e a linha dela vai junto 
 | KI-042 | [A verificação de um release e o CodeQL parados pelo limite de API do repositório](36a-problemas-conhecidos.md#ki-042-a-verificação-de-um-release-e-o-codeql-parados-pelo-limite-de-api-do-repositório) | Aberto | 2026-12-03 |
 | KI-038 | [A verificação dos SDKs do Pulumi que para sem mensagem no CI](36a-problemas-conhecidos.md#ki-038-a-verificação-dos-sdks-do-pulumi-que-para-sem-mensagem-no-ci) | Aberto | 2026-11-26 |
 | KI-034 | [Um nó reiniciado na tabela junto com o antigo numa caça sobrecarregada](36a-problemas-conhecidos.md#ki-034-um-nó-reiniciado-na-tabela-junto-com-o-antigo-numa-caça-sobrecarregada) | Aberto | 2026-11-10 |
+| KI-028 | [Um novo prazo que não chega a todas as cópias em 30 s no arm64](36a-problemas-conhecidos.md#ki-028-um-novo-prazo-que-não-chega-a-todas-as-cópias-em-30-s-no-arm64) | Reaberto | 2026-11-09 |
 | KI-005 | [Teste de reinício da FIFO que espera 30 s numa execução combinada](36a-problemas-conhecidos.md#ki-005-teste-de-reinício-da-fifo-que-espera-30-s-numa-execução-combinada) | Aberto | 2026-10-22 |
 
 ## Como uma seção é escrita

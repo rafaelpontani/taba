@@ -3,7 +3,7 @@ title: "Known issues: open"
 summary: "The intermittent tests and known issues still open (or reopened): each with its status, dates, cause found so far, next step and the history of occurrences and attempts. The fixed ones are in 36f."
 type: reference
 status: partial
-verified-on: 2026-12-03 @ 7f04f9c
+verified-on: 2026-12-07 @ ff042e4
 sources: [.github/workflows/release.yml, .github/workflows/codeql.yml, crates/taba-node/tests/backup.rs, connectors/pulumi/scripts/generate.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs]
 ---
 
@@ -97,6 +97,26 @@ This file holds the sections of the issues that are **open** (`Open` or `Reopene
 | 2026-11-10 | One failure in an overloaded hunt (the full suite running at the same time); none in the clean repeat of 80 runs. |
 | 2026-11-26 | Reading of the kept log: a table that took the join before the exclusion and then dropped both frames (`does not fit the table ... version=5`). Recorded as D244 (phase 1 without the version of the table); the server was not changed. |
 | 2026-12-01 | The test no longer samples the tables every 5 ms: every table version nodes 1 and 2 apply is a `taba.members.changed` event with its members, and the test checks all of them (a state shorter than 5 ms could slip between two samples). The warning `member change that does not fit the table` now carries the `node` that writes it and the change, which is the next step above. |
+
+## KI-028: A new deadline that does not reach every copy in 30 s on arm64
+
+**Status:** Reopened · **Found on:** 2026-11-09 · **Fixed on:** —
+
+- **Test:** `tests/replication.rs::the_visibility_can_be_changed_and_an_expired_one_is_redelivered_without_propagation` (UC-INV-007, UC-INV-016).
+- **Symptom:** `waited 30 s for: the new deadline on all the copies` (`common/cluster.rs:89`), in the arm64 server job of the final `release.yml` of `v0.3.11` (run 42725624609, commit `197d008`). The same commit had passed on both architectures in the pull request and in the candidate `v0.3.11-rc.3`; running the failed job again passed.
+- **Cause:** in the server. On a plain queue the owner delivers alone and tells the copies about the delivery afterwards, in the background (D199); a change of deadline (`PUT .../visibility`) goes through the two phases right after the `GET`. On a copy the change could arrive **before** the delivery it refers to: it set the new deadline (600 s) and left the counter at 0, and then the delivery arrived and, since `Messages::apply_deliveries` accepts any delivery with a counter not smaller than the copy's, put back the deadline of the delivery (60 s). The copy ended with the deadline of an older operation. Reproduced by `ROUNDS=8 KEEP_GOING=1 docker/hang-hunt.sh replication` (3 failures in 64 runs) and read in the code.
+- **Fix (2026-11-10, in the server):** the commit of a change of deadline records on each node the `receiptToken` of the delivery it refers to (`Messages::apply_change`); a replicated delivery with that same token is older than the change, so it brings only its `deliveryCount` and never its deadline. A newer delivery (another token) is applied as before. Doc [12](12-delivery.md) says it. Unit test `src/engine/messages/tests/cluster.rs::a_replicated_delivery_older_than_a_change_of_deadline_does_not_bring_the_deadline_back` (UC-INV-007, UC-INV-033), which fails without the fix.
+- **Verification:** `ROUNDS=8 KEEP_GOING=1 docker/hang-hunt.sh replication` twice after the fix: in 128 runs this test did not fail once.
+- **Reopened (2026-12-07):** `waited 60 s for: the new deadline on all the copies` (`common/cluster.rs:93`) in the arm64 server job of pull request #185 (run 47949933051, commit `ff042e4`: documentation and a `serde_json` update, nothing on this path); amd64 passed. Cause: not identified. It may be the same as [KI-048](#ki-048-a-copy-that-does-not-learn-of-a-delivery-on-a-plain-queue) (a delivery notice that reaches a copy before the commit of the publication and is dropped), not confirmed.
+- **Next step:** run `docker/hang-hunt.sh replication the_visibility_can_be_changed` with the detailed logs and read, on the copy that kept the old deadline, the order in which the commit of the publication, the delivery notice and the change arrived.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-11-09 | One failure on arm64 in the final release of `v0.3.11`; the job ran again and passed. |
+| 2026-11-10 | Reproduced by the hunt (3 in 64); cause found (a replicated delivery older than a change brought the deadline back); fixed in the server; 128 runs with no failure. |
+| 2026-12-07 | One failure on arm64 in pull request #185 (the wait is now 60 s); reopened. The next commit of the pull request ran the suite again. |
 
 ## KI-005: A FIFO restart test that waits 30 s in a combined run
 
