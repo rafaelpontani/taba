@@ -141,8 +141,24 @@ def amqp_call(fn):
 
 def barrier():
     """A synchronous call after an asynchronous one (ack, nack, publish without confirms), so that a channel the broker
-    closed in the meantime shows up on this line and not on the next one."""
-    amqp_call(lambda: channel().exchange_declare("amq.direct", exchange_type="direct", passive=True))
+    closed in the meantime shows up on this line and not on the next one. It uses the channel of the call and never opens
+    another: when the broker's close arrived first, channel() would open a new one, the declare would work there and the
+    error would be lost (KI-043). pika keeps the broker's close in the closed channel and raises only "Channel is
+    closed." from a call on it, so the reason is read from there."""
+    ch = STATE["ch"]
+    if ch is None:
+        channel()
+        return
+    if not ch.is_open:
+        reason = getattr(ch, "_closing_reason", None)
+        STATE.update(ch=None, confirm=False)
+        if isinstance(reason, pex.ChannelClosedByBroker):
+            raise AmqpError(reason.reply_code, "channel", reason.reply_text)
+        if STATE["conn"] is None or not STATE["conn"].is_open:
+            STATE.update(conn=None)
+            raise AmqpError(0, "connection", "the connection is closed")
+        raise AmqpError(0, "channel", "the channel is closed")
+    amqp_call(lambda: ch.exchange_declare("amq.direct", exchange_type="direct", passive=True))
 
 
 # ---- the scenario language -------------------------------------------------------------------------------------------

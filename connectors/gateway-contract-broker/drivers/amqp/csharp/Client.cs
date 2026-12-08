@@ -59,6 +59,8 @@ public interface IAmqp
     bool ChannelOpen { get; }
     Task OpenChannel(bool confirm);
     bool Confirm { get; }
+    /// <summary>The close of the channel in use when the broker closed it, or null when it is open or there is none.</summary>
+    AmqpError ClosedChannelReason();
     Task CloseChannel();
     Task CloseConnection();
     Task<(string queue, uint messages, uint consumers)> DeclareQueue(string name, bool passive, bool durable, bool exclusive, bool autoDelete, IDictionary<string, object> args);
@@ -114,6 +116,18 @@ public sealed class Amqp : IAmqp
     public bool ConnectionOpen => conn != null && conn.IsOpen;
     public bool ChannelOpen => ch != null && ch.IsOpen;
     public bool Confirm => confirm;
+
+    public AmqpError ClosedChannelReason()
+    {
+        if (ch == null || ch.IsOpen) return null;
+        var r = ch.CloseReason;
+        ch = null;
+        confirm = false;
+        if (r == null) return new AmqpError(0, "channel", "the channel is closed");
+        var closed = (conn == null || !conn.IsOpen || r.ClassId == 10) ? "connection" : "channel";
+        if (closed == "connection") conn = null;
+        return new AmqpError(r.ReplyCode, closed, r.ReplyText);
+    }
 
     static Exception Translate(Exception e, IConnection conn)
     {
@@ -287,6 +301,18 @@ public sealed class Amqp : IAmqp
     public bool ConnectionOpen => conn != null && conn.IsOpen;
     public bool ChannelOpen => ch != null && ch.IsOpen;
     public bool Confirm => confirm;
+
+    public AmqpError ClosedChannelReason()
+    {
+        if (ch == null || ch.IsOpen) return null;
+        var r = ch.CloseReason;
+        ch = null;
+        confirm = false;
+        if (r == null) return new AmqpError(0, "channel", "the channel is closed");
+        var closed = (conn == null || !conn.IsOpen || r.ClassId == 10) ? "connection" : "channel";
+        if (closed == "connection") conn = null;
+        return new AmqpError(r.ReplyCode, closed, r.ReplyText);
+    }
 
     static Exception Translate(Exception e, IConnection conn)
     {

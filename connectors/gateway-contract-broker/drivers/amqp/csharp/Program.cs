@@ -43,9 +43,13 @@ public static class Program
     }
 
     /// <summary>A synchronous call after an asynchronous one (ack, nack, publish without confirms), so that a channel the
-    /// broker closed in the meantime shows up on this line and not on the next one.</summary>
+    /// broker closed in the meantime shows up on this line and not on the next one. It uses the channel of the call and
+    /// never opens another: when the broker's close arrived first, EnsureChannel would open a new one, the declare would
+    /// work there and the error would be lost (KI-043).</summary>
     static async Task Barrier()
     {
+        var closed = Amqp.ClosedChannelReason();
+        if (closed != null) throw closed;
         await EnsureChannel();
         await Amqp.DeclareExchange("amq.direct", "direct", true, false, false, null);
     }

@@ -18,7 +18,7 @@ This file holds the sections of the issues already **fixed**, as history and for
 | KI-046 | [Tests that still depended on time](#ki-046-tests-that-still-depended-on-time) | Fixed | 2026-12-05 | 2026-12-05 |
 | KI-045 | [A queue taken as empty after one second without an answer](#ki-045-a-queue-taken-as-empty-after-one-second-without-an-answer) | Fixed | 2026-12-05 | 2026-12-05 |
 | KI-044 | [An exclusion measured from after a shutdown that took seconds](#ki-044-an-exclusion-measured-from-after-a-shutdown-that-took-seconds) | Fixed | 2026-12-05 | 2026-12-05 |
-| KI-043 | [An unknown delivery tag that the Rust driver saw as accepted](#ki-043-an-unknown-delivery-tag-that-the-rust-driver-saw-as-accepted) | Fixed | 2026-12-03 | 2026-12-03 |
+| KI-043 | [An unknown delivery tag that the Rust driver saw as accepted](#ki-043-an-unknown-delivery-tag-that-the-rust-driver-saw-as-accepted) | Fixed | 2026-12-03 | 2026-12-08 |
 | KI-041 | [A chaos run that did nothing because every first publication waited for a mute node](#ki-041-a-chaos-run-that-did-nothing-because-every-first-publication-waited-for-a-mute-node) | Fixed | 2026-11-28 | 2026-11-28 |
 | KI-040 | [The Java drivers of the gateway contract that do not find the Maven dependency plugin](#ki-040-the-java-drivers-of-the-gateway-contract-that-do-not-find-the-maven-dependency-plugin) | Fixed | 2026-11-26 | 2026-11-26 |
 | KI-039 | [A drained node checked for the old message after the synchronization had brought it back](#ki-039-a-drained-node-checked-for-the-old-message-after-the-synchronization-had-brought-it-back) | Fixed | 2026-11-26 | 2026-11-26 |
@@ -110,19 +110,21 @@ This file holds the sections of the issues already **fixed**, as history and for
 
 ## KI-043: An unknown delivery tag that the Rust driver saw as accepted
 
-**Status:** Fixed · **Found on:** 2026-12-03 · **Fixed on:** 2026-12-03
+**Status:** Fixed · **Found on:** 2026-12-03 · **Fixed on:** 2026-12-08
 
-- **Test:** the broker gateway contract tests, job "Scenarios on RabbitMQ" (`contract-gateway-broker.yml`), driver `rust-current` on RabbitMQ 4.4, line `consume.scn:33` (`ack tag=9999 => error=406 closed=channel`).
+- **Test:** the broker gateway contract tests, job "Scenarios on RabbitMQ" (`contract-gateway-broker.yml`), driver `rust-current` on RabbitMQ 4.4 (and, on 2026-12-08, `java-current` on 3.13), line `consume.scn:33` (`ack tag=9999 => error=406 closed=channel`).
 - **Symptom:** `FAIL consume.scn:33 ack :: expected error 406 but the call worked` (288 of 289 lines passed), on pull request #168, which changed no code.
 - **Cause:** the driver. `basic.ack` has no answer; the broker closes the channel with `406` later. After an asynchronous call the driver makes a synchronous one (`barrier`, a passive `exchange.declare`) so that the close shows up on the same line, but `barrier` asked for the channel through `channel()`, which opens a new one when the current one is no longer open. When the broker's `channel.close` arrived before that line, the declare ran on a new channel, worked, and the `406` was lost. Nothing wrong in Taba or in RabbitMQ.
-- **Fix:** `barrier` uses the channel of the call and never opens another. If the channel is no longer open (or the declare finds it closing), the reason comes from the connection's events (`Connection::events_listener`, where lapin also reports a channel the broker closed); the events already received are dropped when a channel is opened.
-- **Verification:** `connectors/gateway-contract-broker/run.sh --target reference rust` (289/289 lines on RabbitMQ 3.13 and on 4.4) and `run.sh rust` (350/350 lines on a Taba node), locally on 2026-12-03, and the CI of pull request #168.
+- **Fix:** `barrier` uses the channel of the call and never opens another. If the channel is no longer open (or the declare finds it closing), the reason comes from the connection's events (`Connection::events_listener`, where lapin also reports a channel the broker closed); the events already received are dropped when a channel is opened. On 2026-12-08 the same fix went to the drivers that had the same `barrier` (Java, Python, Node.js and C#): the reason of the closed channel comes from `Channel.getCloseReason()` (Java), the `_closing_reason` that pika keeps in the channel (Python: a call on a closed channel only raises "Channel is closed."), the `close`/`error` events of amqplib (Node.js) and `CloseReason` of the channel (C#, both client versions). The Go driver already used the channel of the call and read the reason from `NotifyClose`.
+- **Verification:** `connectors/gateway-contract-broker/run.sh --target reference rust` (289/289 lines on RabbitMQ 3.13 and on 4.4) and `run.sh rust` (350/350 lines on a Taba node), locally on 2026-12-03, and the CI of pull request #168. On 2026-12-08: `run.sh --target reference java python node csharp` (336/336 lines in each of the 16 runs: both variants, RabbitMQ 3.13 and 4.4) and `run.sh java python node csharp` (397/397 lines in each variant on a node of v0.3.28).
 
 **History**
 
 | Date | Event |
 |---|---|
 | 2026-12-03 | Failed once on pull request #168 (run 47212686078, RabbitMQ 4.4); the same line passed on 3.13 in the same run. Fixed in the driver the same day. |
+| 2026-12-08 | Reopened: the same line failed with `java-current` on RabbitMQ 3.13 on pull request #189, which changed no driver (run 48026085966, 335 of 336 lines). The Java, Python, Node.js and C# drivers had the same `barrier` as the Rust one before the fix. |
+| 2026-12-08 | Fixed again: the four drivers use the channel of the call and read the reason of its close; verified with the reference and the Taba runs above. |
 
 ## KI-041: A chaos run that did nothing because every first publication waited for a mute node
 
@@ -819,7 +821,7 @@ The lessons learned from all the issues are in [36a-known-issues.md](36a-known-i
 - KI-046: `crates/taba-node/tests/common/cluster.rs` (`eventually_some`, `eventually_collect`), `crates/taba-node/tests/chaos.rs`, `crates/taba-node/src/engine/messages/stats/mod.rs` (`longpoll_expired`), `crates/taba-node/src/storage/messages/excluded/tests.rs`.
 - KI-045: `crates/taba-node/tests/stream.rs` (the last reads of the session test).
 - KI-044: `crates/taba-node/tests/backup.rs` (the exclusion test).
-- KI-043: `connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs` (`barrier`, `closed_reason`), `connectors/gateway-contract-broker/scenarios/amqp/reference/consume.scn`; the log of run 47212686078.
+- KI-043: `connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs` (`barrier`, `closed_reason`), `connectors/gateway-contract-broker/drivers/amqp/{java/src/Main.java,python/driver.py,node/driver.js,csharp/Program.cs,csharp/Client.cs}` (`barrier`), `connectors/gateway-contract-broker/scenarios/amqp/reference/consume.scn`; the log of run 47212686078.
 - KI-040: `connectors/gateway-contract/drivers/java/build-and-run.sh` (the Maven call), the Maven cache of the workflows; the log of the job `gateway-contract` on pull request #133.
 - The tests cited and `tests/common/cluster.rs` (`NO_VOTE`, `FAST`, `WAIT`, `TABA_TEST_LOG`).
 - `src/cluster/channel/mod.rs` (`accept`, `receive`, `sync_members`, `drop_all`, `allow_new_vote`), `src/cluster/backup/evict.rs`, `src/cluster/sync/mod.rs` and `tests/channel.rs` (UC-CAN-029).

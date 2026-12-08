@@ -1,6 +1,6 @@
 [package]
 name = "taba-cli"
-description = "The Taba client command line."
+description = "Command line and terminal UI of Taba, the self-hosted messaging cluster: topics, queues, FIFO, pub/sub and Kafka-style streams, browsed like in a Kafka UI with the lag of each consumer group."
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
