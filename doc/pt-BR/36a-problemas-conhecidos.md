@@ -98,26 +98,6 @@ Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto
 | 2026-11-26 | Leitura do log guardado: uma tabela que aceitou o ingresso antes da exclusão e depois descartou os dois quadros (`does not fit the table ... version=5`). Registrado como D244 (fase 1 sem a versão da tabela); o servidor não mudou. |
 | 2026-12-01 | O teste não amostra mais as tabelas a cada 5 ms: cada versão de tabela que os nós 1 e 2 aplicam é um evento `taba.members.changed` com seus membros, e o teste confere todas (um estado mais curto que 5 ms podia passar entre duas amostras). O aviso `member change that does not fit the table` agora leva o `node` que o escreve e a mudança, que é o próximo passo acima. |
 
-## KI-028: Um novo prazo que não chega a todas as cópias em 30 s no arm64
-
-**Status:** Reaberto · **Achado em:** 2026-11-09 · **Corrigido em:** —
-
-- **Teste:** `tests/replication.rs::the_visibility_can_be_changed_and_an_expired_one_is_redelivered_without_propagation` (UC-INV-007, UC-INV-016).
-- **Sintoma:** `waited 30 s for: the new deadline on all the copies` (`common/cluster.rs:89`), no job do servidor em arm64 do `release.yml` final da `v0.3.11` (execução 42725624609, commit `197d008`). O mesmo commit tinha passado nas duas arquiteturas no pull request e no candidato `v0.3.11-rc.3`; rodar de novo o job que falhou passou.
-- **Causa:** no servidor. Na fila comum o dono entrega sozinho e conta a entrega às cópias depois, em segundo plano (D199); uma troca de prazo (`PUT .../visibility`) passa pelas duas fases logo depois do `GET`. Numa cópia a troca podia chegar **antes** da entrega a que se refere: gravava o prazo novo (600 s) e deixava o contador em 0, e então a entrega chegava e, como o `Messages::apply_deliveries` aceita qualquer entrega com contador não menor que o da cópia, punha de volta o prazo da entrega (60 s). A cópia terminava com o prazo de uma operação mais antiga. Reproduzido por `ROUNDS=8 KEEP_GOING=1 docker/hang-hunt.sh replication` (3 falhas em 64 execuções) e lido no código.
-- **Correção (2026-11-10, no servidor):** o commit de uma troca de prazo grava em cada nó o `receiptToken` da entrega a que ela se refere (`Messages::apply_change`); uma entrega replicada com esse mesmo token é mais antiga que a troca, então traz só o seu `deliveryCount` e nunca o seu prazo. Uma entrega mais nova (outro token) é aplicada como antes. A doc [12](12-entrega.md) diz isso. Teste unitário `src/engine/messages/tests/cluster.rs::a_replicated_delivery_older_than_a_change_of_deadline_does_not_bring_the_deadline_back` (UC-INV-007, UC-INV-033), que falha sem a correção.
-- **Verificação:** `ROUNDS=8 KEEP_GOING=1 docker/hang-hunt.sh replication` duas vezes depois da correção: em 128 execuções este teste não falhou nenhuma vez.
-- **Reaberto (2026-12-07):** `waited 60 s for: the new deadline on all the copies` (`common/cluster.rs:93`) no job do servidor em arm64 do pull request #185 (execução 47949933051, commit `ff042e4`: documentação e uma atualização do `serde_json`, nada neste caminho); o amd64 passou. Causa: não identificada. Pode ser a mesma do [KI-048](#ki-048-uma-cópia-que-não-fica-sabendo-de-uma-entrega-numa-fila-comum) (um aviso de entrega que chega a uma cópia antes do commit da publicação e é descartado), não confirmado.
-- **Próximo passo:** rodar `docker/hang-hunt.sh replication the_visibility_can_be_changed` com os logs detalhados e ler, na cópia que ficou com o prazo antigo, a ordem em que chegaram o commit da publicação, o aviso de entrega e a troca.
-
-**Histórico**
-
-| Data | Evento |
-|---|---|
-| 2026-11-09 | Uma falha no arm64 na release final da `v0.3.11`; o job rodou de novo e passou. |
-| 2026-11-10 | Reproduzido pela caça (3 em 64); causa achada (uma entrega replicada mais antiga que uma troca trazia o prazo de volta); corrigido no servidor; 128 execuções sem falha. |
-| 2026-12-07 | Uma falha no arm64 no pull request #185 (a espera agora é de 60 s); reaberto. O commit seguinte do pull request rodou a suíte de novo. |
-
 ## KI-005: Teste de reinício da FIFO que espera 30 s numa execução combinada
 
 **Status:** Aberto · **Achado em:** 2026-10-22 · **Corrigido em:** —

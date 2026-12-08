@@ -606,7 +606,10 @@ async fn the_visibility_can_be_changed_and_an_expired_one_is_redelivered_without
     .await;
     let token = got[0]["receiptToken"].as_str().unwrap().to_owned();
 
-    // The `PUT` through another node extends the deadline on all the copies, without changing the counter.
+    // The `PUT` through another node extends the deadline on the quorum, the owner among them, without changing the
+    // counter. Not on every copy: on a plain queue the owner tells the copies of a delivery afterwards, once, and a copy
+    // the publication reached after the owner delivered never learns of it (D199); the change too is only promised to
+    // the quorum. Waiting for the third copy waited for something the node does not promise (KI-028).
     let put = cluster
         .node(1)
         .client
@@ -619,20 +622,52 @@ async fn the_visibility_can_be_changed_and_an_expired_one_is_redelivered_without
         .unwrap();
     assert_eq!(put.status(), 200);
     let wanted = cluster.clock.now_millis() + 600_000;
+    let primary = cluster
+        .node(1)
+        .node
+        .cluster()
+        .unwrap()
+        .membership()
+        .ring()
+        .primary(message_position(&id))
+        .unwrap()
+        .to_owned();
+    let owner = (1..=3).find(|n| cluster.node_id(*n) == primary).unwrap();
+    let on_owner = messages_of(cluster.node(owner));
+    let copies: Vec<_> = (1..=3).map(|n| messages_of(cluster.node(n))).collect();
+    let quorum_id = id.clone();
+    eventually("the new deadline on the owner and the quorum", move || {
+        let on_the_owner = on_owner
+            .message_info("orders", &quorum_id)
+            .unwrap()
+            .is_some_and(|i| i.meta.invisible_until_ms == wanted && i.meta.delivery_count == 1);
+        let infos: Vec<_> = copies
+            .iter()
+            .filter_map(|m| m.message_info("orders", &quorum_id).unwrap())
+            .filter(|i| i.meta.invisible_until_ms == wanted)
+            .collect();
+        assert!(
+            infos.iter().all(|i| i.meta.delivery_count <= 1),
+            "a change never raises the counter"
+        );
+        on_the_owner && infos.len() >= 2
+    })
+    .await;
+
+    // Past the first deadline (60 s) the message stays invisible, whichever node takes the call: the new one holds.
+    cluster.clock.advance(Duration::from_secs(61));
     for number in 1..=3 {
-        let messages = messages_of(cluster.node(number));
-        let id = id.clone();
-        eventually("the new deadline on all the copies", move || {
-            messages
-                .message_info("orders", &id)
-                .unwrap()
-                .is_some_and(|i| i.meta.invisible_until_ms == wanted && i.meta.delivery_count == 1)
-        })
-        .await;
+        assert!(
+            consume(cluster.node(number), "orders", "maxMessages=1&waitTime=1")
+                .await
+                .is_empty(),
+            "node {number} delivered before the new deadline"
+        );
     }
 
-    // After the deadline the message comes back on its own, through the owner, and the next delivery raises the counter.
-    cluster.clock.advance(Duration::from_secs(601));
+    // After the new deadline the message comes back on its own, through the owner, and the next delivery raises the
+    // counter.
+    cluster.clock.advance(Duration::from_secs(540));
     let again = common::cluster::eventually_collect("a delivery", 1, || {
         consume(
             cluster.node(2),
