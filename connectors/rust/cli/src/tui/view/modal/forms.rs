@@ -10,6 +10,7 @@ use crate::tui::api::Severity;
 use crate::tui::editor::{Editor, Kind, AREA_ROWS};
 use crate::tui::model::{Model, Secret};
 use crate::tui::screens::tokens::MASK_AFTER_MS;
+use crate::tui::screens::topics::messages::header_count;
 use crate::tui::view::widgets::{centered, popup};
 
 /// The choice of a profile (at the start, or from `P`).
@@ -102,6 +103,11 @@ pub fn draw_editor(f: &mut Frame, area: Rect, m: &Model, editor: &Editor) {
         .wrap(Wrap { trim: false }),
         help,
     );
+    // On a small screen the areas share what is left after the fields (two areas do not fit 24 lines at full size).
+    let area_rows = usize::from(body.height)
+        .saturating_sub(editor.fields.len())
+        .checked_div(areas)
+        .map_or(AREA_ROWS, |rows| rows.clamp(1, AREA_ROWS));
     let label_width = editor
         .fields
         .iter()
@@ -126,18 +132,30 @@ pub fn draw_editor(f: &mut Frame, area: Rect, m: &Model, editor: &Editor) {
         let mut below: Vec<Line> = Vec::new();
         match field.kind {
             Kind::Area => {
-                below = area_lines(field, focused, usize::from(body.width), th);
-                spans.push(Span::styled(
+                below = area_lines(field, focused, usize::from(body.width), area_rows, th);
+                // The headers of a record count the headers, not the lines (blank and `#` lines are skipped).
+                let count = if field.id == "headers" {
+                    tx.tw("editor.area-headers", &[("n", &header_count(&field.value))])
+                } else {
                     tx.tw(
                         "editor.area-lines",
                         &[("n", &field.value.split('\n').count())],
-                    ),
-                    th.dim(),
-                ));
+                    )
+                };
+                spans.push(Span::styled(count, th.dim()));
             }
             Kind::Check => {
                 let mark = if field.checked { "[x]" } else { "[ ]" };
                 spans.push(Span::styled(mark, value_style));
+            }
+            Kind::Choice(_) => {
+                let text = tx.t(&format!("editor.choice.{}", field.value));
+                let shown = if field.locked.is_none() {
+                    format!("‹ {text} ›")
+                } else {
+                    text
+                };
+                spans.push(Span::styled(shown, value_style));
             }
             Kind::Text | Kind::Secret => {
                 let shown: String = if field.kind == Kind::Secret {
@@ -193,14 +211,15 @@ fn area_lines(
     field: &crate::tui::editor::Field,
     focused: bool,
     width: usize,
+    rows: usize,
     th: crate::tui::theme::Theme,
 ) -> Vec<Line<'static>> {
     let (cursor_line, cursor_col) = field.line_col();
-    let top = (cursor_line + 1).saturating_sub(AREA_ROWS);
+    let top = (cursor_line + 1).saturating_sub(rows);
     let gutter = 5;
     let room = width.saturating_sub(gutter + 2).max(1);
     let all: Vec<&str> = field.value.split('\n').collect();
-    (top..top + AREA_ROWS)
+    (top..top + rows)
         .map(|n| {
             let number = if n < all.len() {
                 format!("{:>3} │", n + 1)

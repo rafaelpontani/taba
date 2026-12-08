@@ -3,7 +3,7 @@ title: Operations API
 summary: Manual of the routes for the operator, Prometheus and orchestrator — health, node and topic metrics, drain and S3 backup — with parameters, DTOs and examples.
 type: reference
 status: stable
-verified-on: 2026-10-15 @ 56121c9
+verified-on: 2026-12-07
 sources: [crates/taba-node/src/http/backup.rs, crates/taba-node/src/http/operations.rs, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/cluster/drain, crates/taba-node/src/cluster/health, crates/taba-node/src/cluster/state]
 ---
 
@@ -28,6 +28,7 @@ sources: [crates/taba-node/src/http/backup.rs, crates/taba-node/src/http/operati
 | `GET` | `/metrics/topics` | `ratelimit.ops.rps` | `200` `Page<TopicStats>` |
 | `GET` | `/metrics/topics/{topic}` | same | `200` `TopicStatsDetail` |
 | `GET` | `/metrics/topics/{topic}/groups` | same | `200` `Page<GroupStats>` |
+| `GET` | `/node/gateways` | exempt | `200` `NodeGateways` |
 | `POST` | `/node/drain` | admin | `202` (or `200` if already in drain) |
 | `GET` | `/node/drain` | admin | `200` `DrainStatus` |
 | `DELETE` | `/node/drain` | admin | `200` or `202` `DrainStatus` |
@@ -52,7 +53,7 @@ The routes of the probes and of the metrics have an **OpenAPI 3.1** document of 
 | A copy in the repository | `openapi/monitoring.json` |
 | Without starting a node | `taba openapi monitoring` |
 
-It lists `/health/live`, `/health/ready`, `/health/cluster`, `/metrics` and `/metrics/topics*`, with no security scheme: the network and `operations.allowed-ips` protect the port, so the document and the interface are also refused (`403 ops.ip-not-allowed`) to an IP outside the list. The drain, the S3 backup and the cluster-wide operations of this port are **not** part of the published contract: outside the infrastructure the client API has their copies behind a token ([16-client-api.md](16-client-api.md)).
+It lists `/health/live`, `/health/ready`, `/health/cluster`, `/metrics` and `/metrics/topics*`, with no security scheme: the network and `operations.allowed-ips` protect the port, so the document and the interface are also refused (`403 ops.ip-not-allowed`) to an IP outside the list. The drain, the gateways, the S3 backup and the cluster-wide operations of this port are **not** part of the published contract: outside the infrastructure the client API has their copies behind a token ([16-client-api.md](16-client-api.md)).
 
 ## Health
 
@@ -143,6 +144,40 @@ A group with no messages and no activity in the window disappears from the respo
 **`TopicStats` (main fields):** `id`, `name`, `type`, `tags`, `createdAt`, `published`, `publishedBytes`, `publishErrors`, `publishRate`, `publishLatency`/`consumeLatency` (`{p50,p95,p99}` in s), `consumed`, `acked`, `consumeRate`, `ackRate`, `visibleMessages`, `invisibleMessages`, `depth`, `oldestMessageAt`/`oldestAge` (absent without messages), `bytes`, `memoryMessages`, `diskMessages`, `memoryBytes`, `diskBytes`, `memoryShare`, `groups`, `noisyShare`, `worstCondition`, `conditions`, `partial`, `collectedAt`.
 
 **`GroupStats`:** `groupId`, `messages`, `visibleMessages`, `invisibleMessages`, `share`, `band` (only with `scope=node`), `oldestMessageAt`/`oldestAge`, `publishRate`, `consumeRate`, `ackRate`.
+
+---
+
+## Gateways
+
+What the gateways of the node served ([39-gateway.md](39-gateway.md#monitoring)). The node counts, per protocol, the connections it opens, closes and refuses and the calls it makes to its own client API; `GET /nodes/{nodeId}/gateways` gives the same as JSON for a chosen node, on the client API.
+
+### `GET /node/gateways`: what this node's gateways are
+
+```bash
+curl -s http://node:9090/node/gateways
+# {"nodeId":"01a25040-ea5c-753e-b8d3-70e756b23c7d","collectedAt":"2026-12-07T11:26:14.485Z","gateways":[
+#  {"protocol":"sqs","enabled":true,"port":9324,"connections":0,"connectionsTotal":0,
+#   "connectionsClosed":0,"connectionsRefused":0,"requests":6,"errors":2},
+#  {"protocol":"sns","enabled":false,"port":null,"connections":0,"connectionsTotal":0,
+#   "connectionsClosed":0,"connectionsRefused":0,"requests":0,"errors":0},
+#  {"protocol":"amqp","enabled":true,"port":5672,"connections":0,"connectionsTotal":0,
+#   "connectionsClosed":0,"connectionsRefused":0,"requests":0,"errors":0},
+#  {"protocol":"kafka","enabled":false,"port":null,"connections":0,"connectionsTotal":0,
+#   "connectionsClosed":0,"connectionsRefused":0,"requests":0,"errors":0}]}
+```
+
+(The node of this example was started with `gateway.sqs.enabled` and `gateway.amqp.enabled` on and nothing else; the four calls of the SQS gateway that reached it left the `requests: 6, errors: 2` above.)
+
+| Field | Meaning |
+|---|---|
+| `protocol` | `sqs`, `sns`, `amqp` or `kafka`; the four always come, in this order |
+| `enabled` | `gateway.<protocol>.enabled` — from the **configuration**, not from the counters: a gateway that is on and was never used has no counter at all |
+| `port` | The TCP port the node is **listening on**; `null` while it is off. SQS and SNS share `gateway.aws.port`. A configured `0` asks for any free port, and this is the one the node got |
+| `connections` | The long connections open **right now**: AMQP and Kafka hold one per client, SQS and SNS are one call each and stay at zero |
+| `connectionsTotal` / `connectionsClosed` / `connectionsRefused` | Accepted, ended, and refused at a limit (`max-connections` or `accept-rate`) since the node started |
+| `requests` / `errors` | Calls the gateway made to the client API, and how many ended in a failure (of the client or of the gateway) |
+
+The numbers are **of the node that answers**, counted since it started: they restart with the process, and a client connected to another node does not show here.
 
 ---
 
@@ -264,5 +299,5 @@ curl -s -X POST http://node:9090/cluster/restore/force
 
 - `http/backup.rs` (the backup routes), `http/operations.rs` (the routes and `HealthResponse`), `http/metrics`, `http/topic_stats`, `cluster/drain` (states and transitions), `cluster/health` (conditions), `cluster/state`.
 - Responses copied from a real node (a single node and a 3-node cluster through Compose).
-- Use cases: UC-OPS (health, metrics and statistics), UC-DRN (drain), UC-LIM (limits of the operations routes); see [26a](26a-implemented-use-cases.md). Tests: `tests/operations.rs`, `metrics.rs`, `topic_stats.rs`, `drain_cluster.rs`.
+- Use cases: UC-OPS (health, metrics and statistics; 056: the gateways of the node), UC-DRN (drain), UC-LIM (limits of the operations routes); see [26a](26a-implemented-use-cases.md). Tests: `tests/operations.rs`, `metrics.rs`, `topic_stats.rs`, `drain_cluster.rs`, `gateway_sqs.rs`.
 - History: `06b-api-operacao.md`, `11-observabilidade.md`.

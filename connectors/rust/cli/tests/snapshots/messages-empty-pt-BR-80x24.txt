@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ saudável                        12:00:02 UTC
- 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
 Tópicos › orders · Mensagens
 Fila: 1.000 visíveis · 20 invisíveis · profundidade 1.020 · mais velha 2m 00s
 ┌ Recebidas por esta sessão (0) ───────────────────────────────────────────────┐

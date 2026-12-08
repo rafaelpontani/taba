@@ -640,3 +640,42 @@ pub static TOPIC_DEFS: [&Def; 10] = [
     &TOPIC_DISK_BYTES,
     &TOPIC_CONDITION,
 ];
+
+// ---- Gateway (doc 39) ----
+
+pub static GATEWAY_CONNECTIONS: Def = def(
+    "taba.gateway.connections",
+    Kind::Gauge,
+    "{connection}",
+    "Connections of the gateway open right now, by protocol.",
+);
+pub static GATEWAY_CONNECTIONS_OPENED: Def = def(
+    "taba.gateway.connections.opened",
+    Kind::Counter,
+    "{connection}",
+    "Connections the gateway accepted and served, by protocol.",
+);
+pub static GATEWAY_CONNECTIONS_CLOSED: Def = def(
+    "taba.gateway.connections.closed",
+    Kind::Counter,
+    "{connection}",
+    "Connections of the gateway that ended, by protocol.",
+);
+pub static GATEWAY_CONNECTIONS_REFUSED: Def = def(
+    "taba.gateway.connections.refused",
+    Kind::Counter,
+    "{connection}",
+    "Connections the gateway refused at a limit (`max-connections` or `accept-rate`), by protocol.",
+);
+pub static GATEWAY_REQUESTS: Def = def(
+    "taba.gateway.requests",
+    Kind::Counter,
+    "{call}",
+    "Calls the gateway made to the client API, by protocol.",
+);
+pub static GATEWAY_ERRORS: Def = def(
+    "taba.gateway.errors",
+    Kind::Counter,
+    "{call}",
+    "Calls of the gateway that ended in a failure, by protocol.",
+);

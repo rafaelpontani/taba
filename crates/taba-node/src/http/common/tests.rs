@@ -78,6 +78,9 @@ fn app() -> Router {
         )),
         rate_limiter: Arc::new(RateLimiter::from_config(&config.rate_limit, clock.clone())),
         telemetry: Arc::new(crate::telemetry::Telemetry::from_config(&config, "n")),
+        gateway_stats: Arc::new(crate::gateway::stats::GatewayStats::default()),
+        gateway: Arc::new(config.gateway.clone()),
+        gateway_ports: Arc::new(std::sync::OnceLock::new()),
         stats_rules: Arc::new(crate::engine::messages::stats::StatsRules::from_config(
             &config,
         )),

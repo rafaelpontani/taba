@@ -1,5 +1,5 @@
-//! The drawing of the charts of a queue: three line charts stacked on one time axis, each with its legend and the
-//! current value of every line in its title.
+//! The drawing of the charts of a queue or a stream: three line charts on one time axis, each with its legend and
+//! the current value of every line in its title.
 
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::symbols::Marker;
@@ -15,7 +15,7 @@ use crate::tui::screens::cluster::view::error_text;
 use crate::tui::screens::cluster::Unit;
 use crate::tui::screens::topics::messages;
 use crate::tui::screens::topics::monitor::{
-    line_points, lines_of, window_ms, ChartDef, LineDef, CHARTS,
+    charts_of, line_points, lines_of, window_ms, ChartDef, LineDef,
 };
 
 /// A value as a chart shows it: a count, a rate per second or an age.
@@ -32,14 +32,15 @@ pub fn fmt(lang: Lang, unit: Unit, value: f64) -> String {
 pub fn head_line(m: &Model, mon: &TopicMonitor) -> Line<'static> {
     let tx = m.tx();
     let th = m.theme;
-    let key = if mon.tab == TopicTab::Messages {
-        "topic.screen-messages"
-    } else {
-        "topic.screen-charts"
+    let key = match mon.tab {
+        TopicTab::Messages => "topic.screen-messages",
+        TopicTab::Charts => "topic.screen-charts",
+        TopicTab::Partitions => "topic.screen-partitions",
     };
     let mut spans = vec![Span::styled(tx.tw(key, &[("name", &mon.name)]), th.title())];
     if let Some(fail) = &mon.feed.error {
-        let text = if mon.feed.data.is_some() || !mon.series.is_empty() {
+        let text = if mon.feed.data.is_some() || !mon.series.is_empty() || mon.partitions.is_some()
+        {
             tx.t("state.stale")
         } else {
             error_text(m, fail)
@@ -56,8 +57,10 @@ pub fn head_line(m: &Model, mon: &TopicMonitor) -> Line<'static> {
 /// current figure of each, the one under the cursor drawn beside it, and `Enter` to give it the whole screen.
 pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
     let Some(mon) = &m.topics.monitor else { return };
-    if mon.tab == TopicTab::Messages {
-        return messages::view::draw(f, area, m, mon);
+    match mon.tab {
+        TopicTab::Messages => return messages::view::draw(f, area, m, mon),
+        TopicTab::Partitions => return super::partitions::draw(f, area, m, mon),
+        TopicTab::Charts => {}
     }
     let tx = m.tx();
     let th = m.theme;
@@ -70,15 +73,16 @@ pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
 
     f.render_widget(Paragraph::new(head_line(m, mon)), head);
 
-    let chart = mon.monitor.chart.min(CHARTS.len() - 1);
+    let charts = charts_of(mon.kind);
+    let chart = mon.monitor.chart.min(charts.len() - 1);
     if mon.monitor.full {
-        draw_chart(f, main, m, mon, &CHARTS[chart]);
+        draw_chart(f, main, m, mon, &charts[chart]);
     } else {
         let width = if main.width >= 100 { 40 } else { 28 };
         let [list_area, chart_area] =
             Layout::horizontal([Constraint::Length(width), Constraint::Min(20)]).areas(main);
         draw_chart_list(f, list_area, m, mon, chart);
-        draw_chart(f, chart_area, m, mon, &CHARTS[chart]);
+        draw_chart(f, chart_area, m, mon, &charts[chart]);
     }
 
     // What the charts honestly show (TUI-MON-05) and their state.
@@ -129,16 +133,21 @@ fn draw_chart_list(f: &mut Frame, area: Rect, m: &Model, mon: &TopicMonitor, sel
     let tx = m.tx();
     let th = m.theme;
     let inner_width = usize::from(area.width.saturating_sub(2));
-    let lines: Vec<Line> = CHARTS
+    let lines: Vec<Line> = charts_of(mon.kind)
         .iter()
         .enumerate()
         .map(|(i, def)| {
             let marker = if i == selected { th.selector() } else { "  " };
-            let value = def
-                .lines
-                .first()
-                .and_then(|(key, _)| line_points(m, mon, key).last().map(|p| p.value))
-                .map_or_else(|| "—".to_owned(), |v| fmt(m.lang, def.unit, v));
+            // The figure of its first fixed line; a chart with none (the ends of the partitions) shows its largest.
+            let now_of = |key: &str| line_points(m, mon, key).last().map(|p| p.value);
+            let figure = match def.lines.first() {
+                Some((key, _)) => now_of(key),
+                None => lines_of(m, mon, def)
+                    .iter()
+                    .filter_map(|line| now_of(&line.key))
+                    .reduce(f64::max),
+            };
+            let value = figure.map_or_else(|| "—".to_owned(), |v| fmt(m.lang, def.unit, v));
             let room = inner_width.saturating_sub(value.chars().count() + 1);
             let name: String = format!("{marker}{}", tx.t(def.title))
                 .chars()

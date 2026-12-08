@@ -186,11 +186,10 @@ fn the_form_points_at_what_is_wrong_without_calling_the_server() {
         Some("A name has only letters, digits, _ and -.")
     );
     assert_eq!(editor.fields[editor.focus].id, "name");
-    // A distributor without a prefix.
-    if let Some(Modal::Editor(editor)) = &mut sim.m.modal {
-        editor.fields[0].value = "fan".to_owned();
-        editor.fields[1].checked = true;
-    }
+    // A distributor without a prefix: the type goes back from queue to distributor.
+    set(&mut sim, "name", "fan");
+    sim.code(ratatui::crossterm::event::KeyCode::Tab);
+    sim.code(ratatui::crossterm::event::KeyCode::Left);
     assert!(calls(&submit(&mut sim)).is_empty());
     let Some(Modal::Editor(editor)) = &sim.m.modal else {
         panic!("the form stays open");
@@ -232,11 +231,13 @@ fn editing_locks_what_never_changes_and_sends_only_the_changes() {
     };
     for id in [
         "name",
-        "distributor",
+        "type",
+        "partitions",
         "fifo",
         "volatile",
-        "prefixes",
         "idle",
+        "partition-bytes",
+        "prefixes",
     ] {
         assert!(
             editor.field(id).expect(id).locked.is_some(),
@@ -324,4 +325,262 @@ fn the_screen_draws_in_both_languages() {
             assert!(text.contains("orders"), "{lang:?} {width}x{height}");
         }
     }
+}
+
+/// UC: UC-CLI-041
+#[test]
+fn a_stream_is_recognized_with_its_partitions_and_its_limits() {
+    let sim = Sim::on_topics_with(Lang::EnUs, topics_with_stream_json());
+    let events = visible(&sim.m)
+        .into_iter()
+        .find(|t| t.name == "events")
+        .expect("the stream is listed");
+    assert_eq!(events.kind_of(), crate::tui::api::TopicKind::Stream);
+    assert!(events.is_stream() && !events.is_distributor());
+    assert_eq!(events.partitions, Some(6));
+    assert_eq!(events.max_bytes, Some(10_737_418_240));
+    // `/stats/topics` does not describe a stream: no queue numbers.
+    assert_eq!(numbers(&sim.m, "events").and_then(|n| n.depth), None);
+    let screen = screen_text(&sim.m, 120, 40);
+    assert!(screen.contains("stream"), "{screen}");
+    assert!(screen.contains("6 partitions"), "{screen}");
+    assert!(screen.contains("partition 10.0 GiB"), "{screen}");
+    assert!(!screen.contains("deliveries"), "{screen}");
+}
+
+/// UC: UC-CLI-041
+#[test]
+fn a_stream_has_no_queue_charts_and_is_not_received_like_a_queue() {
+    let mut sim = Sim::on_topics_with(Lang::EnUs, topics_with_stream_json());
+    assert_eq!(selected(&sim.m).expect("selected").name, "events");
+    // The strip of queue charts is not sampled for a stream.
+    assert!(crate::tui::screens::topics::preview::current(&sim.m).is_none());
+    // Its own charts read its partitions, never the numbers of a queue.
+    sim.press('g');
+    let mon = sim.m.topics.monitor.as_ref().expect("the charts open");
+    assert_eq!(mon.tab, TopicTab::Charts);
+    assert!(sim.tick(60_000).iter().all(|e| !matches!(
+        e,
+        Effect::Call {
+            call: ApiCall::TopicDetail(_),
+            ..
+        }
+    )));
+    sim.code(ratatui::crossterm::event::KeyCode::Esc);
+    // Its messages open, to publish and read; acknowledging and emptying are refused with the reason.
+    sim.press('x');
+    let mon = sim.m.topics.monitor.as_ref().expect("the messages open");
+    assert_eq!(mon.kind, crate::tui::api::TopicKind::Stream);
+    let gate = |sim: &Sim, action| crate::tui::screens::topics::messages::gate(&sim.m, action);
+    assert_eq!(gate(&sim, Action::MsgReceive), None);
+    for action in [Action::MsgAck, Action::MsgAckAll, Action::MsgPrune] {
+        assert_eq!(gate(&sim, action), Some("gate.stream-no-ack"), "{action:?}");
+    }
+    assert!(sim.tick(60_000).iter().all(|e| !matches!(
+        e,
+        Effect::Call {
+            call: ApiCall::TopicDetail(_),
+            ..
+        }
+    )));
+}
+
+/// UC: UC-CLI-041
+#[test]
+fn editing_a_stream_locks_what_only_a_queue_has() {
+    let mut sim = Sim::on_topics_with(Lang::EnUs, topics_with_stream_json());
+    sim.press('e');
+    let Some(Modal::Editor(editor)) = &sim.m.modal else {
+        panic!("the form opens");
+    };
+    for id in ["idle", "max-deliveries", "fifo", "volatile", "prefixes"] {
+        assert!(
+            editor.field(id).expect(id).locked.is_some(),
+            "{id} is locked"
+        );
+    }
+    for id in ["ttl", "max-bytes", "tags", "partitions", "partition-bytes"] {
+        assert!(editor.field(id).expect(id).locked.is_none(), "{id} is open");
+    }
+    assert_eq!(editor.field("ttl").expect("ttl").value, "604800");
+    assert_eq!(editor.field("partitions").expect("partitions").value, "6");
+    assert_eq!(editor.text("type"), "stream");
+}
+
+fn ctrl_s(sim: &mut Sim) -> Vec<Effect> {
+    sim.send(Msg::Key(ratatui::crossterm::event::KeyEvent::new(
+        ratatui::crossterm::event::KeyCode::Char('s'),
+        ratatui::crossterm::event::KeyModifiers::CONTROL,
+    )))
+}
+
+fn form(sim: &Sim) -> &Editor {
+    match &sim.m.modal {
+        Some(Modal::Editor(editor)) => editor,
+        _ => panic!("the form is open"),
+    }
+}
+
+/// UC: UC-CLI-042
+#[test]
+fn creating_a_stream_chooses_its_type_and_sends_its_partitions() {
+    let mut sim = on_topics(Lang::EnUs);
+    sim.press('n');
+    assert_eq!(form(&sim).text("type"), "queue");
+    type_text(&mut sim, "events");
+    sim.code(ratatui::crossterm::event::KeyCode::Tab);
+    // Letters do not change a choice; the space and the arrows do.
+    sim.press('x');
+    assert_eq!(form(&sim).text("type"), "queue");
+    sim.press(' ');
+    let editor = form(&sim);
+    assert_eq!(editor.text("type"), "stream");
+    for id in ["fifo", "volatile", "idle", "max-deliveries", "prefixes"] {
+        assert!(
+            editor.field(id).expect(id).locked.is_some(),
+            "{id} is locked"
+        );
+    }
+    for id in ["partitions", "partition-bytes", "max-bytes", "ttl", "tags"] {
+        assert!(editor.field(id).expect(id).locked.is_none(), "{id} is open");
+    }
+    // The next field after the type is the partitions.
+    sim.code(ratatui::crossterm::event::KeyCode::Tab);
+    assert_eq!(form(&sim).fields[form(&sim).focus].id, "partitions");
+    type_text(&mut sim, "6");
+    set(&mut sim, "partition-bytes", "1073741824");
+    set(&mut sim, "ttl", "604800");
+    set(&mut sim, "tags", "team=data");
+    assert_eq!(
+        the_call(&ctrl_s(&mut sim)),
+        ApiCall::TopicCreate(
+            r#"{"name":"events","type":"stream","partitions":6,"ttl":604800,"maxBytes":1073741824,"tags":{"team":"data"}}"#
+                .to_owned()
+        )
+    );
+}
+
+/// UC: UC-CLI-042
+#[test]
+fn changing_the_type_locks_and_empties_what_does_not_apply() {
+    let mut sim = on_topics(Lang::EnUs);
+    sim.press('n');
+    sim.code(ratatui::crossterm::event::KeyCode::Tab);
+    // From the type, the next field of a queue is FIFO (the partitions are locked).
+    sim.code(ratatui::crossterm::event::KeyCode::Tab);
+    assert_eq!(form(&sim).fields[form(&sim).focus].id, "fifo");
+    sim.press(' ');
+    assert!(form(&sim).checked("fifo"));
+    sim.code(ratatui::crossterm::event::KeyCode::BackTab);
+    sim.code(ratatui::crossterm::event::KeyCode::Right);
+    let editor = form(&sim);
+    assert_eq!(editor.text("type"), "stream");
+    let fifo = editor.field("fifo").expect("fifo");
+    assert!(fifo.locked.is_some() && !fifo.checked, "locked and emptied");
+    sim.code(ratatui::crossterm::event::KeyCode::Right);
+    let editor = form(&sim);
+    assert_eq!(editor.text("type"), "distributor");
+    for id in ["partitions", "max-bytes", "ttl"] {
+        assert!(
+            editor.field(id).expect(id).locked.is_some(),
+            "{id} is locked"
+        );
+    }
+    assert!(editor.field("prefixes").expect("prefixes").locked.is_none());
+    // Round again to a queue: FIFO is open, and stays unticked.
+    sim.code(ratatui::crossterm::event::KeyCode::Right);
+    let fifo = form(&sim).field("fifo").expect("fifo").clone();
+    assert!(fifo.locked.is_none() && !fifo.checked);
+}
+
+/// UC: UC-CLI-042
+#[test]
+fn the_partitions_of_a_new_stream_go_from_1_to_1000() {
+    for (typed, ok) in [
+        ("0", false),
+        ("1001", false),
+        ("six", false),
+        ("1000", true),
+    ] {
+        let mut sim = on_topics(Lang::EnUs);
+        sim.press('n');
+        type_text(&mut sim, "events");
+        sim.code(ratatui::crossterm::event::KeyCode::Tab);
+        sim.press(' ');
+        set(&mut sim, "partitions", typed);
+        let effects = ctrl_s(&mut sim);
+        if ok {
+            assert_eq!(
+                the_call(&effects),
+                ApiCall::TopicCreate(
+                    r#"{"name":"events","type":"stream","partitions":1000}"#.to_owned()
+                )
+            );
+            continue;
+        }
+        assert!(calls(&effects).is_empty(), "{typed} is refused");
+        let editor = form(&sim);
+        assert_eq!(editor.fields[editor.focus].id, "partitions");
+        assert_eq!(
+            editor.error.as_deref(),
+            Some("Partitions: a whole number from 1 to 1000 (empty for the node's default).")
+        );
+    }
+}
+
+/// UC: UC-CLI-042
+#[test]
+fn the_partitions_of_a_stream_only_grow_and_its_size_goes_back_to_the_default() {
+    let edit = |changes: &[(&str, &str)]| {
+        let mut sim = Sim::on_topics_with(Lang::EnUs, topics_with_stream_json());
+        sim.press('e');
+        for (id, value) in changes {
+            set(&mut sim, id, value);
+        }
+        let effects = ctrl_s(&mut sim);
+        (sim, effects)
+    };
+    let (sim, effects) = edit(&[("partitions", "4")]);
+    assert!(calls(&effects).is_empty(), "fewer partitions are refused");
+    let editor = form(&sim);
+    assert_eq!(editor.fields[editor.focus].id, "partitions");
+    assert_eq!(
+        editor.error.as_deref(),
+        Some("The partitions of a stream only grow: use at least the number it has.")
+    );
+    let (_, effects) = edit(&[("partitions", "8")]);
+    assert_eq!(
+        the_call(&effects),
+        ApiCall::TopicUpdate("events".to_owned(), r#"{"partitions":8}"#.to_owned())
+    );
+    let (_, effects) = edit(&[
+        ("ttl", "3600"),
+        ("partitions", "8"),
+        ("partition-bytes", "default"),
+    ]);
+    assert_eq!(
+        the_call(&effects),
+        ApiCall::TopicUpdate(
+            "events".to_owned(),
+            r#"{"ttl":3600,"partitions":8,"maxBytes":null}"#.to_owned()
+        )
+    );
+}
+
+/// What the screen shows, one line after the other.
+fn screen_text(m: &Model, width: u16, height: u16) -> String {
+    let backend = ratatui::backend::TestBackend::new(width, height);
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    terminal
+        .draw(|f| crate::tui::view::view(f, m))
+        .expect("draw");
+    let buffer = terminal.backend().buffer();
+    (0..height)
+        .map(|y| {
+            (0..width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }

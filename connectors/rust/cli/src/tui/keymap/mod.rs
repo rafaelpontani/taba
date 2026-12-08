@@ -14,6 +14,8 @@ pub enum Scope {
     /// The Messages view of an open topic.
     Messages,
     Profiles,
+    /// The Gateways tab.
+    Gateways,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +70,8 @@ pub enum Action {
     TopicSummary,
     TopicCharts,
     TopicMessages,
+    /// The partitions of a stream and the lag of its consumer groups.
+    TopicPartitions,
     MsgPublish,
     MsgReceive,
     MsgAck,
@@ -75,6 +79,22 @@ pub enum Action {
     MsgRelease,
     MsgVisibility,
     MsgPrune,
+    /// A stream: follow its newest records as they come, or pause.
+    MsgLive,
+    /// A stream: go to an offset of a partition (a form), and browse from there.
+    MsgSeek,
+    /// Looks for a text in the rows (key, headers, body, id), and in the older records of a stream.
+    MsgFind,
+    /// The next row with the text looked for.
+    MsgFindNext,
+    /// A stream: the consumer group shown as a reference (where it is committed and its lag), one after the other.
+    MsgGroup,
+    /// A stream: moves a consumer group (a form, then the group's name typed).
+    MsgReset,
+    /// The numbers of one protocol of one node, on the Gateways tab.
+    GatewayDetail,
+    /// The charts of the gateways of one node, on the Gateways tab.
+    GatewayCharts,
     ProfileUse,
     ProfileNew,
     ProfileEdit,
@@ -144,19 +164,20 @@ const fn bind(
 }
 
 use Key::{Alt, Char, Code, Ctrl};
-use Scope::{Cluster, Global, Messages, Monitor, Profiles, Tokens, Topics};
+use Scope::{Cluster, Gateways, Global, Messages, Monitor, Profiles, Tokens, Topics};
 
 pub const BINDINGS: &[Binding] = &[
     bind(
         Action::GoTab(0),
         Global,
         &[Char('1')],
-        "1…4",
+        "1…5",
         Some("keys.tab"),
     ),
     bind(Action::GoTab(1), Global, &[Char('2')], "2", None),
     bind(Action::GoTab(2), Global, &[Char('3')], "3", None),
     bind(Action::GoTab(3), Global, &[Char('4')], "4", None),
+    bind(Action::GoTab(4), Global, &[Char('5')], "5", None),
     bind(
         Action::TabNext,
         Global,
@@ -489,6 +510,13 @@ pub const BINDINGS: &[Binding] = &[
         Some("keys.topics.messages"),
     ),
     bind(
+        Action::TopicPartitions,
+        Topics,
+        &[Char('t')],
+        "t",
+        Some("keys.topics.partitions"),
+    ),
+    bind(
         Action::MsgPublish,
         Messages,
         &[Char('p')],
@@ -529,6 +557,64 @@ pub const BINDINGS: &[Binding] = &[
         &[Char('P')],
         "P",
         Some("keys.messages.prune"),
+    ),
+    bind(
+        Action::MsgLive,
+        Messages,
+        &[Char(' ')],
+        "Space",
+        Some("keys.messages.live"),
+    ),
+    // Here `/` filters nothing: in a stream it goes to an offset.
+    bind(
+        Action::MsgSeek,
+        Messages,
+        &[Char('/')],
+        "/",
+        Some("keys.messages.seek"),
+    ),
+    bind(
+        Action::MsgFind,
+        Messages,
+        &[Char('f')],
+        "f",
+        Some("keys.messages.find"),
+    ),
+    bind(
+        Action::MsgFindNext,
+        Messages,
+        &[Char('n')],
+        "n",
+        Some("keys.messages.find-next"),
+    ),
+    bind(
+        Action::MsgGroup,
+        Messages,
+        &[Char('c')],
+        "c",
+        Some("keys.messages.group"),
+    ),
+    bind(
+        Action::MsgReset,
+        Messages,
+        &[Char('R')],
+        "R",
+        Some("keys.messages.reset"),
+    ),
+    bind(
+        Action::GatewayDetail,
+        Gateways,
+        &[Code(KeyCode::Enter)],
+        "Enter",
+        Some("keys.gateways.detail"),
+    ),
+    // `g` is `Home` everywhere else; here it opens the charts, as it does on the Topics tab.
+    bind(
+        Action::GatewayCharts,
+        Gateways,
+        &[Char('g')],
+        "g",
+        Some("keys.gateways.charts"),
     ),
     bind(
         Action::ProfileUse,

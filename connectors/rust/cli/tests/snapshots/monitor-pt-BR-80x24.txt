@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ saudável                        12:02:05 UTC
- 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
 ┌ Gráficos ────────────────┐┌ Memória · total 1,2 GiB ─────────────────────────┐
 │▶ Memória          1,2 GiB││1,0 GiB  │                                        │
 │  Mensagens em memór 3.600││         │                                  ⣀⣀⠤⠔⠒⠂│

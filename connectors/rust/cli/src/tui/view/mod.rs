@@ -43,6 +43,7 @@ pub fn view(f: &mut Frame, m: &Model) {
         }
         Tab::Topics => screens::topics::view::draw(f, body, m),
         Tab::Profiles => screens::profiles::view::draw(f, body, m),
+        Tab::Gateways => screens::gateways::view::draw(f, body, m),
     }
     draw_footer(f, footer, m);
     modal::draw(f, area, m);
@@ -123,12 +124,27 @@ fn draw_tabs(f: &mut Frame, area: Rect, m: &Model) {
     );
 }
 
+/// The label of an action in the footer of this screen: `Esc` on a filtered stream clears the filter (D346).
+fn hint_text(m: &Model, action: Action) -> &'static str {
+    if action == Action::Esc && crate::tui::screens::topics::messages::filtering(m) {
+        let messages = m
+            .topics
+            .monitor
+            .as_ref()
+            .is_some_and(|mon| mon.tab == crate::tui::model::TopicTab::Messages);
+        if messages && m.tab == Tab::Topics {
+            return "hint.clear-filter";
+        }
+    }
+    hint_key(action)
+}
+
 /// The short label of an action in the footer.
 fn hint_key(action: Action) -> &'static str {
     match action {
-        Action::Detail => "hint.detail",
+        Action::Detail | Action::GatewayDetail => "hint.detail",
         Action::Enter => "hint.actions",
-        Action::TopicCharts => "hint.charts",
+        Action::TopicCharts | Action::GatewayCharts => "hint.charts",
         Action::Drain => "hint.drain",
         Action::Return => "hint.return",
         Action::FlushNode => "hint.flush",
@@ -158,12 +174,19 @@ fn hint_key(action: Action) -> &'static str {
         Action::TopicDelete => "hint.delete",
         Action::TopicDead => "hint.dead",
         Action::TopicMessages => "hint.messages",
+        Action::TopicPartitions => "hint.partitions",
         Action::MsgPublish => "hint.publish",
         Action::MsgReceive => "hint.receive",
         Action::MsgAck => "hint.ack",
         Action::MsgAckAll => "hint.ack-all",
         Action::MsgRelease => "hint.release",
         Action::MsgPrune => "hint.prune",
+        Action::MsgLive => "hint.live",
+        Action::MsgSeek => "hint.seek",
+        Action::MsgFind => "hint.find",
+        Action::MsgFindNext => "hint.find-next",
+        Action::MsgGroup => "hint.group",
+        Action::MsgReset => "hint.reset",
         Action::ProfileUse => "hint.use",
         Action::ProfileDefault => "hint.default",
         Action::ProfileRemove => "hint.remove",
@@ -222,6 +245,23 @@ fn hint_actions(m: &Model) -> &'static [Action] {
             Action::Help,
             Action::Quit,
         ],
+        // A stream keeps its records: it is browsed, live, and nothing of it is acknowledged or emptied.
+        (Tab::Topics, _)
+            if m.topics.monitor.as_ref().is_some_and(|mon| {
+                mon.tab == TopicTab::Messages && mon.kind == crate::tui::api::TopicKind::Stream
+            }) =>
+        {
+            &[
+                Action::Esc,
+                Action::MsgLive,
+                Action::MsgSeek,
+                Action::MsgFind,
+                Action::MsgGroup,
+                Action::MsgPublish,
+                Action::MsgReset,
+                Action::Help,
+            ]
+        }
         (Tab::Topics, _)
             if m.topics
                 .monitor
@@ -238,6 +278,20 @@ fn hint_actions(m: &Model) -> &'static [Action] {
                 Action::MsgRelease,
                 Action::MsgPrune,
                 Action::Help,
+            ]
+        }
+        (Tab::Topics, _)
+            if m.topics
+                .monitor
+                .as_ref()
+                .is_some_and(|mon| mon.tab == TopicTab::Partitions) =>
+        {
+            &[
+                Action::Esc,
+                Action::Up,
+                Action::Refresh,
+                Action::Help,
+                Action::Quit,
             ]
         }
         (Tab::Topics, _) if m.topics.monitor.is_some() => &[
@@ -261,6 +315,24 @@ fn hint_actions(m: &Model) -> &'static [Action] {
             Action::TopicDead,
             Action::Filter,
             Action::Sort,
+            Action::Help,
+            Action::Quit,
+        ],
+        (Tab::Gateways, _) if m.gateways.charts.is_some() => &[
+            Action::Esc,
+            Action::Up,
+            Action::ChartFull,
+            Action::WindowWider,
+            Action::PauseChart,
+            Action::Scale,
+            Action::Export,
+            Action::Help,
+            Action::Quit,
+        ],
+        (Tab::Gateways, _) => &[
+            Action::GatewayDetail,
+            Action::GatewayCharts,
+            Action::Refresh,
             Action::Help,
             Action::Quit,
         ],
@@ -296,6 +368,9 @@ fn disabled(m: &Model, action: Action) -> bool {
                     | Action::MsgAckAll
                     | Action::MsgRelease
                     | Action::MsgPrune
+                    | Action::MsgSeek
+                    | Action::MsgGroup
+                    | Action::MsgReset
             ) && screens::topics::messages::gate(m, action).is_some();
         }
         return matches!(
@@ -389,7 +464,7 @@ fn draw_footer(f: &mut Frame, area: Rect, m: &Model) {
         let tail: Vec<Action> = all.iter().filter(is_tail).copied().collect();
         let width_of = |action: Action| {
             let key = hint_key_label(action);
-            key.chars().count() + tx.t(hint_key(action)).chars().count() + 3
+            key.chars().count() + tx.t(hint_text(m, action)).chars().count() + 3
         };
         let reserved: usize = tail.iter().map(|a| width_of(*a)).sum();
         let mut used = 0;
@@ -410,7 +485,7 @@ fn draw_footer(f: &mut Frame, area: Rect, m: &Model) {
                 if off { th.dim() } else { th.key() },
             ));
             spans.push(Span::styled(
-                format!(" {} ", tx.t(hint_key(action))),
+                format!(" {} ", tx.t(hint_text(m, action))),
                 if off { th.dim() } else { Style::default() },
             ));
         }

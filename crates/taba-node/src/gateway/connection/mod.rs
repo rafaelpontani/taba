@@ -18,6 +18,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use crate::gateway::stats::GatewayStats;
+
 use futures_util::future::BoxFuture;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
@@ -61,6 +63,8 @@ pub struct Limits {
     pub drain_timeout: Duration,
     /// The id of the node, for the diagnostic events.
     pub node: String,
+    /// The counters shared by every gateway of the node (doc 39).
+    pub stats: Arc<GatewayStats>,
 }
 
 /// How often the listener looks at the node's drain flag.
@@ -109,18 +113,22 @@ pub async fn serve(
         } else {
             None
         };
-        let (protocol, tls, open, closing, node) = (
+        let (protocol, tls, open, closing, node, stats) = (
             protocol.clone(),
             tls.clone(),
             open.clone(),
             closing.clone(),
             limits.node.clone(),
+            limits.stats.clone(),
         );
         tasks.spawn(async move {
             let Some(io) = wrap(stream, tls).await else {
                 return;
             };
             if let Some(reason) = refusal {
+                if let Some(counters) = stats.counters_by_name(name) {
+                    counters.connection_refused();
+                }
                 tracing::info!(protocol = name, %peer, reason, "gateway connection refused");
                 tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
                     "event.name" = "taba.gateway.connection.refused",
@@ -133,6 +141,9 @@ pub async fn serve(
                 return;
             }
             open.fetch_add(1, Ordering::SeqCst);
+            if let Some(counters) = stats.counters_by_name(name) {
+                counters.connection_opened();
+            }
             tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
                 "event.name" = "taba.gateway.connection.opened",
                 node = %node,
@@ -141,6 +152,9 @@ pub async fn serve(
             }, "connection opened");
             protocol.serve(io, peer, closing).await;
             open.fetch_sub(1, Ordering::SeqCst);
+            if let Some(counters) = stats.counters_by_name(name) {
+                counters.connection_closed();
+            }
             tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
                 "event.name" = "taba.gateway.connection.closed",
                 node = %node,

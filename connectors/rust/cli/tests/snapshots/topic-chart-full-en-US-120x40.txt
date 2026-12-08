@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ healthy                                                                 12:00:22 UTC
- 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
 Topics › orders · Charts
 ┌ Flow per second  ● in 14.0/s  ◆ out 8.0/s  ▲ deleted 7.5/s ──────────────────────────────────────────────────────────┐
 │14.8/s│                                                                                                               │

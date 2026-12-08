@@ -180,4 +180,11 @@ fn routes_are_classified_by_category_and_the_probes_are_exempt() {
         Some(Category::Ops)
     );
     assert_eq!(classify(&get, "/health/cluster", Some("scope=node")), None);
+
+    // The per-node reads that may ask another node count; the ones a node answers from itself stay exempt.
+    assert_eq!(
+        classify(&get, "/nodes/{nodeId}/gateways", None),
+        Some(Category::Ops)
+    );
+    assert_eq!(classify(&get, "/node/gateways", None), None);
 }

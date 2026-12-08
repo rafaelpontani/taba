@@ -8,6 +8,7 @@
 //! | `GET /cluster/status` | root | the same as `GET /health/cluster` |
 //! | `GET /cluster/backup` | root | the S3 backup state of every node, consolidated |
 //! | `GET /nodes/{nodeId}/metrics` | root | the node's Prometheus text |
+//! | `GET /nodes/{nodeId}/gateways` | root | the gateways of one node: on and off, the port, and what each served |
 //! | `GET`, `POST`, `DELETE /nodes/{nodeId}/drain` | root | the drain of one node: status, start, return |
 //! | `GET /nodes/{nodeId}/backup`, `POST /nodes/{nodeId}/backup/flush` | root | the S3 backup of one node |
 //! | `POST /cluster/backup/flush`, `POST /cluster/stop` | root | the whole cluster |
@@ -31,7 +32,7 @@ use utoipa_axum::routes;
 use super::common::ApiError;
 use super::consolidate;
 use super::openapi::{AuthErrors, ClusterStatus, NodePage, RateLimited};
-use super::operations::{self, DrainStatusDto, StatusParts};
+use super::operations::{self, DrainStatusDto, NodeGatewaysDto, StatusParts};
 use super::{AppState, backup, forward};
 use crate::cluster::members::Member;
 use crate::cluster::protocol::{ForwardRequest, Request as PeerRequest, Response as PeerResponse};
@@ -47,6 +48,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(cluster_status))
         .routes(routes!(cluster_backup))
         .routes(routes!(metrics))
+        .routes(routes!(gateways))
         .routes(routes!(drain_status, drain_start, drain_cancel))
         .routes(routes!(backup_status))
         .routes(routes!(backup_flush))
@@ -317,6 +319,32 @@ async fn metrics(
     Path(node_id): Path<String>,
 ) -> Result<Response, ApiError> {
     on_node(&state, &node_id, "GET", "/metrics".to_owned()).await
+}
+
+/// The gateways of one node (doc 39): which protocols are on, on which port, and what each one served — the
+/// connections open and the ones accepted, closed and refused, the calls to the client API and the failures.
+/// The node that receives the call asks the one named, once, on the cluster port.
+///
+/// Permission: `admin`.
+#[utoipa::path(
+    get,
+    path = "/nodes/{nodeId}/gateways",
+    tag = "Cluster",
+    operation_id = "getNodeGateways",
+    params(("nodeId" = String, Path, description = "The node `id` (`GET /nodes`).")),
+    responses(
+        (status = 200, description = "The gateways of the node, one entry per protocol.", body = NodeGatewaysDto),
+        (status = 404, description = "`node.not-found`.", body = ErrorResponse),
+        (status = 502, description = "`forward.bad-gateway`: the node did not answer.", body = ErrorResponse),
+        (status = 504, description = "`forward.timeout`.", body = ErrorResponse),
+        AuthErrors, RateLimited
+    )
+)]
+async fn gateways(
+    State(state): State<AppState>,
+    Path(node_id): Path<String>,
+) -> Result<Response, ApiError> {
+    on_node(&state, &node_id, "GET", "/node/gateways".to_owned()).await
 }
 
 /// The S3 backup state of **every** node, each as `GET /nodes/{nodeId}/backup` gives it, with the envelope of the

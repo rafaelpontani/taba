@@ -3,7 +3,7 @@ title: "Tutorial: from SQS, SNS and RabbitMQ"
 summary: Run an application written for the AWS SDK (SQS and SNS) or for a RabbitMQ client (AMQP 0-9-1) on Taba by changing only the endpoint, and read its messages from the native API.
 type: tutorial
 status: stable
-verified-on: 2026-12-03 @ a5d95b8
+verified-on: 2026-12-07 @ feed895
 sources: [crates/taba-node/src/gateway, connectors/gateway-contract/README.md, connectors/gateway-contract-broker/README.md]
 ---
 
@@ -12,6 +12,8 @@ sources: [crates/taba-node/src/gateway, connectors/gateway-contract/README.md, c
 **What you will do:** point an application that already uses Amazon SQS and SNS, or RabbitMQ, at Taba, **without changing its code**, and see that its queues are ordinary Taba queues.
 
 The node has **gateways** that speak the wire protocols of SQS and SNS (port 9324) and of AMQP 0-9-1 (port 5672). Each call becomes a call to the client API, so a message sent through the AWS SDK or a RabbitMQ client is read by `taba-cli` and the connectors, and the other way around ([39-gateway.md](39-gateway.md)).
+
+> **Kafka clients** connect the same way, to [stream topics](53-streams.md): turn on `gateway.kafka.enabled` (port 9092) and point `bootstrap.servers` at the node, with SASL/PLAIN and a Taba token. This tutorial covers SQS, SNS and RabbitMQ; the Kafka settings are in [39-gateway.md](39-gateway.md#kafka).
 
 ## 1. Start a node with the gateways on
 
@@ -130,6 +132,7 @@ echo '{"order": 9002}' | taba-cli publish orders --stdin    # the SDK applicatio
 
 - Before moving a RabbitMQ, check what it has: `rabbitmqctl export_definitions /tmp/definitions.json`, then `docker run --rm -v /tmp/definitions.json:/definitions.json rafaelpontani/taba gateway check-amqp /definitions.json` lists what Taba would refuse.
 - Consume with a Taba connector what the SDK published ([your first application](47-tutorial-first-app.md)).
+- Point a Kafka producer and consumer at a stream topic ([the Kafka gateway](39-gateway.md#kafka)).
 
 ## Sources and evidence
 

@@ -153,6 +153,8 @@ features:
       <li>a saúde de cada nó, com gráficos, e o drain de um nó</li>
       <li>as filas com profundidade, taxas de publicação e consumo e gráficos de fluxo</li>
       <li>publicar, ler e confirmar mensagens; criar e apagar tópicos</li>
+      <li>streams navegados como numa interface do Kafka: do mais novo, ao vivo, buscar um texto, ir a uma chave ou a um momento, o atraso de cada grupo de consumidores e mover um grupo</li>
+      <li>os gateways SQS, SNS, AMQP e Kafka de cada nó</li>
       <li>tokens e perfis de cluster, em português ou inglês</li>
     </ul>
     <p>Instale com o Cargo, baixe o binário da Release ou use a imagem Docker <code>rafaelpontani/taba-cli</code>; <code>taba-cli</code> sem argumentos abre a interface.</p>
@@ -166,6 +168,16 @@ taba-cli</code></pre></div>
 <div class="taba-shots">
   <img class="taba-shot" src="../../../doc/diagrams/img/pt-BR/tui-cluster.png" alt="A aba Cluster do taba-cli: os nós e os gráficos do nó selecionado" />
   <img class="taba-shot" src="../../../doc/diagrams/img/pt-BR/tui-queue-chart.png" alt="O gráfico de fluxo de uma fila em tela cheia" />
+</div>
+
+<div class="taba-shots">
+  <img class="taba-shot" src="../../../doc/diagrams/img/pt-BR/tui-stream.png" alt="Os registros de um stream, do mais novo ao mais antigo, com um grupo de consumidores como referência: o seu atraso e os registros que ainda não processou" />
+  <img class="taba-shot" src="../../../doc/diagrams/img/pt-BR/tui-stream-partitions.png" alt="As partições de um stream e o atraso de cada grupo de consumidores" />
+</div>
+
+<div class="taba-shots">
+  <img class="taba-shot" src="../../../doc/diagrams/img/pt-BR/tui-stream-charts.png" alt="Os gráficos de um stream: o atraso dos grupos, o crescimento e o fim de cada partição" />
+  <img class="taba-shot" src="../../../doc/diagrams/img/pt-BR/tui-gateways.png" alt="A aba Gateways: SQS, SNS, AMQP e Kafka por nó" />
 </div>
 
 ## Roda onde você já roda {#runs-where}

@@ -3,7 +3,7 @@ título: Glossário
 resumo: Os termos do projeto em ordem alfabética, cada um com uma definição curta e o link do documento que o explica.
 tipo: referência
 status: estável
-verificado-em: 2026-10-14 @ efeb47a
+verificado-em: 2026-12-07 @ feed895
 fontes: [crates/taba-node/src, doc/pt-BR]
 ---
 
@@ -45,7 +45,7 @@ fontes: [crates/taba-node/src, doc/pt-BR]
 | **Cluster** | O conjunto de nós que se conhecem. Mínimo de 3 em produção | [07](07-cluster.md) |
 | **Commit** | A fase 2 do protocolo: efetiva o que o registro deixou pendente | [10](10-publicacao.md) |
 | **Condição** | Item da lista devolvida por `/health/cluster` ou pelas métricas de tópico (ex.: `under-replicated`, `backlog`) | [13](13-observabilidade.md) |
-| **Conector** | Biblioteca de cliente do Taba numa linguagem (hoje Rust e C#) | [21](21-conectores.md) |
+| **Conector** | Biblioteca de cliente do Taba numa linguagem (Rust, C#, Java, Python, Node.js, Go, PHP e Ruby) | [21](21-conectores.md) |
 | **Contador de entregas** | `deliveryCount`: quantas vezes a mensagem foi entregue | [12](12-entrega.md) |
 | **Coordenador** | O nó que recebeu a chamada do cliente (ou que conduz uma mudança de membros) | [10](10-publicacao.md), [07](07-cluster.md) |
 | **`contentType`** | Metadado imutável da mensagem: o `Content-Type` da publicação | [16](16-api-cliente.md) |
@@ -84,9 +84,11 @@ fontes: [crates/taba-node/src, doc/pt-BR]
 
 | Termo | Significado | Detalhe |
 |---|---|---|
+| **Gateway** | Parte do nó que fala o protocolo de outro sistema (SQS, SNS, AMQP 0-9-1, Kafka) e transforma cada chamada numa chamada à API de cliente, para esses clientes rodarem sem mudança | [39](39-gateway.md) |
 | **Gestor (nó gestor)** | O primário da posição do `id` de uma fila volátil: decide a exclusão por ociosidade | [09](09-topicos.md) |
 | **GUID v7** | O formato de todos os identificadores (mensagem, tópico, token, nó): ordenável no tempo | [15](15-api-visao-geral.md) |
 | **Grupo (`groupId`)** | Rótulo da mensagem: na FIFO define a ordem; nas outras filas, a entrega justa | [09](09-topicos.md), [12](12-entrega.md) |
+| **Grupo de consumidores** | De um stream: leitores que dividem as partições, cada partição emprestada a um deles, com a posição (offset) que o grupo confirmou | [53](53-streams.md#grupos-de-consumidores) |
 
 ## H
 
@@ -132,6 +134,7 @@ fontes: [crates/taba-node/src, doc/pt-BR]
 
 | Termo | Significado | Detalhe |
 |---|---|---|
+| **Offset** | A posição de um registro numa partição de um stream; um grupo de consumidores guarda o offset que confirmou | [53](53-streams.md) |
 | **`operationId`** | GUID v7 de uma operação em duas fases; as três fases o levam e são idempotentes por ele | [18](18-api-cluster.md) |
 | **Overflow** | Passagem das mensagens da memória para o disco quando `memory.limit` é atingido | [08](08-armazenamento.md) |
 
@@ -139,6 +142,7 @@ fontes: [crates/taba-node/src, doc/pt-BR]
 
 | Termo | Significado | Detalhe |
 |---|---|---|
+| **Partição** | Um dos logs ordenados e replicados em que um stream se divide; a chave do registro (murmur2) a escolhe | [53](53-streams.md#partições-e-chaves) |
 | **Pasta de segredos** | Criada por `taba init`: certificados do cluster (`tls/`) e token raiz (`root-token`) | [14](14-seguranca.md) |
 | **Porta de cliente / do cluster / de operação** | As três portas do nó | [04](04-arquitetura.md) |
 | **Primário / secundário / terciário** | Os nós responsáveis por um bloco, em ordem ao longo do anel; o primário é o dono da entrega | [06](06-anel-e-replicacao.md) |
@@ -167,6 +171,7 @@ fontes: [crates/taba-node/src, doc/pt-BR]
 |---|---|---|
 | **Sinal de vida (*keepalive*)** | Mensagem periódica do canal (padrão a cada 2 s) com estado, carga e prontas por tópico | [12](12-entrega.md) |
 | **Sincronização** | O que um nó novo faz ao entrar: carga de tópicos e blocos, replay do banco de eventos, verificação final | [07](07-cluster.md) |
+| **Stream** | Tópico que guarda um log particionado e replicado, lido por offset, no estilo do Kafka | [53](53-streams.md) |
 
 ## T
 
@@ -177,7 +182,7 @@ fontes: [crates/taba-node/src, doc/pt-BR]
 | **Tag** | Par chave/valor de um tópico, só para telemetria | [13](13-observabilidade.md) |
 | **Token de acesso** | Credencial `tb_<id>.<segredo>` com permissões e prefixos | [14](14-seguranca.md) |
 | **Token raiz** | Segredo da configuração com acesso total; o único que gerencia tokens | [14](14-seguranca.md) |
-| **Tópico** | Canal nomeado: fila ou distribuidor | [09](09-topicos.md) |
+| **Tópico** | Canal nomeado: fila, distribuidor ou stream | [09](09-topicos.md), [53](53-streams.md) |
 | **`ttl`** | Tempo de vida da mensagem por fila (padrão 14 dias); vencida, é descartada (não vai à dead-letter) | [12](12-entrega.md) |
 | **Transport** | O *trait* que leva as chamadas entre nós (HTTP real e rede em memória de teste) | [04](04-arquitetura.md) |
 

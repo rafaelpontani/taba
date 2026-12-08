@@ -3,7 +3,7 @@ title: Known issues
 summary: "Index of the known issues: the open ones in a table, where the open (36a) and the fixed (36f) are, and the pattern every section follows."
 type: reference
 status: partial
-verified-on: 2026-12-01 @ 29b8281
+verified-on: 2026-12-07 @ ff042e4
 sources: [AGENTS.md, docker/hang-hunt.sh, crates/taba-node/tests/common/cluster.rs]
 ---
 

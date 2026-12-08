@@ -3,7 +3,7 @@ título: Tópicos do tipo stream
 resumo: "O tipo de tópico stream: um log particionado e replicado no estilo do Kafka, ao lado das filas e dos distribuidores. Partições e o particionador murmur2, o formato RecordBatch v2 em disco, a publicação (um registro, itens, bytes de lote) com acks e produtores idempotentes, a leitura por partição e offset, os grupos de consumidores com empréstimo de partição e ack cumulativo, a réplica por fetch, o quorum e o fim confirmado, a tomada de posse de um novo primário, o drain, os reinícios, a retenção, as métricas e o que ainda não foi feito."
 tipo: guia
 status: parcial
-verificado-em: 2026-12-05
+verificado-em: 2026-12-07
 fontes: [crates/taba-node/src/storage/log/mod.rs, crates/taba-node/src/storage/log/batch.rs, crates/taba-node/src/storage/log/segment.rs, crates/taba-node/src/engine/log/mod.rs, crates/taba-node/src/engine/log/calls.rs, crates/taba-node/src/engine/log/consume.rs, crates/taba-node/src/engine/log/fetcher.rs, crates/taba-node/src/engine/log/takeover.rs, crates/taba-node/src/engine/log/groups.rs, crates/taba-node/src/engine/log/producers.rs, crates/taba-node/src/engine/log/murmur.rs, crates/taba-node/src/engine/log/tier.rs, crates/taba-node/src/storage/log/compact.rs, crates/taba-node/src/cluster/backup/streams.rs, crates/taba-node/tests/backup.rs, crates/taba-node/src/cluster/streams/mod.rs, crates/taba-node/src/http/streams/mod.rs, crates/taba-node/src/http/streams/groups.rs, crates/taba-node/tests/stream_topic.rs, crates/taba-node/tests/stream_cluster.rs, crates/taba-node/src/http/topics/mod.rs, connectors/rust/client/src/client/stream/mod.rs, connectors/csharp/Taba.Client/TabaClient.Streams.cs, connectors/terraform/internal/provider/stream_resource.go]
 ---
 
@@ -121,7 +121,7 @@ No nó que lidera cada partição: `taba.stream.partition.end`, `taba.stream.par
 ## Conectores e ferramentas
 
 - **Rust** (`taba_client::stream`) e **C#** (`ITabaStreamClient`): criar, aumentar partições, publicar registros (JSON ou RecordBatch v2 codificado pelo conector, com o particionamento `murmur2` igual ao do cliente Java do Kafka), produtor idempotente, leituras simples, grupos de consumidores (confirmar, reposicionar, sair) e as partições ([21-conectores.md](21-conectores.md)). O cenário de contrato `connectors/contract/scenarios/stream.scn` roda pelos dois.
-- **`taba-cli`**: `topic create --type stream --partitions`, `publish --partition --header --acks`, `consume --partition --offset|--from` ou `--consumer-group`, `topic partitions` e `topic reset-offsets` ([20-cli.md](20-cli.md)).
+- **`taba-cli`**: `topic create --type stream --partitions`, `publish --partition --header --acks`, `consume --partition --offset|--from` ou `--consumer-group`, `topic partitions` e `topic reset-offsets` ([20-cli.md](20-cli.md)). A interface em tela cheia cria e edita um stream, publica registros com chave, partição e cabeçalhos, navega por uma partição a partir de um offset, de uma chave ou de um momento (com a hora em que cada registro foi publicado), busca um texto nos registros, mostra um grupo de consumidores como referência (o que ele ainda não processou) e o move, e mostra as partições, o atraso de cada grupo e os gráficos de atraso, crescimento e fim de cada partição ([20b-cli-ui.md](20b-cli-ui.md#partições-de-um-stream)).
 - **Terraform e Pulumi**: o recurso `taba_stream` / `Stream` ([40-terraform.md](40-terraform.md)); o conector Go leva `Partitions` e `MaxBytes` para ele.
 - **Clients Kafka**: o gateway Kafka serve os streams aos clients nativos do Kafka, com SASL/PLAIN e o token como senha ([39-gateway.md](39-gateway.md#kafka)); um registro produzido por ele é lido por um consumidor nativo, e o contrário também.
 - **Clientes RabbitMQ**: uma fila declarada com `x-queue-type: stream` pelo gateway AMQP é um stream de uma partição, lido a partir de `x-stream-offset` ([39-gateway.md](39-gateway.md#filas-do-tipo-stream)).
@@ -135,10 +135,11 @@ No nó que lidera cada partição: `taba.stream.partition.end`, `taba.stream.par
 - Um client Kafka ainda não produz num distribuidor (D303, PRB-147).
 - `GET /stats/topics` e as métricas de tópico ainda veem um stream como um distribuidor sem contadores (PRB-138).
 - O fetch entre os nós viaja em JSON com base64 (PRB-137).
-- Os conectores Java, Node.js, Python, Go (registros), PHP e Ruby ainda não têm as operações de stream, e a TUI não desenha o atraso de um stream por grupo (PRB-142); `taba-cli topic partitions` o mostra.
+- Os conectores Java, Node.js, Python, Go (registros), PHP e Ruby ainda não têm as operações de stream.
+- A TUI só faz leituras simples de um stream, nunca como grupo de consumidores: ela mostra um grupo só como referência (D345, PRB-160).
 - Problemas abertos: PRB-130 a PRB-139 e PRB-149 a PRB-152 em [31-pendencias.md](31-pendencias.md).
 
 ## Fontes e provas
 
 - `crates/taba-node/src/storage/log/` (segmentos, lotes, recuperação), `crates/taba-node/src/engine/log/` (publicação, leitura, grupos, fetch, tomada de posse), `crates/taba-node/src/cluster/streams/` (posicionamento e chamadas entre os nós), `crates/taba-node/src/cluster/backup/streams.rs` (o bucket), `crates/taba-node/src/http/streams/` (as rotas).
-- Casos de uso `UC-LOG-001` a `UC-LOG-047`, `UC-CNT-045` a `UC-CNT-048`, `UC-CLI-039`, `UC-CLI-040` e `UC-IAC-036` em [26a](26a-casos-de-uso-implementados.md); testes em `crates/taba-node/src/storage/log/tests.rs`, `crates/taba-node/src/engine/log/tests.rs`, `crates/taba-node/src/cluster/streams/tests.rs`, `crates/taba-node/tests/stream_topic.rs`, `crates/taba-node/tests/stream_cluster.rs` e `crates/taba-node/tests/backup.rs`.
+- Casos de uso `UC-LOG-001` a `UC-LOG-047`, `UC-CNT-045` a `UC-CNT-048`, `UC-CLI-039` a `UC-CLI-047` e `UC-IAC-036` em [26a](26a-casos-de-uso-implementados.md); testes em `crates/taba-node/src/storage/log/tests.rs`, `crates/taba-node/src/engine/log/tests.rs`, `crates/taba-node/src/cluster/streams/tests.rs`, `crates/taba-node/tests/stream_topic.rs`, `crates/taba-node/tests/stream_cluster.rs` e `crates/taba-node/tests/backup.rs`.

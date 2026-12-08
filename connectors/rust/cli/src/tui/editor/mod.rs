@@ -12,6 +12,9 @@ pub enum Kind {
     Check,
     /// Several lines, with a cursor that moves (the body of a message).
     Area,
+    /// One of a few values, changed with the arrows or the space (the type of a topic). The value is the option
+    /// itself, and the catalog key of its text is `editor.choice.<option>`.
+    Choice(&'static [&'static str]),
 }
 
 /// How many lines an area shows at once.
@@ -102,6 +105,47 @@ impl Field {
         }
     }
 
+    /// A choice among `options`, starting at `value` (the first option when `value` is not one of them).
+    pub fn choice(
+        id: &'static str,
+        label: &'static str,
+        options: &'static [&'static str],
+        value: &str,
+    ) -> Field {
+        let value = if options.contains(&value) {
+            value
+        } else {
+            options.first().copied().unwrap_or_default()
+        };
+        Field {
+            kind: Kind::Choice(options),
+            ..Field::text(id, label, value)
+        }
+    }
+
+    /// Moves a choice to the next option (`delta` 1) or the one before (`delta` -1), going round at the ends.
+    fn turn(&mut self, delta: i32) {
+        let Kind::Choice(options) = self.kind else {
+            return;
+        };
+        if options.is_empty() {
+            return;
+        }
+        let len = i64::try_from(options.len()).unwrap_or(1);
+        let at = options
+            .iter()
+            .position(|o| *o == self.value)
+            .and_then(|i| i64::try_from(i).ok())
+            .unwrap_or(0);
+        let next = usize::try_from((at + i64::from(delta)).rem_euclid(len)).unwrap_or(0);
+        self.value = options[next].to_owned();
+    }
+
+    /// Whether the field takes typed text (a choice and a checkbox do not).
+    fn types(&self) -> bool {
+        matches!(self.kind, Kind::Text | Kind::Secret | Kind::Area)
+    }
+
     pub fn locked(mut self, reason: &'static str) -> Field {
         self.locked = Some(reason);
         self
@@ -139,6 +183,19 @@ pub enum Purpose {
     MessageReceive {
         topic: String,
     },
+    /// A record to publish to a stream: its key, partition and headers.
+    StreamPublish {
+        topic: String,
+    },
+    /// A plain read of a stream: the partition, where it starts and how many records.
+    StreamRead {
+        topic: String,
+    },
+    /// Moving a consumer group of a stream (D347): a plain offset applies to the partition being browsed.
+    ResetOffsets {
+        topic: String,
+        partition: u32,
+    },
     /// A held message: for how long it stays invisible from now on.
     MessageVisibility {
         topic: String,
@@ -160,6 +217,9 @@ impl Purpose {
             Purpose::ProfileEdit { .. } => "editor.profile-edit",
             Purpose::MessagePublish { .. } => "editor.message-publish",
             Purpose::MessageReceive { .. } => "editor.message-receive",
+            Purpose::StreamPublish { .. } => "editor.stream-publish",
+            Purpose::StreamRead { .. } => "editor.stream-read",
+            Purpose::ResetOffsets { .. } => "editor.reset-offsets",
             Purpose::MessageVisibility { .. } => "editor.message-visibility",
         }
     }
@@ -172,6 +232,12 @@ impl Purpose {
             "editor.help-receive"
         } else if matches!(self, Purpose::MessageVisibility { .. }) {
             "editor.help-visibility"
+        } else if matches!(self, Purpose::StreamPublish { .. }) {
+            "editor.help-stream-publish"
+        } else if matches!(self, Purpose::StreamRead { .. }) {
+            "editor.help-stream-read"
+        } else if matches!(self, Purpose::ResetOffsets { .. }) {
+            "editor.help-reset-offsets"
         } else if self.is_message() {
             "editor.help-publish"
         } else if self.is_topic() {
@@ -191,6 +257,9 @@ impl Purpose {
             Purpose::MessagePublish { .. }
                 | Purpose::MessageReceive { .. }
                 | Purpose::MessageVisibility { .. }
+                | Purpose::StreamPublish { .. }
+                | Purpose::StreamRead { .. }
+                | Purpose::ResetOffsets { .. }
         )
     }
 
@@ -249,6 +318,14 @@ impl Editor {
         self.field(id).is_some_and(|f| f.checked)
     }
 
+    /// Puts the focus on an area and its cursor at the end of one of its lines (from 0), to point at a wrong line.
+    pub fn focus_on_line(&mut self, id: &str, line: usize) {
+        self.focus_on(id);
+        if let Some(field) = self.fields.iter_mut().find(|f| f.id == id) {
+            field.set_line_col(line, usize::MAX);
+        }
+    }
+
     /// Puts the focus on a field by its id (to point at what is wrong).
     pub fn focus_on(&mut self, id: &str) {
         if let Some(at) = self.fields.iter().position(|f| f.id == id) {
@@ -278,7 +355,7 @@ impl Editor {
     /// Adds typed or pasted text to the focused field. A line field drops the line breaks; an area keeps them.
     pub fn insert(&mut self, text: &str) {
         if let Some(field) = self.fields.get_mut(self.focus) {
-            if field.locked.is_some() || field.kind == Kind::Check {
+            if field.locked.is_some() || !field.types() {
                 return;
             }
             if field.kind == Kind::Area {
@@ -351,6 +428,22 @@ impl Editor {
         if !sends && event.code != KeyCode::Esc && self.area_key(event).is_some() {
             return Outcome::None;
         }
+        if let Some(field) = self
+            .fields
+            .get_mut(self.focus)
+            .filter(|f| matches!(f.kind, Kind::Choice(_)) && f.locked.is_none())
+        {
+            let delta = match event.code {
+                KeyCode::Right | KeyCode::Char(' ') => 1,
+                KeyCode::Left => -1,
+                _ => 0,
+            };
+            if delta != 0 {
+                field.turn(delta);
+                self.error = None;
+                return Outcome::None;
+            }
+        }
         match event.code {
             KeyCode::Esc => return Outcome::Cancel,
             KeyCode::Char('s' | 'S') if ctrl => return Outcome::Submit,
@@ -365,7 +458,7 @@ impl Editor {
             }
             KeyCode::Backspace => {
                 if let Some(field) = self.fields.get_mut(self.focus) {
-                    if field.locked.is_none() && field.kind != Kind::Check {
+                    if field.locked.is_none() && field.types() {
                         field.value.pop();
                         self.error = None;
                     }
@@ -373,7 +466,7 @@ impl Editor {
             }
             KeyCode::Char('u') if ctrl => {
                 if let Some(field) = self.fields.get_mut(self.focus) {
-                    if field.locked.is_none() && field.kind != Kind::Check {
+                    if field.locked.is_none() && field.types() {
                         field.value.clear();
                     }
                 }

@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+2 topics  sorted by name (s)
+┌──────────────────────────────────────────────────────────────────────────────┐
+│Name                  Type         Depth    Pub/s  Cons/s Age     State       │
+│▶ events              stream              —      —      —       — —           │
+│  orders              queue fifo      1,500   12.5    3.0  2m 05s ▲ backlog   │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌ Topic ───────────────────────────────────────────────────────────────────────┐
+│Name     events  (stream, 6 partitions)                                       │
+│Id       01a1-5                                                               │
+│Created  2026-10-15 10:00:00                                                  │
+│Tags     team=data                                                            │
+│Limits   message 5.0 MiB (default) · ttl 7d 00h · partition 10.0 GiB          │
+│                                                                              │
+│The type, FIFO and volatile never change after the topic is created.          │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ Enter actions  g charts  l language  h help  q quit             ⟳ 5s · L en-US

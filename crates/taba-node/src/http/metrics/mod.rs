@@ -4,6 +4,7 @@
 //! according to `telemetry.topics.mode`, the topic metrics.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use axum::extract::State;
@@ -126,6 +127,32 @@ pub fn collect(state: &AppState) {
     registry.set(&NODE_DRAIN_PENDING, &[], observation.memory_messages as f64);
     collect_topics(state);
     collect_streams(state);
+    collect_gateway(state);
+}
+
+/// What each gateway of this node served, by protocol (doc 39): the connections and the calls to the
+/// client API, from [`crate::gateway::stats`]. A protocol that is off keeps its zeros.
+fn collect_gateway(state: &AppState) {
+    let registry = &state.telemetry.registry;
+    for protocol in crate::gateway::stats::Protocol::ALL {
+        let counters = state.gateway_stats.counters(protocol);
+        let labels = [("protocol", protocol.name())];
+        let read = |value: &std::sync::atomic::AtomicU64| value.load(Ordering::Relaxed) as f64;
+        registry.set(
+            &GATEWAY_CONNECTIONS,
+            &labels,
+            counters.connections.load(Ordering::Relaxed) as f64,
+        );
+        registry.set(&GATEWAY_CONNECTIONS_OPENED, &labels, read(&counters.opened));
+        registry.set(&GATEWAY_CONNECTIONS_CLOSED, &labels, read(&counters.closed));
+        registry.set(
+            &GATEWAY_CONNECTIONS_REFUSED,
+            &labels,
+            read(&counters.refused),
+        );
+        registry.set(&GATEWAY_REQUESTS, &labels, read(&counters.requests));
+        registry.set(&GATEWAY_ERRORS, &labels, read(&counters.errors));
+    }
 }
 
 /// The stream partitions this node leads: the log end, the confirmed end and each group's lag (doc 53).

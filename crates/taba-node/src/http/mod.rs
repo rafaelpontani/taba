@@ -89,6 +89,13 @@ pub struct AppShared {
     pub rate_limiter: Arc<RateLimiter>,
     pub auth: Arc<Auth>,
     pub telemetry: Arc<Telemetry>,
+    /// The counters of the gateways, by protocol (doc 39).
+    pub gateway_stats: Arc<crate::gateway::stats::GatewayStats>,
+    /// `gateway.*`: which gateways are on, for the status (doc 39).
+    pub gateway: Arc<crate::config::Gateway>,
+    /// The ports the gateways are listening on; the node fills it in when it binds them (a configured `0`
+    /// means any free port).
+    pub gateway_ports: Arc<std::sync::OnceLock<crate::gateway::GatewayPorts>>,
     /// The limits of the topic conditions (`stats.topics.*`).
     pub stats_rules: Arc<StatsRules>,
     /// The cluster certificates; `None` without a folder (the cluster port serves plain HTTP).

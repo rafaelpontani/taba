@@ -3,7 +3,7 @@ título: Arquitetura resumida
 resumo: O Taba numa página - nós iguais sem coordenador, tópicos colocados por um anel de hash, qualquer nó atende, uma mensagem só é confirmada quando um quórum a tem, e o cluster se recupera sozinho.
 tipo: explicação
 status: estável
-verificado-em: 2026-12-03 @ a5d95b8
+verificado-em: 2026-12-07 @ feed895
 fontes: [crates/taba-node/src/cluster, crates/taba-node/src/engine, doc/diagrams/source/architecture-in-brief.json]
 ---
 
@@ -15,7 +15,7 @@ fontes: [crates/taba-node/src/cluster, crates/taba-node/src/engine, doc/diagrams
 
 **2. Cada tópico mora em alguns nós.** Um anel de hash leva o nome de um tópico aos nós que o guardam, um primário e as réplicas (três cópias por padrão). Acrescentar um nó move só a parte que ele assume ([06-anel-e-replicacao.md](06-anel-e-replicacao.md)).
 
-**3. Qualquer nó atende.** Uma aplicação fala com o nó que o balanceador escolher, por HTTP (ou pelos gateways SQS, SNS e AMQP). Esse nó encaminha a chamada ao dono do tópico e devolve a resposta: a aplicação nunca precisa saber onde mora um tópico ([04-arquitetura.md](04-arquitetura.md)).
+**3. Qualquer nó atende.** Uma aplicação fala com o nó que o balanceador escolher, por HTTP (ou pelos gateways SQS, SNS, AMQP 0-9-1 e Kafka). Esse nó encaminha a chamada ao dono do tópico e devolve a resposta: a aplicação nunca precisa saber onde mora um tópico ([04-arquitetura.md](04-arquitetura.md)).
 
 **4. Uma mensagem só é confirmada quando está segura.** Uma publicação é respondida depois que um quórum de cópias a tem, e uma mensagem consumida fica escondida até o ack, voltando se o consumidor sumir. O que foi confirmado sobrevive à perda de um nó ([37-garantias.md](37-garantias.md)).
 

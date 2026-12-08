@@ -3,7 +3,7 @@ title: Observability
 summary: How to monitor Taba — OpenTelemetry (OTLP) and Prometheus, node and topic metrics, cluster and topic conditions, health checks, traces, logs and events.
 type: reference
 status: stable
-verified-on: 2026-12-05 @ ac45aee
+verified-on: 2026-12-07 @ ac45aee
 sources: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -87,7 +87,7 @@ Point the node at the OTLP endpoint with the **standard `OTEL_*` variables**. Wi
 
 ## Node metrics
 
-Exported by **each node**, always, through OTLP and on `GET /metrics`. The list below is generated from the code registry (`telemetry/metrics/defs.rs`): it is what the node **actually** registers (84 metrics). Usual attributes: `http.route`, `http.request.method`, `http.response.status_code`, `server.port` (which of the three ports) and the `taba.*` ones (`taba.phase`, `taba.outcome`, `taba.peer`…). The descriptions are the ones in the code, translated here.
+Exported by **each node**, always, through OTLP and on `GET /metrics`. The list below is generated from the code registry (`telemetry/metrics/defs.rs`): it is what the node **actually** registers (90 metrics). Usual attributes: `http.route`, `http.request.method`, `http.response.status_code`, `server.port` (which of the three ports) and the `taba.*` ones (`taba.phase`, `taba.outcome`, `taba.peer`…). The descriptions are the ones in the code, translated here.
 
 
 #### `process.*`
@@ -118,6 +118,19 @@ Only on the node that leads each partition of a stream ([53-streams.md](53-strea
 | `taba.stream.partition.end` | gauge | `{offset}` | The offset the next record of the partition gets (its log end). |
 | `taba.stream.partition.committed` | gauge | `{offset}` | The confirmed end of the partition: what the quorum has and the consumers read. |
 | `taba.stream.group.lag` | gauge | `{record}` | Records of the partition the consumer group has not confirmed yet. |
+
+#### Gateways
+
+The gateways of the node ([39-gateway.md](39-gateway.md)), labelled by `protocol` (`sqs`, `sns`, `amqp`, `kafka`). A protocol that is off stays at its zeros; the counters are **per node** (a client on node A does not show on node B).
+
+| Metric | Type | Unit | Description |
+|---|---|---|---|
+| `taba.gateway.connections` | gauge | `{connection}` | Connections of the gateway open right now, by protocol. |
+| `taba.gateway.connections.opened` | counter | `{connection}` | Connections the gateway accepted and served, by protocol. |
+| `taba.gateway.connections.closed` | counter | `{connection}` | Connections of the gateway that ended, by protocol. |
+| `taba.gateway.connections.refused` | counter | `{connection}` | Connections the gateway refused at a limit (`max-connections` or `accept-rate`), by protocol. |
+| `taba.gateway.requests` | counter | `{call}` | Calls the gateway made to the client API, by protocol. |
+| `taba.gateway.errors` | counter | `{call}` | Calls of the gateway that ended in a failure, by protocol. |
 
 #### `taba.storage.*`
 

@@ -34,7 +34,7 @@ Os números de [Desempenho](#desempenho) são de streams, pelo gateway Kafka; as
 | **Escala** | **Horizontal**, nos dois sentidos: um nó novo assume a sua parte dos tópicos; um nó que sai faz o drain antes. Autoscaling com KEDA no Kubernetes |
 | **Durabilidade** | Cada mensagem é confirmada por um **quorum** de nós (3 cópias por padrão) e copiada **continuamente para o S3** (AWS, SeaweedFS, MinIO, Ceph...) |
 | **Implantação** | Uma imagem Docker (58 MB), Docker Compose ou o **Helm chart** em `oci://ghcr.io/rafaelpontani/charts/taba` |
-| **Operação** | `taba-cli`, uma linha de comando com **interface de terminal em tela cheia** (saúde do cluster, tópicos, gráficos das filas), além de métricas Prometheus e OpenTelemetry |
+| **Operação** | `taba-cli`, uma linha de comando com **interface de terminal em tela cheia** (saúde do cluster, tópicos, gráficos das filas, streams navegados como numa interface do Kafka com o atraso de cada grupo de consumidores, os gateways de cada nó), além de métricas Prometheus e OpenTelemetry |
 | **Compatibilidade** | Aplicações escritas para o **AWS SDK (SQS e SNS)**, para um **client de RabbitMQ (AMQP 0-9-1)** ou para um **client do Kafka** se conectam sem mudar o código ([SQS e SNS](#use-o-aws-sdk-sem-mudar-o-seu-código), [AMQP 0-9-1](#use-um-client-de-rabbitmq-amqp-0-9-1), [Kafka](#use-um-client-do-kafka)) |
 | **Clientes** | HTTP simples, de qualquer linguagem; conectores prontos para **Java, C#/.NET, Python, PHP, Ruby, Node.js, Go e Rust** (publicados no crates.io, nuget.org, npm, PyPI, RubyGems, Maven Central e Go module proxy: [pacotes oficiais](#pacotes-oficiais)), todos sem dependências, além de um driver para o [OpenMessaging Benchmark](connectors/omb/README.md) |
 | **Licença** | Servidor AGPLv3, conectores Apache-2.0 |
@@ -91,6 +91,10 @@ A interface de terminal do `taba-cli` (`taba-cli tui`) no cluster do Compose, so
 | ![Aba Cluster: condições, os nós e os gráficos do nó selecionado](doc/diagrams/img/pt-BR/tui-cluster.png) | ![Aba Tópicos: filas, um distribuidor e uma fila FIFO, com profundidade e taxas de publicação e consumo](doc/diagrams/img/pt-BR/tui-topics.png) |
 | **Fluxo de publicação e consumo de uma fila** | **Um nó em detalhe, com o seu backup no S3** |
 | ![Gráfico de fluxo da fila orders: mensagens que entram, saem e são confirmadas por segundo](doc/diagrams/img/pt-BR/tui-queue-chart.png) | ![Detalhe do nó: armazenamento, sinais de quorum e canais e o estado do backup no S3](doc/diagrams/img/pt-BR/tui-node.png) |
+| **Um stream navegado como numa interface do Kafka: do mais novo, ao vivo, com um grupo de consumidores como referência** | **As partições de um stream e o atraso de cada grupo de consumidores** |
+| ![Mensagens do stream clicks: as partições com o atraso do grupo analytics, os registros do mais novo ao mais antigo com a hora em que foram publicados, a chave e os cabeçalhos, e pendente no que o grupo ainda não processou](doc/diagrams/img/pt-BR/tui-stream.png) | ![Partições do stream clicks: primário, réplicas, primeiro e último offset de cada partição, e o atraso total e o offset confirmado de cada grupo de consumidores](doc/diagrams/img/pt-BR/tui-stream-partitions.png) |
+| **O atraso dos grupos de consumidores ao longo do tempo** | **Os gateways (SQS, SNS, AMQP, Kafka) de cada nó** |
+| ![Gráfico do atraso dos grupos de consumidores do stream clicks nos últimos cinco minutos](doc/diagrams/img/pt-BR/tui-stream-charts.png) | ![Aba Gateways: por nó e protocolo, o estado, a porta, as conexões, as requisições e os erros](doc/diagrams/img/pt-BR/tui-gateways.png) |
 
 Tudo o que a interface faz também pode ser feito com comandos de uma linha ([doc/pt-BR/20b-cli-ui.md](doc/pt-BR/20b-cli-ui.md)).
 

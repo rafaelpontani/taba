@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:07 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+Topics › events · Charts
+┌ Charts ──────────────────┐┌ Lag of the groups  ● largest 72  ◆ late 60  ▲ bil┐
+│▶ Lag of the groups     72││79    │                                           │
+│  Growth per secon 205.9/s││      │                                          ⢰│
+│  End of each partitio 900││      │                                          ⢸│
+│                          ││      │                                          ⢸│
+│                          ││      │                                          ⡇│
+│                          ││      │                                          ⡇│
+│                          ││      │                                          ⠇│
+│                          ││40    │                                           │
+│                          ││      │                                           │
+│                          ││      │                                           │
+│                          ││      │                                           │
+│                          ││      │                                           │
+│                          ││      │                                           │
+│                          ││0     │                                          ⣀│
+│                          ││      └───────────────────────────────────────────│
+│                          ││-5m 00s                                        now│
+└──────────────────────────┘└──────────────────────────────────────────────────┘
+5s collected: the history is only what was sampled since the app opened ·
+automatic scale
+ Esc back  ↑ scroll  l language  h help  q quit                  ⟳ 5s · L en-US

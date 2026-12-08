@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ healthy                         12:00:02 UTC
- 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
 Topics › orders · Messages
 Queue: 1,000 visible · 20 invisible · depth 1,020 · oldest 2m 00s
 ┌ Received by this session (4) ────────────────────────────────────────────────┐

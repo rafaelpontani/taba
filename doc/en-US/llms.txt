@@ -1,13 +1,13 @@
 # Taba (en-US documentation)
 
-> Taba is an open-source messaging system, shipped as a single Docker image, that combines queue (each message goes to one consumer) and distribution (each publication is copied to several queues) in one HTTP API. A cluster is three or more identical nodes, with no coordinator. Server in Rust (crate `taba-node`, binary `taba`); connectors in Rust and C#; command line `taba-cli`. This documentation describes the **current state of the code** (verified against the commit named in each file) and was written for someone who has never seen the project. Where the original design documents (removed from the tree, in the git history) and the code disagree, the code wins. Each file has metadata (summary, status, verified-on, sources) and ends with "Sources and evidence". Badges: ✅ implemented, 🟡 partial, ⬜ planned, ⚠️ known limit. This folder mirrors `doc/pt-BR/` file by file.
+> Taba is an open-source messaging system, shipped as a single Docker image, that puts four kinds of topic behind one HTTP API: queues (each message goes to one consumer, like SQS), FIFO queues (order per group and deduplication), distributors (pub/sub: each publication is copied to several queues, like SNS) and **streams** (partitioned, replicated logs read by offset, with consumer groups, in the style of Kafka). Applications written for the **AWS SDK (SQS and SNS)**, for a **RabbitMQ client (AMQP 0-9-1, stream queues included)** or for a **Kafka client** connect through gateways inside the node without changing their code. A cluster is three or more identical nodes, with no coordinator; every message is replicated by quorum, with an optional continuous backup to S3. Server in Rust (crate `taba-node`, binary `taba`); connectors in Rust, C#, Java, Python, Node.js, Go, PHP and Ruby; command line and terminal UI `taba-cli`; Helm chart; Terraform/OpenTofu and Pulumi providers. This documentation describes the **current state of the code** (verified against the commit named in each file) and was written for someone who has never seen the project. Where the original design documents (removed from the tree, in the git history) and the code disagree, the code wins. Each file has metadata (summary, status, verified-on, sources) and ends with "Sources and evidence". Badges: ✅ implemented, 🟡 partial, ⬜ planned, ⚠️ known limit. This folder mirrors `doc/pt-BR/` file by file.
 
 ## Start here
 
 - [README](README.md): index and reading order by profile (user, operator, contributor, AI)
-- [01 Overview](01-overview.md): what it is, what it is not, goals and requirements (RF/RNF) with the state of each one
+- [01 Overview](01-overview.md): what it is (queues, FIFO, pub/sub and streams; the SQS, SNS, AMQP 0-9-1 and Kafka gateways), what it is not, goals and requirements (RF/RNF) with the state of each one
 - [02 Quick start](02-quick-start.md): start one node or the three-node cluster, publish, consume, bring a node down
-- [03 Concepts](03-concepts.md): node, cluster, topic, message, block, ring, quorum, invisibility, ack on one page
+- [03 Concepts](03-concepts.md): node, cluster, topic (queue, distributor or stream), message, block, ring, quorum, invisibility, ack on one page
 
 ## Guides
 
@@ -21,7 +21,7 @@
 - [49 Tutorial: pub/sub](49-tutorial-pub-sub.md): a distributor topic copies each publication to the queues of its prefix
 - [50 Tutorial: FIFO](50-tutorial-fifo.md): order per group and deduplication id
 - [51 Tutorial: batches](51-tutorial-batches.md): publish and ack many messages in one request each
-- [52 Tutorial: from SQS, SNS and RabbitMQ](52-tutorial-from-sqs-and-rabbitmq.md): the AWS SDK and RabbitMQ clients against the gateways
+- [52 Tutorial: from SQS, SNS and RabbitMQ](52-tutorial-from-sqs-and-rabbitmq.md): the AWS SDK and RabbitMQ clients against the gateways (Kafka clients: [39 Gateway](39-gateway.md#kafka))
 
 ## How it works inside
 
@@ -33,12 +33,12 @@
 
 ## Functional specification
 
-- [09 Topics](09-topics.md): queue, distributor, volatile (managing node, autoCreate), FIFO (groups, deduplication, quorum), dead-letter
+- [09 Topics](09-topics.md): queue, distributor, volatile (managing node, autoCreate), FIFO (groups, deduplication, quorum), dead-letter; the fourth type, the stream, is in 53
 - [53 Stream topics](53-streams.md): the partitioned log in the style of Kafka (partitions, murmur2 keys, RecordBatch v2 on disk, acks, idempotent producers, reading by offset, consumer groups with partition leases and cumulative acks, replication by fetch, confirmed end, takeover, drain, retention, metrics)
 - [10 Publishing](10-publishing.md): register + commit, quorum with the primary, rollback before the decision, failures
 - [11 Durability](11-durability.md): guarantees per failure scenario, limits (a total stop loses everything), retention
 - [12 Delivery](12-delivery.md): invisibility, receiptToken, delivery owner, long polling, node channel, ttl, maxDeliveries, fair delivery
-- [13 Observability](13-observability.md): 84 metrics, 8 cluster conditions, topic conditions, OTLP, Prometheus, traces, logs, events
+- [13 Observability](13-observability.md): node, topic and stream metrics, 8 cluster conditions, topic conditions, OTLP, Prometheus, traces, logs, events
 - [14 Security](14-security.md): tokens, mutual TLS and certificate rotation, rate limit, client IP, operations routes without authentication
 
 ## Interfaces
@@ -47,10 +47,13 @@
 - [16 Client API](16-client-api.md): topics, messages (publish, consume, invisibility, ack) and tokens, route by route
 - [17 Operations API](17-operations-api.md): health, metrics, drain
 - [18 Cluster API](18-cluster-api.md): node-to-node routes, WebSocket channel, NDJSON streams (internal, no stability guarantee)
-- [19 Errors and limits](19-errors-and-limits.md): the 50 error codes with fixed status, fixed limits, rate limits
+- [19 Errors and limits](19-errors-and-limits.md): the error codes with fixed status, fixed limits, rate limits
 - [20 Command lines](20-cli.md): `taba` (server) and `taba-cli` (client, profiles, TUI, exit codes)
-- [20b Full-screen interface of taba-cli](20b-cli-ui.md): how to use `taba-cli tui` today: open, configure, screens (cluster, topics, messages, tokens, profiles), keys and permissions
-- [21 Connectors](21-connectors.md): common contract, Rust and C# ready, eight planned, how to write a new one
+- [20b Full-screen interface of taba-cli](20b-cli-ui.md): how to use `taba-cli tui` today: open, configure, screens (cluster, topics, queue messages, tokens, profiles, gateways per node and protocol), streams (browsing a partition newest first and live, going to an offset, a key or a moment, finding a text, the time each record was published, a consumer group as a reference with its lag and pending records, moving a group, the partitions and the charts of lag and growth), keys and permissions
+- [21 Connectors](21-connectors.md): common contract, Rust, C#, Java, Python, Node.js, Go, PHP and Ruby ready (stream operations in part of them), two planned, how to write a new one
+- [39 Gateway](39-gateway.md): the gateways inside the node for the AWS SDKs (SQS and SNS), the RabbitMQ clients (AMQP 0-9-1, stream queues included) and the Kafka clients (over stream topics): ports, credentials, how a call becomes a client API call, what is supported and the differences from SQS, SNS, RabbitMQ and Kafka
+- [40 Terraform and OpenTofu provider](40-terraform.md): the provider `rafaelpontani/taba` (queues, distributors, streams, access tokens, four data sources), its configuration, plan, drift and import, `force_destroy`, the optional `create_or_update`, the token secret in the state and its rotation, retries while a node is down, tests and publication through a mirror repository
+- [41 Pulumi provider](41-pulumi.md): the provider `taba` for Pulumi (the Terraform provider bridged; SDKs for TypeScript, Python, .NET and Go), the plugin and package installation, configuration, names and the `secret` of a token, no automatic names, `forceDestroy`, `createOrUpdate`, replacement and rotation, `protect` and `retainOnDelete`, how the SDKs are generated, tests and publication through a mirror repository
 
 ## Operate
 
@@ -66,9 +69,6 @@
 - [25 Testing](25-testing.md): levels U/I/C/K, TestNode, TestCluster, in-memory network, manual clock, how to write and run
 - [37 Guarantees](37-guarantees.md): the guarantees as rules a machine can check (I1 to I6, R1), the chaos run with a recorded history that checks them, the faults it applies and what it does not cover yet
 - [38 Benchmarks](38-benchmarks.md): the local comparative benchmark (OMB in Docker against Kafka, Redpanda, RabbitMQ and NATS JetStream), the fairness rules, the durability levels, the workloads and the report
-- [39 Gateway](39-gateway.md): the gateway for the AWS SDKs (SQS queues and SNS topics on ports of the node), the access keys file, how a call becomes a client API call, what is supported and the differences from SQS and SNS
-- [40 Terraform and OpenTofu provider](40-terraform.md): the provider `rafaelpontani/taba` (queues, distributors, access tokens, four data sources), its configuration, plan, drift and import, `force_destroy`, the optional `create_or_update`, the token secret in the state and its rotation, retries while a node is down, tests and publication through a mirror repository
-- [41 Pulumi provider](41-pulumi.md): the provider `taba` for Pulumi (the Terraform provider bridged; SDKs for TypeScript, Python, .NET and Go), the plugin and package installation, configuration, names and the `secret` of a token, no automatic names, `forceDestroy`, `createOrUpdate`, replacement and rotation, `protect` and `retainOnDelete`, how the SDKs are generated, tests and publication through a mirror repository
 - [36 Known issues](36-known-issues.md): index of the known issues: the open ones, where the open (36a) and the fixed (36f) are, and how a section is written
 - [36a Known issues: open](36a-known-issues.md): intermittent tests and known issues still open (some turned off with #[ignore]), cause found so far and next step
 - [36f Known issues: fixed](36f-known-issues.md): known issues already fixed, with cause, fix and verification, kept as history and for when one comes back
@@ -84,9 +84,6 @@
 - [30 Decisions](30-decisions.md): the why, with the D… and PRB-… codes (generated)
 - [31 Pending items](31-pending-items.md): what is open and the findings of this documentation (generated + manual)
 - [32 Roadmap](32-roadmap.md): what comes next, in milestones
-
-## More
-
 
 ## Optional
 

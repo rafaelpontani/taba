@@ -151,3 +151,61 @@ fn the_summary_of_a_topic_is_a_dialog_of_its_own_and_the_strip_under_the_list_fo
         }
     )));
 }
+
+/// UC: UC-CLI-045
+#[test]
+fn the_menu_of_a_stream_opens_its_partitions_and_has_nothing_to_empty() {
+    let mut sim = Sim::on_topics_with(Lang::EnUs, topics_with_stream_json());
+    sim.code(KeyCode::Enter);
+    let menu = menu_of(&sim);
+    assert_eq!(menu.items, STREAM.to_vec());
+    assert!(!menu.items.contains(&Action::MsgPrune));
+    assert_eq!(shortcut(Tab::Topics, Action::TopicPartitions), Some("t"));
+    sim.code(KeyCode::Down);
+    assert_eq!(menu_of(&sim).items[1], Action::TopicPartitions);
+    sim.code(KeyCode::Enter);
+    let mon = sim
+        .m
+        .topics
+        .monitor
+        .as_ref()
+        .expect("the partitions are open");
+    assert_eq!(
+        (mon.name.as_str(), mon.tab),
+        ("events", TopicTab::Partitions)
+    );
+}
+
+/// UC: UC-CLI-047
+#[test]
+fn read_messages_in_the_menu_of_a_stream_opens_its_records_without_a_form() {
+    let mut sim = Sim::on_topics_with(Lang::EnUs, topics_with_stream_json());
+    sim.code(KeyCode::Enter);
+    let at = menu_of(&sim)
+        .items
+        .iter()
+        .position(|a| *a == Action::MsgReceive)
+        .expect("the menu of a stream reads its messages");
+    for _ in 0..at {
+        sim.code(KeyCode::Down);
+    }
+    // The entry is not dimmed: no reason is given for it.
+    assert!(sim.m.notice.is_none());
+    let effects = sim.code(KeyCode::Enter);
+    let mon = sim
+        .m
+        .topics
+        .monitor
+        .as_ref()
+        .expect("the messages are open");
+    assert_eq!((mon.name.as_str(), mon.tab), ("events", TopicTab::Messages));
+    assert!(sim.m.modal.is_none(), "{:?}", sim.m.modal);
+    // The partitions are read first, to know where the newest records are.
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        crate::tui::effect::Effect::Call {
+            call: crate::tui::api::ApiCall::TopicPartitions(_),
+            ..
+        }
+    )));
+}

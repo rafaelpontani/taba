@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ healthy                         12:00:22 UTC
- 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
 3 topics  sorted by name (s)  dead-letter hidden: 1 (v)
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │Name                  Type         Depth    Pub/s  Cons/s Age     State       │

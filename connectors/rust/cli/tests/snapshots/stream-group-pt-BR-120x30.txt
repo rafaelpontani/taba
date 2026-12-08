@@ -1,0 +1,30 @@
+ prod https://taba.example:8080  ✔ saudável                                                                12:00:01 UTC
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
+Tópicos › events · Mensagens
+p0: offsets 0–100 · mostrando 9–99, mais novo no topo · grupo billing: confirmado 93, 7 atrás · ← → partição · / ir a ·
+┌ Atraso de billing ─────┐┌ Registros (11) · só user-9 de 100 lidos · Esc: limpar ─────────────────────────────────────┐
+│▶ p0                   7││Hora       Posição     Chave      Cab  Estado         Bytes  Corpo                          │
+│  p1                   7││▶ 10:00:00 0:99        user-99       2 pendente           12 {"click":99}                   │
+│  p2                   7││  10:00:00 0:98        user-98       2 pendente           12 {"click":98}                   │
+│  p3                   7││  10:00:00 0:97        user-97       2 pendente           12 {"click":97}                   │
+│  p4                   7││  10:00:00 0:96        user-96       2 pendente           12 {"click":96}                   │
+│  p5                   7││  10:00:00 0:95        user-95       2 pendente           12 {"click":95}                   │
+│                        ││  10:00:00 0:94        user-94       2 pendente           12 {"click":94}                   │
+│                        ││  10:00:00 0:93        user-93       2 pendente           12 {"click":93}                   │
+│                        ││  10:00:00 0:92        user-92       2 processado         12 {"click":92}                   │
+│                        ││  10:00:00 0:91        user-91       2 processado         12 {"click":91}                   │
+│                        ││  10:00:00 0:90        user-90       2 processado         12 {"click":90}                   │
+│                        ││  10:00:00 0:9         user-9        2 processado         11 {"click":9}                    │
+│                        ││                                                                                            │
+│                        ││                                                                                            │
+└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘
+┌ Mensagem ────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│Id 01a1-r99  Estado guardado                                                                                          │
+│partição 0 · offset 99 · chave user-99 · application/json · 12 bytes                                                  │
+│cabeçalhos: trace=t-99 · source=web                                                                                   │
+│{"click":99}                                                                                                          │
+│                                                                                                                      │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ ✔ Filtro user-9: 11 encontrados em 100 registros lidos, até o primeiro guardado. Esc limpa o filtro.
+ Esc limpar filtro  Space ao vivo  / ir a  f buscar  c grupo  p publicar  l idioma  h ajuda              ⟳ 5s · L pt-BR
