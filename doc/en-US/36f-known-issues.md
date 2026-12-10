@@ -3,8 +3,8 @@ title: "Known issues: fixed"
 summary: "The intermittent tests and known issues already fixed, kept as history and for when one comes back: each with its cause, fix, verification and the history of occurrences and attempts. The open ones are in 36a."
 type: reference
 status: partial
-verified-on: 2026-12-07 @ ff042e4
-sources: [connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
+verified-on: 2026-12-09 @ fbafc99
+sources: [crates/taba-node/tests/volatile_cluster.rs, connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
 # Known issues: fixed
@@ -15,6 +15,7 @@ This file holds the sections of the issues already **fixed**, as history and for
 
 | Code | Issue | Status | Found on | Fixed on |
 |---|---|---|---|---|
+| KI-049 | [A test that counted on the ring giving a queue to the new node](#ki-049-a-test-that-counted-on-the-ring-giving-a-queue-to-the-new-node) | Fixed | 2026-12-08 | 2026-12-09 |
 | KI-046 | [Tests that still depended on time](#ki-046-tests-that-still-depended-on-time) | Fixed | 2026-12-05 | 2026-12-05 |
 | KI-045 | [A queue taken as empty after one second without an answer](#ki-045-a-queue-taken-as-empty-after-one-second-without-an-answer) | Fixed | 2026-12-05 | 2026-12-05 |
 | KI-044 | [An exclusion measured from after a shutdown that took seconds](#ki-044-an-exclusion-measured-from-after-a-shutdown-that-took-seconds) | Fixed | 2026-12-05 | 2026-12-05 |
@@ -57,6 +58,23 @@ This file holds the sections of the issues already **fixed**, as history and for
 | KI-003 | [Rejoining after a symmetric partition](#ki-003-rejoining-after-a-symmetric-partition) | Fixed | 2026-10-19 | 2026-10-20 |
 | KI-002 | [A healthy channel that does not come back](#ki-002-a-healthy-channel-that-does-not-come-back) | Fixed | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Lock-order inversion when choosing replicas](#ki-001-lock-order-inversion-when-choosing-replicas) | Fixed | 2026-10-18 | 2026-10-18 |
+
+## KI-049: A test that counted on the ring giving a queue to the new node
+
+**Status:** Fixed · **Found on:** 2026-12-08 · **Fixed on:** 2026-12-09
+
+- **Test:** `tests/volatile_cluster.rs::the_managed_set_is_derived_from_the_table_and_a_new_node_manages_only_once_ready`.
+- **Symptom:** `panicked at crates/taba-node/tests/volatile_cluster.rs:460:5: the ring gave queues to the new node`, in the job `Server (build and tests, amd64)` of pull request #192 on 2026-12-08 (a pull request that only changed documentation); the other 7 tests of the binary passed.
+- **Cause:** the test creates 24 volatile queues, starts node 4 and expects at least one of them to fall on its stretch of the ring. The IDs of the queues and of the nodes are drawn on every run, and node 4 takes about a quarter of the ring (`ring.virtual-nodes` = 128), so none of the 24 fell on it about once in a thousand runs ((3/4)^24). No defect of the node: the test depended on a draw.
+- **Fix (2026-12-09):** once the three nodes have node 4 in the table, the ring with node 4 is known, so the test creates more queues until one falls on node 4's stretch (up to 200, a bound that only guards against a broken ring); the result no longer depends on the draw.
+- **Verification:** the path of the extra queues forced (starting with no queue) passed 5 of 5 runs; the binary `volatile_cluster` passed 40 of 40 runs, 4 processes at once, on Windows.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-08 | Failure on pull request #192 (job `Server (build and tests, amd64)`). |
+| 2026-12-09 | The test creates queues until one falls on node 4; verified as above. |
 
 ## KI-046: Tests that still depended on time
 
