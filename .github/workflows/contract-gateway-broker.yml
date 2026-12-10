@@ -24,15 +24,27 @@ jobs:
       # The Maven repository is kept between runs: Maven Central answers 429 (Too Many Requests) to the GitHub runners
       # when every job downloads everything again (KI-040).
       - name: Maven repository cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: m2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/m2
           key: m2-broker-reference-${{ hashFiles('connectors/gateway-contract-broker/drivers/amqp/java/pom.xml', 'connectors/gateway-contract-broker/drivers/amqp/run.sh') }}
-          restore-keys: m2-broker-reference-
+          restore-keys: |
+            m2-broker-reference-${{ hashFiles('connectors/gateway-contract-broker/drivers/amqp/java/pom.xml', 'connectors/gateway-contract-broker/drivers/amqp/run.sh') }}-partial-
+            m2-broker-reference-
       - name: Contract tests (RabbitMQ)
         env:
           TABA_M2_DIR: ${{ runner.temp }}/m2
         run: connectors/gateway-contract-broker/run.sh --target reference
+      # Saved even when the job fails, so the next run does not download everything again from a Maven Central
+      # that answers 429 (KI-040): a failed run saves under a partial key, which the next run restores and
+      # completes; only a run that passes saves the exact key, which is then never saved again.
+      - name: Save the Maven repository
+        if: always() && steps.m2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/m2
+          key: ${{ job.status == 'success' && steps.m2.outputs.cache-primary-key || format('{0}-partial-{1}-{2}', steps.m2.outputs.cache-primary-key, github.run_id, github.run_attempt) }}
 
   taba:
     name: Scenarios on a Taba node
@@ -43,15 +55,27 @@ jobs:
         with:
           persist-credentials: false
       - name: Maven repository cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: m2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/m2
           key: m2-broker-taba-${{ hashFiles('connectors/gateway-contract-broker/drivers/amqp/java/pom.xml', 'connectors/gateway-contract-broker/drivers/amqp/run.sh') }}
-          restore-keys: m2-broker-taba-
+          restore-keys: |
+            m2-broker-taba-${{ hashFiles('connectors/gateway-contract-broker/drivers/amqp/java/pom.xml', 'connectors/gateway-contract-broker/drivers/amqp/run.sh') }}-partial-
+            m2-broker-taba-
       - name: Contract tests (native clients against the gateway)
         env:
           TABA_M2_DIR: ${{ runner.temp }}/m2
         run: connectors/gateway-contract-broker/run.sh
+      # Saved even when the job fails, so the next run does not download everything again from a Maven Central
+      # that answers 429 (KI-040): a failed run saves under a partial key, which the next run restores and
+      # completes; only a run that passes saves the exact key, which is then never saved again.
+      - name: Save the Maven repository
+        if: always() && steps.m2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/m2
+          key: ${{ job.status == 'success' && steps.m2.outputs.cache-primary-key || format('{0}-partial-{1}-{2}', steps.m2.outputs.cache-primary-key, github.run_id, github.run_attempt) }}
 
   # The Kafka clients of six languages (C#, Java 4.x and 3.x, Rust, Go, Python, Node.js): the reference scenarios on
   # Apache Kafka 3.9 and 4.1, and every scenario on a Taba node with gateway.kafka on.
@@ -64,15 +88,27 @@ jobs:
         with:
           persist-credentials: false
       - name: Maven repository cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: m2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/m2
           key: m2-broker-kafka-reference-${{ hashFiles('connectors/gateway-contract-broker/drivers/kafka/java/pom.xml', 'connectors/gateway-contract-broker/drivers/kafka/run.sh') }}
-          restore-keys: m2-broker-kafka-reference-
+          restore-keys: |
+            m2-broker-kafka-reference-${{ hashFiles('connectors/gateway-contract-broker/drivers/kafka/java/pom.xml', 'connectors/gateway-contract-broker/drivers/kafka/run.sh') }}-partial-
+            m2-broker-kafka-reference-
       - name: Contract tests (Apache Kafka)
         env:
           TABA_M2_DIR: ${{ runner.temp }}/m2
         run: connectors/gateway-contract-broker/run.sh --protocol kafka --target reference
+      # Saved even when the job fails, so the next run does not download everything again from a Maven Central
+      # that answers 429 (KI-040): a failed run saves under a partial key, which the next run restores and
+      # completes; only a run that passes saves the exact key, which is then never saved again.
+      - name: Save the Maven repository
+        if: always() && steps.m2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/m2
+          key: ${{ job.status == 'success' && steps.m2.outputs.cache-primary-key || format('{0}-partial-{1}-{2}', steps.m2.outputs.cache-primary-key, github.run_id, github.run_attempt) }}
 
   kafka-taba:
     name: Kafka scenarios on a Taba node
@@ -83,12 +119,24 @@ jobs:
         with:
           persist-credentials: false
       - name: Maven repository cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: m2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/m2
           key: m2-broker-kafka-taba-${{ hashFiles('connectors/gateway-contract-broker/drivers/kafka/java/pom.xml', 'connectors/gateway-contract-broker/drivers/kafka/run.sh') }}
-          restore-keys: m2-broker-kafka-taba-
+          restore-keys: |
+            m2-broker-kafka-taba-${{ hashFiles('connectors/gateway-contract-broker/drivers/kafka/java/pom.xml', 'connectors/gateway-contract-broker/drivers/kafka/run.sh') }}-partial-
+            m2-broker-kafka-taba-
       - name: Contract tests (native Kafka clients against the gateway)
         env:
           TABA_M2_DIR: ${{ runner.temp }}/m2
         run: connectors/gateway-contract-broker/run.sh --protocol kafka
+      # Saved even when the job fails, so the next run does not download everything again from a Maven Central
+      # that answers 429 (KI-040): a failed run saves under a partial key, which the next run restores and
+      # completes; only a run that passes saves the exact key, which is then never saved again.
+      - name: Save the Maven repository
+        if: always() && steps.m2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/m2
+          key: ${{ job.status == 'success' && steps.m2.outputs.cache-primary-key || format('{0}-partial-{1}-{2}', steps.m2.outputs.cache-primary-key, github.run_id, github.run_attempt) }}

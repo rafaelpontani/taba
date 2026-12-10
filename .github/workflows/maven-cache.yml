@@ -14,6 +14,8 @@ on:
       - "connectors/omb/OMB_VERSION"
       - "connectors/gateway-contract/drivers/java/pom-*.xml"
       - "connectors/gateway-contract/drivers/run.sh"
+      - "connectors/gateway-contract-broker/drivers/*/java/pom.xml"
+      - "connectors/gateway-contract-broker/drivers/*/run.sh"
       - ".github/workflows/maven-cache.yml"
   schedule:
     - cron: "41 5 * * 1"
@@ -34,3 +36,7 @@ jobs:
   gateway-contract:
     name: Gateway contract tests
     uses: ./.github/workflows/contract-gateway.yml
+
+  gateway-contract-broker:
+    name: Broker gateway contract tests
+    uses: ./.github/workflows/contract-gateway-broker.yml
