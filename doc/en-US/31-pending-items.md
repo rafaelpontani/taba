@@ -3,7 +3,7 @@ title: Pending items
 summary: Everything that remains open in the project — design questions (D…), problems of logic, risk or limit (PRB-…) and the known limits, each with its evidence.
 type: reference
 status: partial
-verified-on: 2026-12-07
+verified-on: 2026-12-08
 sources: [crates/taba-node/src, connectors, doc/en-US/30-decisions.md]
 ---
 
@@ -482,6 +482,60 @@ Can be answered **now**, in any order: they do not depend on another question or
 
 **D247.1: a `GET` without `waitTime` answers empty while an owner with ready messages has its channel down.** A `GET` asks for a `take` only the owners whose channel is up and not silent (`Signals::ready_peers`, `Channels::is_reachable`). While the channel of an owner that the table says has ready messages is down (a network blip, the owner falling before its exclusion), a `GET` without `waitTime` on this node answers with what it has locally, maybe nothing, and the client reads an empty answer as an empty queue: the reason why a `GET` with failures answers `503`, never empty ([12-delivery.md](12-delivery.md#what-happens-inside)). A `GET` with `waitTime` is not affected: it becomes a listener. Proposal: when nothing was delivered and an owner with ready messages was skipped because of its channel, answer `503` with `Retry-After`, as a `GET` with failures does. Against it: a node that fell keeps its messages out of reach until the exclusion, and every short `GET` on the others with an empty local list would answer `503` meanwhile instead of empty.
 
+### D349
+
+- **State:** `[ ]` open · **Type:** design question
+
+**Kafka batch compression** (milestone 8, item 2; reopens D307). Most Kafka producers compress (`franz-go` and several frameworks by default), and the gateway refuses a compressed batch with `UNSUPPORTED_COMPRESSION_TYPE`. Options: (a) decompress on `Produce` and store the records uncompressed, keeping the format on disk (D291) and costing CPU and disk; (b) keep the compressed batch as it came, as Kafka does, and decompress only for the JSON API, the compaction and the key of each record. Proposal: (a) first, with `flate2`, `snap`, `lz4_flex` and a zstd decoder, measured with the OMB; (b) later, if the disk matters more than the CPU.
+
+### D354
+
+- **State:** `[ ]` open · **Type:** design question
+
+**Delayed retry with TTL and dead-letter in the AMQP gateway** (milestone 8, item 4). The most common retry pattern of RabbitMQ is a wait queue with a short `x-message-ttl` whose expired messages go back by `x-dead-letter-exchange`. Taba refuses a TTL below 60 s and deletes an expired message. Proposal: a TTL from 1 s, the per-message `expiration`, and an expired message moved to the dead-letter queue when the queue has one (a new `deadLetterOnExpiry` of the topic, on by default only for queues declared by AMQP). Open: the cost of the expiry scan with short TTLs.
+
+### D355
+
+- **State:** `[ ]` open · **Type:** design question
+
+**The `x-delayed-message` exchange** (milestone 8, item 1). The plugin is common, and Taba already delays a publication (`delaySeconds`, D200). Proposal: the exchange is a distributor with the routing of `x-delayed-type`, and the header `x-delay` (milliseconds) becomes the `delaySeconds` of each copy, rounded up; a FIFO target refuses it (as `delaySeconds` does). Open: the plugin delays the routing, Taba delays the delivery, so a binding made during the wait is not reached.
+
+### D356
+
+- **State:** `[ ]` open · **Type:** design question
+
+**Message priorities** (milestone 8, item 13). RabbitMQ 4.2 turned priorities on in quorum queues and 4.3 has 32 levels; the gateway refuses `x-max-priority` and ignores the `priority` property. Proposal: a `maxPriority` of the queue (up to 32), the delivery index of each owner ordered by priority and then by age, and the native API with a `priority` field. Open: a node delivers its own highest first, not the cluster's (the same approximation as the order of a queue).
+
+### D357
+
+- **State:** `[ ]` open · **Type:** design question
+
+**Direct reply-to** (milestone 8, item 6). The RPC pattern of MassTransit, NServiceBus and Celery publishes with `reply_to: amq.rabbitmq.reply-to` and consumes the reply without declaring a queue. Proposal: a volatile queue per connection, created at the first `basic.consume` on that name, with a name that encodes the node and the connection, so a reply published on any node reaches it; removed when the connection closes, and a reply to it then dropped.
+
+### D358
+
+- **State:** `[ ]` open · **Type:** design question
+
+**Single active consumer** (milestone 8, item 11). `x-single-active-consumer` gives one consumer at a time with the others in reserve, the way to keep order with a standby. Proposal: a lease of the queue held by one consumer in the cluster (the same idea as the partition leases of the stream groups, D293), renewed by its deliveries and released when the connection closes. Open: how it combines with the delivery of a queue spread over several owners.
+
+### D359
+
+- **State:** `[ ]` open · **Type:** design question
+
+**Queue length limit** (milestone 8, item 8). `x-max-length`, `x-max-length-bytes` and `x-overflow` (`drop-head`, `reject-publish`, `reject-publish-dlx`) are refused. Proposal: the count of the queue checked at publication (`reject-publish` answers `basic.nack`, `drop-head` removes the oldest), with the count of a cluster being approximate (`queue.declare-ok` already is); a tolerance written in the documentation.
+
+### D360
+
+- **State:** `[ ]` open · **Type:** design question
+
+**Several virtual hosts in the AMQP gateway** (milestone 8, item 7). Only `/` is served today. Proposal: a vhost becomes a prefix of the topic names (with the rule of the AMQP names), and the prefixes of the token decide which vhosts it reaches; `/` keeps no prefix, so nothing that exists changes.
+
+### D352
+
+- **State:** `[ ]` open · **Type:** design question
+
+**More SASL mechanisms in the Kafka gateway** (milestone 8, item 9). Only `PLAIN` with a token is served; managed Kafka services use SCRAM, OAUTHBEARER or mTLS. Proposal: SCRAM-SHA-256/512 with keys derived from the token when it is created (so only new tokens), and mTLS mapping a client certificate to a token; OAUTHBEARER waits for OIDC (advanced authentication, out of scope).
+
 ## 2. Blocked by another decision or step
 
 They are answered **after** what is in **Depends on** (or together).
@@ -515,6 +569,36 @@ They are answered **after** what is in **Depends on** (or together).
 - **State:** `[ ]` open · **Type:** design question · **Depends on:** D84 (the burst only exists with `rps`).
 
 **Burst (`ratelimit.burst`) without a value.** Today the rate rounded up applies, at least 1 (one second of room). Proposal: keep it and write that in [19-errors-and-limits.md](19-errors-and-limits.md); the alternative is a mandatory `ratelimit.burst` when there is `rps`. **Depends on:** D84 (the burst only exists with `rps`).
+
+### D351
+
+- **State:** `[ ]` open · **Type:** design question · **Depends on:** PRB-145 (the administration APIs).
+
+**Kafka Connect and a schema registry on Taba** (milestone 8, item 5). They are why many companies stay on Kafka. Neither is tested against the gateway; Connect reads the configuration of its internal topics (`DescribeConfigs`), which is not served. Proposal: a contract test in `connectors/gateway-contract-broker` that runs Kafka Connect in distributed mode with a file connector, and a schema registry (Confluent, Karapace or Apicurio), and fixes what fails.
+
+### D353
+
+- **State:** `[ ]` open · **Type:** design question · **Depends on:** PRB-143 (the share APIs only exist in flexible versions).
+
+**Share groups (KIP-932, Kafka 4.2)** (milestone 8, item 12). Queue semantics on a Kafka topic: consumers share partitions, each record is acknowledged, released or rejected, with a count of attempts. Proposal: an acquisition lock per offset on a stream partition, kept by the primary and replicated with the groups, with the share APIs in the gateway.
+
+### D350
+
+- **State:** `[ ]` open · **Type:** design question · **Depends on:** D349 (transactional producers usually compress).
+
+**Kafka transactions and exactly-once** (milestone 8, item 15; reopens D295). Kafka Streams `exactly_once_v2`, Flink transactional sinks and Debezium/Connect with exactly-once need them. Proposal: a transaction coordinator per `transactional.id` on the ring, the control batches in the log, the last stable offset and `read_committed` reads, and the transactional offset commit. It is the largest item of the milestone: a plan of its own.
+
+### D361
+
+- **State:** `[ ]` open · **Type:** design question · **Depends on:** multi-region (out of scope, [32-roadmap.md](32-roadmap.md#out-of-scope-for-now)).
+
+**Shovel and federation** (milestone 8, item 16). RabbitMQ moves messages between brokers and regions with them. Proposal: decide with multi-region; until then, a consumer that republishes to another cluster does the same.
+
+### D362
+
+- **State:** `[ ]` open · **Type:** design question · **Depends on:** D250 (the base of the long-lived protocols).
+
+**The MQTT gateway** (milestone 8, item 14). RabbitMQ serves MQTT 5 natively. Proposal: MQTT 3.1.1 and 5.0 on the base of the AMQP gateway, with sessions, QoS 0 and 1, retained messages and wildcards over distributors; the design is a plan of its own.
 
 ## Sources and evidence
 
