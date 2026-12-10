@@ -21,12 +21,24 @@ jobs:
       # The Maven repository is kept between runs: Maven Central answers 429 (Too Many Requests) to the GitHub runners
       # when every job downloads everything again (KI-040).
       - name: Maven repository cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: m2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/m2
           key: m2-omb-build-${{ hashFiles('connectors/omb/OMB_VERSION', 'connectors/omb/pom.xml', 'connectors/java/pom.xml') }}
-          restore-keys: m2-omb-build-
+          restore-keys: |
+            m2-omb-build-${{ hashFiles('connectors/omb/OMB_VERSION', 'connectors/omb/pom.xml', 'connectors/java/pom.xml') }}-partial-
+            m2-omb-build-
       - name: Build and unit tests
         env:
           TABA_M2_DIR: ${{ runner.temp }}/m2
         run: connectors/omb/build.sh
+      # Saved even when the job fails, so the next run does not download everything again from a Maven Central
+      # that answers 429 (KI-040): a failed run saves under a partial key, which the next run restores and
+      # completes; only a run that passes saves the exact key, which is then never saved again.
+      - name: Save the Maven repository
+        if: always() && steps.m2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/m2
+          key: ${{ job.status == 'success' && steps.m2.outputs.cache-primary-key || format('{0}-partial-{1}-{2}', steps.m2.outputs.cache-primary-key, github.run_id, github.run_attempt) }}
