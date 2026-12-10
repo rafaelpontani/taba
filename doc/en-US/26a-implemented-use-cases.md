@@ -638,6 +638,16 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ---
 
+### UC-TOP-059
+
+**Case:** A topic named like a reserved Windows device (`con`, `nul`, `com1`...)  
+**Then:** on Windows the folder gets the mark `~_` and the topic writes and reads like any other; on the other systems the folder does not change (D80)  
+**Level:** U  
+**Tests:**
+  - `src/storage/messages/tests.rs::a_topic_named_like_a_reserved_windows_device_has_a_folder`
+
+---
+
 
 ## MSG: Publishing and the message body
 
@@ -1165,7 +1175,7 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 ### UC-CNS-021
 
 **Case:** **No** message captured and there was a register failure  
-**Then:** `503` `delivery.unavailable` with `Retry-After`, never an empty `200`.  
+**Then:** `200` with no messages, no error: the client repeats and gets the messages when the channel is back; a `GET` with `waitTime` becomes a listener and is not affected ([12](12-delivery.md#what-happens-inside), D247.1)  
 **Level:** C  
 **Tests:**
   - `tests/fifo_cluster.rs::a_get_whose_registrations_fail_answers_503_and_leaves_the_messages_ready`
@@ -1423,11 +1433,12 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 ### UC-ACK-006
 
 **Case:** Ack of a message expired by `ttl`  
-**Then:** `404` `message.not-found`.  
+**Then:** `404` `message.not-found`, also on the cluster path and before the sweep deletes the message: the register of the ack and of the visibility checks the `ttl` by the sweep's rule (PRB-068).  
 **Level:** I  
 **Tests:**
   - `src/engine/messages/tests.rs::a_message_past_its_ttl_is_not_found_for_ack_and_visibility`
   - `tests/messages.rs::a_message_past_its_ttl_cannot_be_acked_or_extended`
+  - `src/engine/messages/tests/cluster.rs::the_registration_of_an_ack_or_a_visibility_refuses_a_message_past_its_ttl_before_the_sweep`
 
 ---
 
@@ -1592,6 +1603,7 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
   - `src/engine/messages/tests.rs::a_message_past_its_ttl_is_not_found_for_ack_and_visibility`
   - `tests/messages.rs::a_message_past_its_ttl_cannot_be_acked_or_extended`
   - `tests/messages.rs::ack_and_visibility_after_the_topic_is_removed_are_404`
+  - `src/engine/messages/tests/cluster.rs::the_registration_of_an_ack_or_a_visibility_refuses_a_message_past_its_ttl_before_the_sweep`
 
 ---
 
@@ -2832,7 +2844,7 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 ### UC-FIF-046
 
 **Case:** On a single node (one-node profile, factor 1) the FIFO works the same  
-**Then:** the node is the primary of all groups (no forwarding), the quorum is 1 and `replication.factor` 1 is accepted.  
+**Then:** the node is the primary of all groups (no forwarding), the quorum is 1 and `replication.factor` 1 is accepted; on a restart, the key of a live message and that of one acknowledged inside the window still deduplicate (the restoration carries the short rows, PRB-067).  
 **Level:** I  
 **Tests:**
   - `tests/fifo.rs::fifo_is_immutable_works_with_auto_create_on_a_single_node`
@@ -2848,6 +2860,17 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Level:** I  
 **Tests:**
   - `tests/messages_batch.rs::on_a_fifo_queue_a_batch_keeps_the_order_of_each_group_and_deduplicates`
+
+---
+
+### UC-FIF-055
+
+**Case:** A FIFO queue with more deduplication keys in the window than `fifo.dedup.index.max-entries` (default 1,000,000 per topic)  
+**Then:** the memory stops at the ceiling and the key left out still deduplicates, found among the topic's messages in memory or in the database (the short row of an acknowledged one) until its window passes; no publication is refused (D89)  
+**Level:** U  
+**Tests:**
+  - `src/engine/messages/tests.rs::above_the_ceiling_the_deduplication_keys_are_looked_up_in_the_topic_and_none_is_lost`
+  - `src/config/tests.rs::the_groups_and_the_deduplication_keys_have_a_ceiling_by_default`
 
 ---
 
@@ -2972,6 +2995,7 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
   - `src/engine/messages/index/tests.rs::groups_above_the_ceiling_share_one_counter`
   - `tests/topic_stats.rs::the_shared_counter_shows_as_overflow_and_an_empty_group_disappears`
   - `tests/fifo.rs::a_restart_keeps_the_busy_groups_and_the_rows_that_deduplicate`
+  - `src/config/tests.rs::the_groups_and_the_deduplication_keys_have_a_ceiling_by_default`
 
 ---
 
@@ -3399,6 +3423,7 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Level:** I  
 **Tests:**
   - `tests/auth.rs::on_the_client_port_the_probes_are_open_and_the_metrics_take_any_valid_token`
+  - `tests/auth.rs::a_node_in_drain_still_shows_its_metrics_to_any_valid_token`
 
 ---
 
@@ -3534,15 +3559,15 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Tests:**
   - `src/http/client_ip/tests.rs::disabled_headers_always_use_the_connection`
   - `tests/ratelimit.rs::with_the_headers_disabled_a_forged_one_does_not_escape_the_limit`
+  - `tests/ratelimit.rs::the_allowed_ips_trust_a_forwarded_ip_only_from_a_trusted_proxy`
 
 ---
 
 ### UC-LIM-013
 
-**Case:** The resolved IP also applies to `operations.allowed-ips`.  
+**Case:** `operations.allowed-ips` checks the connection's address; the IP in a header only counts if the connection comes from a proxy of `client-ip.trusted-proxies`, never with the list empty (PRB-015).  
 **Level:** I  
 **Tests:**
-  - `tests/ratelimit.rs::the_resolved_ip_is_the_one_checked_against_allowed_ips`
 
 ---
 
@@ -6352,6 +6377,16 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ---
 
+### UC-ENT-034
+
+**Case:** A `GET` without `waitTime` on a node that has no ready messages, while an owner the signals say has ready ones is behind a down or silent channel  
+**Then:** `503` `delivery.unavailable` with `Retry-After`, never an empty `200`, which the client would read as an empty queue; a `GET` with `waitTime` becomes a listener and is not affected ([12](12-delivery.md#what-happens-inside), D247.1)  
+**Level:** C  
+**Tests:**
+  - `tests/replication.rs::a_get_without_wait_answers_empty_while_the_owners_with_ready_messages_are_out_of_reach`
+
+---
+
 
 ## CAN: Permanent channel between nodes and signal queues
 
@@ -7566,6 +7601,17 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ---
 
+### UC-ING-038
+
+**Case:** A member change is registered and not committed yet, and the wall clock jumps past `write.pending.ttl` (an NTP correction, a virtual machine that resumes)  
+**Then:** the change stays pending and the commit applies it: the deadline is counted on the monotonic clock, like the one of the registers of messages ([D245](30-decisions.md), PRB-114); only time that really passed expires it  
+**Level:** U, C  
+**Tests:**
+  - `src/cluster/members/tests.rs::a_pending_change_expires_after_the_pending_ttl`
+  - `tests/cluster.rs::a_pending_member_change_does_not_expire_when_the_wall_clock_jumps`
+
+---
+
 
 ## FAL: Failure detection, exclusion vote and exit by failure
 
@@ -8165,6 +8211,18 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ---
 
+### UC-CNC-016
+
+**Case:** A participant that missed a member change commits the next one over its old table: the same version, other members  
+**Then:** the frame of a change at a version the table already has that the node never applied, or of a change that does not fit the table, shows the divergence (`taba.members.diverged`); the node asks the members for the table and installs the one with the highest version that has at least the frame's (`taba.members.repaired`). The frames of the changes before the table the node received whole (at the join) are not a divergence ([D244](30-decisions.md))  
+**Level:** U, C  
+**Tests:**
+  - `src/cluster/members/tests.rs::a_participant_that_missed_a_change_commits_the_next_over_its_old_table_and_the_frames_reveal_it`
+  - `src/cluster/members/tests.rs::the_frames_of_changes_older_than_the_installed_table_are_not_a_divergence`
+  - `tests/channel.rs::a_node_whose_table_diverged_takes_the_peers_table_when_a_frame_shows_it`
+
+---
+
 
 ## SIN: Distributed synchronization of blocks
 
@@ -8490,6 +8548,16 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ---
 
+### UC-SIN-033
+
+**Case:** A prune (`DELETE /topics/{topic}/messages`) reaches a node that is synchronizing  
+**Then:** the node accepts and empties what it has, keeps the topic and the `pruneId`, and at the end of the synchronization removes again the messages from a millisecond before the prune's, which the applied blocks and events would have brought back; the prune answers `200` and what was published after it stays (event `taba.sync.prune_applied`, PRB-058)  
+**Level:** C  
+**Tests:**
+  - `tests/failures.rs::a_prune_during_a_synchronization_succeeds_and_nothing_from_before_it_comes_back`
+
+---
+
 
 ## STR: NDJSON streams between nodes
 
@@ -8542,17 +8610,6 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
   - `src/cluster/protocol/dto_tests.rs::a_stretch_names_the_last_id_to_resume_from_and_the_resumption_asks_for_it_again`
   - `src/engine/messages/tests/blocks.rs::resuming_from_the_last_id_repeats_that_line_and_the_receiver_ignores_it`
 **Note:** Only the unit part (U) is proven; the full level is U, C.
-
----
-
-### UC-STR-009
-
-**Case:** Line size limit (`cluster.sync.stream.max-line-bytes`)  
-**Then:** the largest possible message must fit (hard-limit in base64 plus the envelope).  
-**Level:** U  
-**Tests:**
-  - `src/config/tests.rs::the_stream_line_limit_is_exactly_the_hard_limit_in_base64_plus_the_envelope`
-**Note:** Only the startup configuration rule is proven; the sender does not yet enforce the line size.
 
 ---
 
@@ -9392,10 +9449,11 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 ### UC-DRN-014
 
 **Case:** Deadline exceeded or failure  
-**Then:** the `drain.timeout` covers the whole drain (steps 1 to 6); when exceeded, the node records what is left in memory and the step where it stopped (`error`) and exits anyway (if by signal), falling back to the usual detection and vote. An I/O error or full disk in step 4 does not interrupt: the node continues, counts the error and includes it in the result.  
+**Then:** the `drain.timeout` covers the whole drain (steps 1 to 6); when exceeded, the node records what is left in memory and the step where it stopped (`error`) and exits anyway (if by signal); requested through the API, it goes back to `active` by itself (D75), falling back to the usual detection and vote. An I/O error or full disk in step 4 does not interrupt: the node continues, counts the error and includes it in the result.  
 **Level:** C  
 **Tests:**
   - `src/cluster/drain/tests.rs::an_expired_timeout_leaves_the_node_draining`
+  - `src/cluster/drain/tests.rs::an_api_drain_that_runs_out_of_time_goes_back_to_active`
 
 ---
 
@@ -9452,6 +9510,16 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Level:** C  
 **Tests:**
   - `tests/operations.rs::the_api_drain_takes_the_node_out_of_rotation_and_saves_the_memory`
+
+---
+
+### UC-DRN-029
+
+**Case:** A consumer acknowledges or extends a message it got from a node that went into drain, with no other node to forward to  
+**Then:** `503 cluster.node-draining` with `Retry-After`: the node that left is no longer in its own table and the receipt does not survive the end of the drain; when the node comes back, the message is delivered again with a new `receiptToken` (PRB-005)  
+**Level:** I  
+**Tests:**
+  - `tests/operations.rs::a_drained_node_refuses_the_ack_and_the_message_comes_back_when_it_returns`
 
 ---
 
@@ -9545,6 +9613,7 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Tests:**
   - `tests/mtls.rs::three_real_nodes_form_a_cluster_over_mutual_tls_and_replicate`
   - `tests/mtls.rs::without_the_certificates_folder_the_cluster_port_is_plain_http`
+  - `src/config/tests.rs::the_calls_go_out_from_the_advertised_ip_unless_turned_off`
   - `tests/secrets.rs::a_node_mounting_the_folder_from_init_turns_authentication_on_by_itself`
 
 ---
@@ -9698,6 +9767,17 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Tests:**
   - `src/cli/tests.rs::token_generate_takes_nothing_else`
   - `tests/secrets.rs::token_generate_prints_a_fresh_secret_each_time`
+
+---
+
+### UC-SEG-022
+
+**Case:** The node's advertised IP (`cluster.advertise-addresses` or the discovered one) is an IP of this machine, with `cluster.outgoing.bind-advertised` at its default (`true`)  
+**Then:** the calls to the peers go out from that IP, so the peer recognizes it as a member even on a machine with several interfaces or on loopback, instead of answering `403 cluster.not-member` (PRB-051); an advertised IP that is not local (behind NAT), or the key set to `false`, leaves the choice to the system  
+**Level:** C  
+**Tests:**
+  - `tests/mtls.rs::three_real_nodes_form_a_cluster_over_mutual_tls_and_replicate`
+  - `tests/mtls.rs::without_the_certificates_folder_the_cluster_port_is_plain_http`
 
 ---
 
@@ -9944,6 +10024,7 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
   - `tests/topic_stats.rs::backlog_stalled_and_idle_follow_the_configured_limits_and_the_clock`
   - `tests/topic_stats.rs::memory_pressure_means_most_of_the_topic_is_on_disk`
   - `tests/topic_stats.rs::group_stalled_fires_when_a_fifo_head_is_delivered_too_often_without_ack`
+  - `tests/topic_stats.rs::with_the_defaults_a_fifo_group_stuck_on_its_head_is_reported`
 
 ---
 
@@ -10278,6 +10359,27 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
   - `tests/gateway_sqs.rs::the_gateways_status_says_which_are_on_and_what_they_served`
 
 ---
+
+### UC-OPS-057
+
+**Case:** `operations.allowed-ips` does not include the IP of the orchestrator or of the load balancer that calls the probes  
+**Then:** `/health/live` and `/health/ready` of the operations port answer anyway; the other routes of the port get `403 ops.ip-not-allowed` (D76)  
+**Level:** I  
+**Tests:**
+  - `tests/operations.rs::the_operations_routes_only_accept_the_allowed_ips`
+
+---
+
+### UC-OPS-058
+
+**Case:** The topic and disk conditions with no configuration  
+**Then:** they come on with defaults (`backlog` 10000 messages or 15 min, `stalled` 5 min, `idle` 1 h, `group-stalled` 5 deliveries, `storage-pressure` 1 GB free), and `0` turns each off (D90)  
+**Level:** U, I  
+**Tests:**
+  - `src/config/tests.rs::the_conditions_have_thresholds_by_default_and_zero_turns_one_off`
+  - `tests/topic_stats.rs::with_the_defaults_a_fifo_group_stuck_on_its_head_is_reported`
+
+---
 ### UC-CLR-001
 
 **Case:** Every `/cluster/*` route only accepts whoever is in the member table (`403` `cluster.not-member`), except the four exceptions (UC-SEG-018).  
@@ -10383,11 +10485,10 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ### UC-CFG-005
 
-**Case:** `message.max-bytes` cannot exceed `message.hard-limit`, and `cluster.sync.stream.max-line-bytes` must fit the hard limit in base64 plus the envelope.  
+**Case:** `message.max-bytes` cannot exceed `message.hard-limit`.  
 **Level:** U  
 **Tests:**
   - `src/config/tests.rs::default_message_size_cannot_pass_the_hard_limit`
-  - `src/config/tests.rs::stream_line_limit_must_fit_the_hard_limit_in_base64`
 
 ---
 
@@ -10460,6 +10561,17 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Level:** U
 **Tests:**
   - `src/config/tests.rs::the_one_node_profile_needs_no_entry_address_and_relaxes_only_with_factor_one`
+
+---
+
+### UC-CFG-015
+
+**Case:** A configuration still sets a removed key (`mode`, `development.resume-on-start`, or one of the three that never had an effect: `cluster.sync.stream.max-line-bytes`, `cluster.sync.stream.idle-timeout`, `stats.topics.cache-ttl`)  
+**Then:** the node starts, with a warning in the log that names the keys  
+**Level:** U  
+**Tests:**
+  - `src/config/tests.rs::the_removed_development_parameters_only_warn`
+  - `src/config/tests.rs::the_keys_that_never_had_an_effect_are_ignored_with_a_warning`
 
 ---
 
@@ -11041,6 +11153,16 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
   - `tests/replication.rs::a_wall_clock_jump_does_not_expire_an_ack_waiting_for_its_commit`
   - `tests/chaos.rs::seed_1_keeps_the_guarantees`
   - `tests/chaos.rs::a_range_of_seeds_keeps_the_guarantees`
+
+---
+
+### UC-CHS-007
+
+**Case:** The register of an ack really expires on the owner (a pause longer than `write.pending.ttl` between the register and the commit: a long partition, a stopped process), and the owner moves the message to the dead-letter in the gap  
+**Then:** the late commit of the ack registers again without checking the receipt (the decision is final, PRB-075), but the register is refused with `message.not-found` because the message is in the dead-letter; the client does not get `204` for a message that is in the dead-letter (I5 of [37-guarantees.md](37-guarantees.md), PRB-085)  
+**Level:** C  
+**Tests:**
+  - `tests/replication.rs::an_ack_whose_register_expired_is_not_confirmed_when_the_message_went_to_the_dead_letter`
 
 ---
 

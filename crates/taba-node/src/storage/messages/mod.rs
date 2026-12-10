@@ -405,19 +405,37 @@ fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MessageMeta> {
 /// A topic's folder. Topic names are case-sensitive and the disk of Windows and macOS is not: each
 /// capital becomes `~` plus the lowercase (`Orders` → `~orders`).
 /// The `~` cannot be in a topic name (`A-Za-z0-9_-`), so the swap is not ambiguous.
+/// On Windows a name that is a reserved device (`con`, `nul`, `com1`...) cannot be a folder: it gets the mark `~_`,
+/// which no topic name produces (D80). The other systems keep the folder as it always was.
 pub fn dir_name(topic: &str) -> String {
-    let mut stem = String::with_capacity(topic.len());
+    let mut stem = String::with_capacity(topic.len() + 2);
     for c in topic.chars() {
         if c.is_ascii_uppercase() {
             stem.push('~');
         }
         stem.push(c.to_ascii_lowercase());
     }
+    if cfg!(windows) && is_windows_device(&stem) {
+        stem.insert_str(0, RESERVED_MARK);
+    }
     stem
+}
+
+/// The mark of the folder of a topic whose name is a reserved device of Windows.
+const RESERVED_MARK: &str = "~_";
+
+/// The names Windows reserves for devices, in any case: `con`, `prn`, `aux`, `nul`, `com0`-`com9` and `lpt0`-`lpt9`.
+fn is_windows_device(stem: &str) -> bool {
+    match stem.as_bytes() {
+        b"con" | b"prn" | b"aux" | b"nul" => true,
+        [b'c', b'o', b'm', digit] | [b'l', b'p', b't', digit] => digit.is_ascii_digit(),
+        _ => false,
+    }
 }
 
 /// The topic name of a folder (the inverse of `dir_name`); `None` if it is not one of our folders.
 fn topic_of_dir(dir: &str) -> Option<String> {
+    let dir = dir.strip_prefix(RESERVED_MARK).unwrap_or(dir);
     let mut topic = String::with_capacity(dir.len());
     let mut chars = dir.chars();
     while let Some(c) = chars.next() {
@@ -1304,6 +1322,34 @@ impl MessageStore {
             tx.commit().map_err(to_io)?;
         }
         disk.drop_legacy_file(&meta.id)
+    }
+
+    /// The FIFO queue's deduplication on disk (D89): the oldest row of `group` with the key `key` published after
+    /// `since_ms`, live or the short row of an acknowledged one, by the `messages_group_dedup` index.
+    pub fn find_dedup(
+        &self,
+        topic: &str,
+        group: &str,
+        key: &str,
+        since_ms: u64,
+    ) -> io::Result<Option<String>> {
+        let Some(disk) = self.disk(topic, false)? else {
+            return Ok(None);
+        };
+        disk.flush();
+        disk.read(|conn| {
+            conn.prepare_cached(
+                "SELECT id FROM messages WHERE group_id = ?1 AND deduplication_id = ?2 \
+                 AND published_at > ?3 ORDER BY id LIMIT 1",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_row(
+                    params![group, key, i64::try_from(since_ms).unwrap_or(i64::MAX)],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()
+            })
+        })
     }
 
     /// Deletes the short rows whose `delete_at` has passed, by the index, and returns how many.

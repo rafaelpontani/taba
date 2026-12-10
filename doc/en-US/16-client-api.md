@@ -200,7 +200,7 @@ Without a difference in the immutable fields, `recreate` is ignored; another val
 | `429` | `rate-limit.exceeded` | — |
 | `503` | `cluster.registration-failed`, `cluster.commit-timeout`, `cluster.node-syncing`, `cluster.quorum-unavailable` | As on `POST`. The route is idempotent: the connectors repeat the `PUT` after a `503`, with no special rule |
 
-**Limits** ([PRB-103, PRB-104, PRB-105](31-pending-items.md#declaring-a-topic-new-problems-and-limits)):
+**Limits** ([PRB-103, PRB-104, PRB-105](30-decisions.md#resolved-problems-prb)):
 
 - The emptiness of `recreate=if-empty` (and of `DELETE ?ifEmpty=true`) is checked on a best-effort basis: a publication that arrives between the count and the removal is lost with the topic.
 - Between the removal and the creation of a recreation, a publication or a consumption may get `404 topic.not-found`, and the `id` changes. If the creation fails after the removal, the topic stays removed: repeating the `PUT` creates it.
@@ -418,7 +418,7 @@ curl -s -X DELETE localhost:8080/topics/orders/messages
 
 **`PruneResult`**: `pruneId`, `removed` (messages removed, each counted **once**: the node that owns a message counts it, the replicas do not) and `nodes` (`nodeId` and `removed` of each).
 
-If any node fails: `503 cluster.prune-incomplete`, naming the nodes in the message and in `details`. The queue may then be empty on some nodes only; **repeating the call is safe**. A message published while the prune runs may survive it, and a node that is still synchronizing is not covered ([31-pending-items.md](31-pending-items.md)).
+If any node fails: `503 cluster.prune-incomplete`, naming the nodes in the message and in `details`. The queue may then be empty on some nodes only; **repeating the call is safe**. A message published while the prune runs may survive it. A node that is still synchronizing accepts its part and, at the end of the synchronization, removes again the messages from before the prune that the applied blocks and events brought back (PRB-058); what was published after the prune stays.
 
 Errors: `403` (`auth.forbidden` with `required: "manage"`, `auth.out-of-scope`), `404 topic.not-found`, `409 topic.wrong-type`, `429`, `503`.
 
@@ -457,7 +457,7 @@ Routes for **any valid token** (with authentication off, everyone). They show wh
 | `GET /health/live`, `GET /health/ready` | **none** | The same `HealthResponse` as on the operations port ([17-operations-api.md](17-operations-api.md)). They need no token because the probe of an orchestrator cannot send one |
 | `GET /metrics` | **any valid token** (no particular permission; `401` without one) | The Prometheus text of **the node that answers** (`Accept: application/openmetrics-text` asks for OpenMetrics), as `GET /nodes/{nodeId}/metrics` gives for a chosen node. `404 route.not-found` with `telemetry.prometheus.enabled` off |
 
-> **Metrics and authentication, by port.** `/metrics` has no authentication on the **operations port** (default 9090), which is the door for the collectors **inside** the infrastructure: Prometheus and Telegraf scrape `:9090/metrics` with no credentials. On the **client port** (default 8080, or the value of `api.port`) the same route asks for a token, because that port is reachable from outside. Point a collector that lives outside to the client port and give it a token (`Authorization: Bearer …`); point the ones inside to the operations port. A node in drain only validates the root token, so a plain token is refused on this route while the node drains (PRB-069); the operations port is not affected.
+> **Metrics and authentication, by port.** `/metrics` has no authentication on the **operations port** (default 9090), which is the door for the collectors **inside** the infrastructure: Prometheus and Telegraf scrape `:9090/metrics` with no credentials. On the **client port** (default 8080, or the value of `api.port`) the same route asks for a token, because that port is reachable from outside. Point a collector that lives outside to the client port and give it a token (`Authorization: Bearer …`); point the ones inside to the operations port. In drain the route still takes any valid token the node knows, because it describes the node itself and is never forwarded (PRB-069).
 
 ### Consolidated reads (`partial` and `missingNodes`)
 

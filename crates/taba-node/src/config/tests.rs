@@ -262,6 +262,7 @@ fn the_limits_of_the_excluded_log_have_defaults_and_invalid_values_stop_the_star
     assert_eq!(small.storage.excluded_max_bytes, 1024 * 1024);
 }
 
+/// UC: UC-CFG-015
 #[test]
 fn the_removed_development_parameters_only_warn() {
     let yaml =
@@ -318,23 +319,6 @@ fn default_message_size_cannot_pass_the_hard_limit() {
     assert!(
         problems(prod_with(&[("TABA_MESSAGE_HARD_LIMIT", "1MB")])).contains("message.hard-limit")
     );
-}
-
-/// UC: UC-CFG-005
-#[test]
-fn stream_line_limit_must_fit_the_hard_limit_in_base64() {
-    // 1 MB in base64 is 1_398_104 bytes, plus the envelope.
-    let base = [
-        ("TABA_MESSAGE_MAX_BYTES", "1MB"),
-        ("TABA_MESSAGE_HARD_LIMIT", "1MB"),
-    ];
-    let mut ok = base.to_vec();
-    ok.push(("TABA_CLUSTER_SYNC_STREAM_MAX_LINE_BYTES", "1500000"));
-    assert!(prod_with(&ok).is_ok());
-
-    let mut small = base.to_vec();
-    small.push(("TABA_CLUSTER_SYNC_STREAM_MAX_LINE_BYTES", "1MB"));
-    assert!(problems(prod_with(&small)).contains("max-line-bytes"));
 }
 
 /// UC: UC-CFG-008
@@ -865,29 +849,131 @@ fn there_is_only_one_write_quorum_parameter() {
     assert_eq!(quorum_keys, ["write.quorum"]);
 }
 
-/// UC: UC-STR-009
+/// The calls to the peers go out from the advertised IP by default; the operator can turn it off (PRB-051).
+/// UC: UC-SEG-022
 #[test]
-fn the_stream_line_limit_is_exactly_the_hard_limit_in_base64_plus_the_envelope() {
-    // `message.hard-limit` = 1MB (1_048_576 bytes) is 349_526 groups of 3 bytes = 1_398_104 in base64,
-    // plus the 4096 of the JSON envelope.
-    let needed = 1_398_104 + 4_096;
-    let with_line = |line: u64| {
-        let line = line.to_string();
-        prod_with(&[
-            ("TABA_MESSAGE_MAX_BYTES", "1MB"),
-            ("TABA_MESSAGE_HARD_LIMIT", "1MB"),
-            ("TABA_CLUSTER_SYNC_STREAM_MAX_LINE_BYTES", line.as_str()),
-        ])
+fn the_calls_go_out_from_the_advertised_ip_unless_turned_off() {
+    let env = |extra: &[(&str, &str)]| {
+        let mut vars = vec![("TABA_CLUSTER_ENTRY_ADDRESS", "lb:8081")];
+        vars.extend_from_slice(extra);
+        MapEnv(
+            vars.into_iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect(),
+        )
     };
-
-    assert!(with_line(needed).is_ok(), "the exact size fits");
-    assert!(with_line(needed * 4).is_ok());
-    let refused = problems(with_line(needed - 1));
     assert!(
-        refused.contains("cluster.sync.stream.max-line-bytes"),
-        "{refused}"
+        Config::parse(None, &env(&[]))
+            .unwrap()
+            .cluster
+            .outgoing_bind_advertised
     );
-    assert!(refused.contains(&needed.to_string()), "{refused}");
-    // The raw bytes of the hard limit are not enough: the base64 grows them by a third.
-    assert!(problems(with_line(1_048_576 + 4_096)).contains("max-line-bytes"));
+    let off = Config::parse(
+        None,
+        &env(&[("TABA_CLUSTER_OUTGOING_BIND_ADVERTISED", "false")]),
+    )
+    .unwrap();
+    assert!(!off.cluster.outgoing_bind_advertised);
+}
+
+/// The memory of the groups and of the deduplication keys has a ceiling by default (D88, D89); each can be changed.
+/// UC: UC-GRP-012, UC-FIF-055
+#[test]
+fn the_groups_and_the_deduplication_keys_have_a_ceiling_by_default() {
+    let single = |extra: &[(&str, &str)]| {
+        let mut vars = vec![("TABA_REPLICATION_FACTOR", "1")];
+        vars.extend_from_slice(extra);
+        MapEnv(
+            vars.into_iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect(),
+        )
+    };
+    let defaults = Config::parse(None, &single(&[])).unwrap();
+    assert_eq!(defaults.delivery.fair_max_groups, Some(100_000));
+    assert_eq!(defaults.fifo.dedup_index_max_entries, 1_000_000);
+    let set = Config::parse(
+        None,
+        &single(&[
+            ("TABA_DELIVERY_FAIR_MAX_GROUPS", "500"),
+            ("TABA_FIFO_DEDUP_INDEX_MAX_ENTRIES", "2000"),
+        ]),
+    )
+    .unwrap();
+    assert_eq!(set.delivery.fair_max_groups, Some(500));
+    assert_eq!(set.fifo.dedup_index_max_entries, 2000);
+}
+
+/// The conditions of a topic and of the disk come on by default, and zero turns each off (D90).
+/// UC: UC-OPS-058
+#[test]
+fn the_conditions_have_thresholds_by_default_and_zero_turns_one_off() {
+    use crate::engine::messages::stats::StatsRules;
+    let single = |extra: &[(&str, &str)]| {
+        let mut vars = vec![("TABA_REPLICATION_FACTOR", "1")];
+        vars.extend_from_slice(extra);
+        Config::parse(
+            None,
+            &MapEnv(
+                vars.into_iter()
+                    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                    .collect(),
+            ),
+        )
+        .unwrap()
+    };
+    let rules = StatsRules::from_config(&single(&[]));
+    assert_eq!(rules.backlog_depth, Some(10_000));
+    assert_eq!(rules.backlog_age_ms, Some(15 * 60_000));
+    assert_eq!(rules.group_stalled_deliveries, Some(5));
+    assert_eq!(rules.stalled_after_ms, Some(5 * 60_000));
+    assert_eq!(rules.idle_after_ms, Some(3_600_000));
+    assert_eq!(rules.disk_free_min, Some(1 << 30));
+    let off = StatsRules::from_config(&single(&[
+        ("TABA_STATS_TOPICS_BACKLOG_DEPTH", "0"),
+        ("TABA_STATS_TOPICS_BACKLOG_AGE", "0s"),
+        ("TABA_STATS_TOPICS_GROUP_STALLED_DELIVERIES", "0"),
+        ("TABA_STATS_TOPICS_STALLED_AFTER", "0s"),
+        ("TABA_STATS_TOPICS_IDLE_AFTER", "0s"),
+        ("TABA_STATS_DISK_FREE_MIN", "0"),
+    ]));
+    assert_eq!(off.backlog_depth, None);
+    assert_eq!(off.backlog_age_ms, None);
+    assert_eq!(off.group_stalled_deliveries, None);
+    assert_eq!(off.stalled_after_ms, None);
+    assert_eq!(off.idle_after_ms, None);
+    assert_eq!(off.disk_free_min, None);
+}
+
+/// The three keys that never had an effect are gone: a configuration that still sets them starts, with a warning.
+/// UC: UC-CFG-015
+#[test]
+fn the_keys_that_never_had_an_effect_are_ignored_with_a_warning() {
+    let config = Config::parse(
+        None,
+        &MapEnv(
+            [
+                ("TABA_REPLICATION_FACTOR", "1"),
+                ("TABA_CLUSTER_SYNC_STREAM_MAX_LINE_BYTES", "1MB"),
+                ("TABA_CLUSTER_SYNC_STREAM_IDLE_TIMEOUT", "30s"),
+                ("TABA_STATS_TOPICS_CACHE_TTL", "5s"),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .collect(),
+        ),
+    )
+    .unwrap();
+    let warning = config
+        .warnings
+        .iter()
+        .find(|w| w.contains("never had an effect"))
+        .expect("a warning names them");
+    for key in [
+        "cluster.sync.stream.max-line-bytes",
+        "cluster.sync.stream.idle-timeout",
+        "stats.topics.cache-ttl",
+    ] {
+        assert!(warning.contains(key), "{warning}");
+    }
 }

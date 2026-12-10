@@ -11,7 +11,7 @@ sources: [crates/taba-node/tests/uc_coverage.rs]
 
 > **Maintained by hand.** A case here **does not mean the behavior does not exist**: it means that **no test cites it** today. Some features already work (and appear in other documents as ✅) without proof per case; others are ⬜ planned. The cases with a test are in [26a-implemented-use-cases.md](26a-implemented-use-cases.md). This file is the English rendering of `doc/pt-BR/26b-casos-de-uso-planejados.md`: the codes, levels and test names are the same; "Fonte histórica" is rendered as "Historical source".
 
-**Scoreboard (2026-10-24):** **91** cases without a test, out of **862**. The cases marked "(pendente: D##)" depend on a question still open ([31-pending-items.md](31-pending-items.md)).
+**Scoreboard (2026-10-24):** **91** cases without a test, out of **862**. The cases marked "(pendente: D##)" depend on a choice still to make, with the task in the [roadmap](32-roadmap.md).
 
 Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. To close a case, cite it in a test (`/// UC: UC-XXX-NNN`) of the indicated level and regenerate ([26-use-cases.md](26-use-cases.md)).
 
@@ -990,7 +990,7 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ## Retired cases
 
-Codes are never reused: UC-DEF-001, UC-DEF-002, UC-DEF-003, UC-DEF-004, UC-DEF-005, UC-DEF-006, UC-DEF-007, UC-DEF-008, UC-OPS-008, UC-OPS-009, UC-OPS-010, UC-DRN-021, UC-DRN-022, UC-DRN-023, UC-DRN-024, UC-DRN-025, UC-DRN-026, UC-DRN-027, UC-DEV-001, UC-DEV-003, UC-DEV-004, UC-DEV-005, UC-DEV-010, UC-DEV-013, UC-RTN-011, UC-SEG-005, UC-ANE-011, UC-DEF-023, UC-ENT-007, UC-INV-032, UC-ING-025, UC-FRZ-008, UC-CNC-008, UC-SIN-024, UC-FWD-012, UC-DEV-006, UC-DEV-007, UC-DEV-008, UC-DEV-009, UC-CFG-007, UC-TOP-019, UC-OPS-027 (the development mode and the drain as save went away, [07-cluster.md](07-cluster.md), section 8; UC-TOP-019, because the FIFO queue accepts any `replication.factor`, [09-topics.md](09-topics.md); UC-OPS-027, because the route `GET /cluster/metrics/topics` does not exist, [18-cluster-api.md](18-cluster-api.md)).
+Codes are never reused: UC-DEF-001, UC-DEF-002, UC-DEF-003, UC-DEF-004, UC-DEF-005, UC-DEF-006, UC-DEF-007, UC-DEF-008, UC-OPS-008, UC-OPS-009, UC-OPS-010, UC-DRN-021, UC-DRN-022, UC-DRN-023, UC-DRN-024, UC-DRN-025, UC-DRN-026, UC-DRN-027, UC-DEV-001, UC-DEV-003, UC-DEV-004, UC-DEV-005, UC-DEV-010, UC-DEV-013, UC-RTN-011, UC-SEG-005, UC-ANE-011, UC-DEF-023, UC-ENT-007, UC-INV-032, UC-ING-025, UC-FRZ-008, UC-CNC-008, UC-SIN-024, UC-FWD-012, UC-DEV-006, UC-DEV-007, UC-DEV-008, UC-DEV-009, UC-CFG-007, UC-TOP-019, UC-OPS-027 (the development mode and the drain as save went away, [07-cluster.md](07-cluster.md), section 8; UC-TOP-019, because the FIFO queue accepts any `replication.factor`, [09-topics.md](09-topics.md); UC-OPS-027, because the route `GET /cluster/metrics/topics` does not exist, [18-cluster-api.md](18-cluster-api.md)), UC-STR-009.
 
 ## Sources and evidence
 

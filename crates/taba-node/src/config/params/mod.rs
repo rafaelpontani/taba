@@ -14,9 +14,24 @@ const fn p(key: &'static str, default: Option<&'static str>) -> Param {
     Param { key, default }
 }
 
-/// Keys that no longer exist (the development mode went away, doc 07, section 8): a file or an environment that
-/// still sets them keeps starting, with a warning, so an upgrade does not break a working configuration.
-pub const REMOVED: &[&str] = &["mode", "development.resume-on-start"];
+/// Keys that no longer exist: a file or an environment that still sets them keeps starting, with a warning, so an
+/// upgrade does not break a working configuration. The development mode went away (doc 07, section 8), and three keys
+/// never had an effect: the streams between nodes are read whole, one page at a time, bounded by
+/// `cluster.sync.stream.max-items` and `.max-bytes` and by the call's timeout, and `/stats/topics` has no cache.
+pub const REMOVED: &[&str] = &[
+    "mode",
+    "development.resume-on-start",
+    "cluster.sync.stream.max-line-bytes",
+    "cluster.sync.stream.idle-timeout",
+    "stats.topics.cache-ttl",
+];
+
+/// The removed keys that never had an effect (see [`REMOVED`]).
+pub const NEVER_USED: &[&str] = &[
+    "cluster.sync.stream.max-line-bytes",
+    "cluster.sync.stream.idle-timeout",
+    "stats.topics.cache-ttl",
+];
 
 /// The environment variable of a key: `TABA_` prefix, uppercase, `.` and `-` become `_`.
 pub fn env_name(key: &str) -> String {
@@ -88,6 +103,7 @@ pub static PARAMS: &[Param] = &[
     p("cluster.freezing.duration", None),
     p("cluster.entry-address", None),
     p("cluster.advertise-addresses", None),
+    p("cluster.outgoing.bind-advertised", Some("true")),
     p("cluster.first-node", Some("false")),
     p("cluster.restore.grace", Some("5m")),
     p("cluster.restore.strict", Some("false")),
@@ -102,8 +118,6 @@ pub static PARAMS: &[Param] = &[
     p("cluster.reunion.interval", None),
     p("cluster.sync.stream.max-items", None),
     p("cluster.sync.stream.max-bytes", None),
-    p("cluster.sync.stream.max-line-bytes", None),
-    p("cluster.sync.stream.idle-timeout", None),
     p("cluster.sync.range.size", None),
     p("cluster.sync.log.max-bytes", None),
     p("cluster.sync.timeout", None),
@@ -117,7 +131,7 @@ pub static PARAMS: &[Param] = &[
     p("delivery.max-messages.max", None),
     p("delivery.get.max-attempts", None),
     p("delivery.fair.ready-weight", Some("0.1")),
-    p("delivery.fair.max-groups", None),
+    p("delivery.fair.max-groups", Some("100000")),
     p("delivery.fair.normal-every", Some("10")),
     p("delivery.take.max-attempts", None),
     // Retention and dead-letter
@@ -127,7 +141,7 @@ pub static PARAMS: &[Param] = &[
     p("retention.sweep.interval", Some("60s")),
     // Filas FIFO
     p("fifo.dedup.window", Some("300s")),
-    p("fifo.dedup.index.max-entries", None),
+    p("fifo.dedup.index.max-entries", Some("1000000")),
     p("fifo.forward.max-attempts", None),
     // Volatile topics and distributors
     p("topics.volatile.idle-timeout.default", Some("600s")),
@@ -145,14 +159,13 @@ pub static PARAMS: &[Param] = &[
     p("telemetry.logs.format", Some("text")),
     p("telemetry.logs.events", Some("false")),
     p("stats.topics.top-groups", Some("10")),
-    p("stats.topics.cache-ttl", None),
-    p("stats.topics.backlog.depth", None),
-    p("stats.topics.backlog.age", None),
+    p("stats.topics.backlog.depth", Some("10000")),
+    p("stats.topics.backlog.age", Some("15m")),
     p("stats.topics.noisy-group-share", Some("50")),
-    p("stats.topics.group-stalled-deliveries", None),
-    p("stats.topics.stalled-after", None),
-    p("stats.topics.idle-after", None),
-    p("stats.disk.free-min", None),
+    p("stats.topics.group-stalled-deliveries", Some("5")),
+    p("stats.topics.stalled-after", Some("5m")),
+    p("stats.topics.idle-after", Some("1h")),
+    p("stats.disk.free-min", Some("1GB")),
     // Rate limits
     p("ratelimit.publish.rps", None),
     p("ratelimit.consume.rps", None),

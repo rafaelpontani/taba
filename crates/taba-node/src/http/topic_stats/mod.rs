@@ -9,7 +9,7 @@
 //! `partial: true` with `missingNodes` ([`super::consolidate`]). `scope=node` is this node's view only.
 //!
 //! The filter and the `limit` apply after measuring each topic, so `condition` finds the topics with a
-//! problem across the whole list. There is no cache (`stats.topics.cache-ttl` has no effect).
+//! problem across the whole list. There is no cache.
 
 mod raw;
 

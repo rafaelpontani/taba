@@ -181,7 +181,9 @@ Um nó que ainda não está íntegro (sincronizando, em drain ou em falha) pode 
 | Durante o desregistro | `409`; tente de novo quando for `drained` |
 | Depois da saída (`drained`) | O nó **entra como nó novo** (ID novo), refaz o bootstrap, faz antes a **recuperação de perdas**. `202` |
 
-Sair por drain **não** gera freezing. Pendência **D75**: se o drain pedido pela API estoura `drain.timeout`, o nó fica `draining` até alguém chamar `DELETE` ([31-pendencias.md](31-pendencias.md)).
+Sair por drain **não** gera freezing. Um drain **pedido pela API** que estoura o `drain.timeout` (memória não esvaziada, ou a saída não decidida a tempo) **volta sozinho a `active`**, com um log de erro e o que sobrou ainda em memória: o nó não fica fora da rotação sem progresso esperando um `DELETE` (D75). Uma saída que um par **recusa** deixa o nó em `draining`, com o erro no log, para o operador cancelar (`DELETE /node/drain`) ou pedir de novo. O drain por sinal encerra o processo mesmo assim.
+
+Em `draining` e `drained` o nó recusa também o ack e o `PUT visibility` quando não há outro nó para repassar (`503 cluster.node-draining`). Não há como atendê-los: o nó que saiu já não está na própria tabela, e os recibos que ele deu não sobrevivem ao fim do drain. Quando o nó volta (reinício ou `DELETE /node/drain`), a restauração da vida devolve a mensagem pronta, com um `receiptToken` novo, e ela é entregue de novo (PRB-005).
 
 ## 8. Tamanho do cluster e o perfil de um nó
 
@@ -280,6 +282,7 @@ Todo processo nasce com ID novo. É uma defesa: um nó que ficou fora do ar e de
 - Cada nó lê as pastas `_lives/<ID>` cujo `last_seen` está dentro da janela (10.3), tópico a tópico, e **envia** as mensagens ao primário do bloco no anel atual, **com o ID original** (`POST /cluster/topics/{topic}/messages/restore`, NDJSON). O nó que envia não decide nada.
 - O primário confere cada mensagem e a **descarta** se: o tópico foi excluído ou recriado com outro `topicId` (gravado em `topic_meta`); o `id` consta no seu log local; consta no log de **qualquer** nó presente (`POST …/messages/dead`, em lote por bloco, a **todos**, não só aos donos, porque os logs ficam nos nós e não no anel); ou o diário do S3 registra a remoção. S3 inacessível é evidência ausente: decide com as outras fontes e avisa. Cada dono lê o próprio log de novo **sob a mesma trava do tópico em que grava** (`Messages::apply_recovered`, resposta `Dead`): duas vidas guardam cópias da mesma mensagem, e a cópia de uma pode ser ativada, entregue e confirmada enquanto o lote da outra está entre a conferência e a gravação.
 - O resto é **ativado**: replicado aos donos atuais com o quórum, **em disco**, e fica disponível. Uma mensagem que está só na vida, dentro da janela e sem registro de exclusão, é ativada: era uma mensagem confirmada ou uma publicação que não alcançou o quórum, e entregá-la é aceitável em *at-least-once*. Se o primário já a tem (`Existing`), pula; o maior `deliveryCount` entre as cópias fica nos donos.
+- As **linhas curtas** da FIFO (o ack de uma mensagem confirmada, sem corpo) vão junto: não são conferidas contra os mortos (uma mensagem confirmada está morta por definição) e o primário as grava nos donos só para a deduplicação; a que já passou do `deleteAt` é descartada.
 - Invisibilidade e recibo são zerados (a mensagem volta pronta, com um `receiptToken` novo). Exclusão é um estado absorvente: se qualquer cópia diz morta, vale a morta.
 - O primário só confirma depois de gravar em disco e replicar com o quórum. Só então o nó de origem marca a mensagem como **enviada**, apagando a linha da pasta da vida; o que não foi confirmado é reenviado até `cluster.recovery.timeout`. Assim uma segunda queda não perde uma mensagem que estava salva.
 - Com o backup em S3 a passada tem um **último passo**, a varredura do bucket ([33-backup-s3.md](33-backup-s3.md)); o "terminei" do nó (10.8) a inclui.
@@ -325,13 +328,15 @@ Dois grupos de nós que subiram sem se alcançar assumem, cada um, o disco que t
 
 ## Limites conhecidos
 
-- **D99:** o voto quando o candidato avisou que entrou em falha ainda é provisório.
-- **D102:** `quorumAvailable` e `quorum-lost` não definem de quem é o ponto de vista.
-- **D109, D120:** constantes do canal e do transporte (10 s de validade de aviso, prazos de conexão) estão no código, não são parâmetros.
-- **PRB-005:** durante o drain o nó recusa **toda** chamada de cliente, inclusive ack: sem outro nó, o consumidor não confirma o que já recebeu.
-- **PRB-051:** o cluster reconhece quem chama pelo IP de origem, e o `Transport` não fixa o IP de saída: num nó com várias interfaces pode falhar.
+- **Voto de um candidato em falha (D99):** com `reason: node-failed`, o votante responde `yes` se o canal dele recebeu o `node-state failed` do candidato; senão confere se o alcança.
+- **`quorumAvailable` (D102):** é do ponto de vista de cada nó (ele e os pares com o canal conectado, contra `min(cluster.vote.min-voters, membros)`).
+- **Constantes fixas (D109, D120):** o aviso expira na fila de saída em 10 s; 3 respostas `not-member` seguidas levam o nó a conferir se foi excluído; a chamada do canal tem prazo de `2 × cluster.channel.keepalive.interval` (mínimo 500 ms); o transporte HTTP abre a conexão em 5 s, espera o handshake TLS por 10 s, para a porta do cluster em 10 s, guarda a conexão ociosa por 60 s, avisa da expiração do certificado de hora em hora e segue até 4 certificados intermediários. Não são parâmetros.
+- **Duas metades de um cluster de 4 nós (D182):** com `cluster.vote.min-voters` no padrão (2), cada metade de uma partição 2 + 2 pode excluir a outra; as duas aceitam escritas e o perdedor se reagrupa no reencontro (D181). Quem prefere consistência a disponibilidade põe ali a maioria da tabela (nenhuma metade escreve numa partição 2 + 2).
+- **Drain sem outro nó (D75.1):** o nó recusa o ack e o `PUT visibility`; a mensagem volta pronta, com um recibo novo, quando o nó volta (acima).
+- **IP de saída:** o cluster reconhece quem chama pelo IP de origem da conexão. Com `cluster.outgoing.bind-advertised` (padrão `true`), as chamadas saem do primeiro IP anunciado (`cluster.advertise-addresses` ou o descoberto) quando ele é desta máquina; um IP anunciado que não é local (atrás de NAT), ou a chave em `false`, deixa a escolha ao sistema, e o par pode responder `403 cluster.not-member` se a saída for por outro IP.
+- **Tabela divergente:** um participante que perdeu uma mudança de membros e fez o commit da seguinte sobre a tabela antiga percebe a divergência quando chega o quadro `membership` de uma mudança que ele nunca aplicou, e toma a tabela de versão mais alta dos membros (D244).
 
-Lista completa: [31-pendencias.md](31-pendencias.md).
+As tarefas abertas do cluster estão no [roadmap](32-roadmap.md#cluster-e-entrega).
 
 ## Fontes e provas
 

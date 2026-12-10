@@ -229,6 +229,8 @@ The FIFO queue does not duplicate repeated publications within a **window** (`fi
 - **Scope: the group.** Whoever checks is the group's primary. The same key in different groups is **not** a duplicate.
 - **Duplicate:** does not create a message; answers success with the `id` of the original and `duplicate: true`. The window counts from the instant of the original's ID. Two simultaneous publications with the same key are serialized.
 - **Ack is a logical delete:** for deduplication to hold for the **whole** window, the ack **does not delete the row**: it writes `deleteAt` (`ID instant + window`) and deletes only the **body** and the delivery metadata. The short row is replicated through the same paths and **swept** when `deleteAt` passes (`retention.sweep.interval`). These rows stay out of all lists and counts.
+- **Memory of the keys:** the primary keeps in memory up to `fifo.dedup.index.max-entries` keys of the window per topic (default 1,000,000). Above that the new key does not go into memory and, until its window passes, a key the memory does not have is looked up in the topic's messages (the ones in memory and the database, by the group and key index, where the short rows also are). Nothing is refused and no key is forgotten: only the lookup costs more (D89).
+- **Full restart:** the restoration of the lives also carries the short rows whose `deleteAt` has not passed, so the key of a message acknowledged before the restart still deduplicates ([07-cluster.md](07-cluster.md), section 10.6).
 
 > ⚠️ **Beware of the default key:** two legitimate, **identical** messages in the same group, within the window, silently become one. Whoever needs equal messages in sequence must send their own `deduplicationId`.
 

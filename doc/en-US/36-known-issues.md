@@ -11,7 +11,7 @@ sources: [AGENTS.md, docker/hang-hunt.sh, crates/taba-node/tests/common/cluster.
 
 > Read first: [25-testing.md](25-testing.md). The rules for handling intermittent tests are in [AGENTS.md](../../AGENTS.md).
 
-A known issue is an intermittent test or a problem found in the system that is not solved on the spot. Each one has a code `KI-NNN` (known issue), given in the order they were found: the code is never reused, a reopened issue keeps it, and it is the way to cite the issue in commits, pending items and decisions. The next free code is the one after the highest of [36a-known-issues.md](36a-known-issues.md) and [36f-known-issues.md](36f-known-issues.md).
+A known issue is an intermittent test or a problem found in the system that is not solved on the spot. Each one has a code `KI-NNN` (known issue), given in the order they were found: the code is never reused, a reopened issue keeps it, and it is the way to cite the issue in commits, the roadmap and the decisions. The next free code is the one after the highest of [36a-known-issues.md](36a-known-issues.md) and [36f-known-issues.md](36f-known-issues.md).
 
 ## Where they are
 

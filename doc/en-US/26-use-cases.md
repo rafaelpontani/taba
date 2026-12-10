@@ -67,7 +67,7 @@ The rule "every documented case has a test" **only fails with `TABA_UC_STRICT=1`
 | [26a](26a-implemented-use-cases.md) | Cases with at least one test, by area, with the level and the tests that prove them |
 | [26b](26b-planned-use-cases.md) | Cases **without a test**: what is left to prove |
 
-Both are **maintained by hand**, in both languages: a new case goes in as a card in the format of the others (in 26a if it has a test, in 26b if not), and a case that gets its first test moves from 26b to 26a. Codes are never reused. A case in 26b **does not mean the behavior does not exist**, only that **no test cites it**. Some have "(pendente: D##)" in the text: they depend on an open question ([31-pending-items.md](31-pending-items.md)).
+Both are **maintained by hand**, in both languages: a new case goes in as a card in the format of the others (in 26a if it has a test, in 26b if not), and a case that gets its first test moves from 26b to 26a. Codes are never reused. A case in 26b **does not mean the behavior does not exist**, only that **no test cites it**. Some have "(pendente: D##)" in the text: they depend on a choice still to make, with the task in the [roadmap](32-roadmap.md).
 
 ## The areas (38)
 
@@ -133,7 +133,7 @@ Both are **maintained by hand**, in both languages: a new case goes in as a card
 ## Assumptions and limits of the catalogue
 
 - Parameters with no fixed value in the original design documents ("To be defined") **have no default fixed by the tests**: the tests configure the value they need.
-- Cases that depend on an open pending item (D68, D70.1, D70.2: connectors) are marked **(pendente: D##)**: the expected result may change when the question is decided.
+- A case that depends on a choice still to make is marked **(pendente: D##)**, with the code of the task in the [roadmap](32-roadmap.md): the expected result may change when it is decided.
 - The names of routes, fields and codes follow [15](15-api-overview.md) to [19](19-errors-and-limits.md) and the OpenAPI documents (`openapi/`), which `tests/openapi.rs` checks against real responses.
 - The cases **do not cover performance** (no benchmark) nor the wording of the descriptions in the OpenAPI documents (what is tested is that they list the routes the node has and that real answers match their schemas).
 

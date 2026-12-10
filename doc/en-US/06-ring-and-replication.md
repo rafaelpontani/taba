@@ -74,8 +74,8 @@ With a single node, the ring has one node, which is primary of all the blocks. `
 
 ## Known limits
 
-- **PRB-039:** listing the IDs of a block reads the rows by position range, but scans the in-memory map of the whole topic at each chunk — cost proportional to the topic, not to the block ([31-pending-items.md](31-pending-items.md)).
-- **D93:** the position computation and the `BlockId` format were fixed in the implementation; the formal decision has not been recorded yet.
+- **PRB-039:** listing the IDs of a block reads the rows by position range, but scans the in-memory map of the whole topic at each chunk — cost proportional to the topic, not to the block ([roadmap](32-roadmap.md)).
+- **D93 (decided):** position = the first 8 bytes of the SHA-256 of the key; virtual node `<nodeId>#<i>`; block = the arc that ends at a virtual node, with `{id}` its position in 16 hexadecimal digits. The blocks change when the cluster changes (they are not fixed ranges of the hash space).
 
 ## Sources and evidence
 

@@ -577,3 +577,42 @@ async fn an_unregistration_removes_the_member_and_shrinks_the_ring() {
     assert_eq!(membership.ring().node_count(), 2);
     cluster.shutdown().await;
 }
+
+/// A member change registered and not committed yet does not expire when the wall clock jumps past
+/// `write.pending.ttl`: the deadline is counted on the monotonic clock, like the registers of the
+/// messages (D245, PRB-114).
+/// UC: UC-ING-038
+#[tokio::test]
+async fn a_pending_member_change_does_not_expire_when_the_wall_clock_jumps() {
+    let cluster = TestCluster::start(3).await;
+    let service = cluster
+        .node(1)
+        .node
+        .cluster()
+        .expect("cluster node")
+        .clone();
+    let membership = service.membership();
+    let before = membership.version().unwrap();
+    let operation = id::new_at(1_791_288_000_000);
+    let ghost = Member {
+        node_id: "ghost".to_owned(),
+        addresses: vec!["10.0.0.250".to_owned()],
+        port: 1,
+        state: MemberState::Active,
+    };
+    membership
+        .register(&operation, taba_node::cluster::members::Change::Add(ghost))
+        .unwrap();
+
+    cluster.clock.jump(std::time::Duration::from_secs(3600));
+
+    assert!(
+        membership.has_pending(),
+        "the jump of the wall clock did not expire the change"
+    );
+    let table = membership
+        .commit(&operation, service.clock().now())
+        .expect("the commit finds the pending change");
+    assert_eq!(table.version, before + 1);
+    cluster.shutdown().await;
+}

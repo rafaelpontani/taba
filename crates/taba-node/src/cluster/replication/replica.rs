@@ -166,11 +166,13 @@ pub(super) struct RegisterItem {
 /// What a register checks before it stays, as in its single call.
 #[derive(Clone)]
 enum Check {
-    Nothing,
     /// The publication: the topic stores messages, and an `id` that already exists only passes with the same content.
     Publish(Bytes),
     /// The delivery or the change of deadline (the `receiptToken`), and the ack.
     Visibility(VisibilityCheck, String),
+    /// The register of an ack the coordinator already decided, sent again because this node lost the first: no
+    /// receipt (PRB-075), but not a message that went to the dead-letter in the meantime (PRB-085).
+    DecidedAck,
 }
 
 impl Check {
@@ -182,9 +184,9 @@ impl Check {
         id: &str,
     ) -> Result<(), TabaError> {
         match self {
-            Check::Nothing => Ok(()),
             Check::Publish(body) => check_publish(messages, topics, topic, id, body),
             Check::Visibility(check, token) => messages.check_visibility(topic, id, *check, token),
+            Check::DecidedAck => messages.check_decided_ack(topic, id),
         }
     }
 }
@@ -555,7 +557,7 @@ impl Replica {
                 operation_id: request.operation_id,
                 // A discard has no receipt: it is the primary of the group dropping a duplicate (doc 07, section 10.9).
                 check: if request.discard {
-                    Check::Nothing
+                    Check::DecidedAck
                 } else {
                     Check::Visibility(VisibilityCheck::Receipt, request.receipt_token)
                 },
@@ -604,9 +606,9 @@ impl Replica {
         let mut heavy = Vec::new();
         for (index, operation_id, topic, id, check) in checks {
             let light = match &check {
-                Check::Nothing => true,
                 Check::Publish(body) => self.messages.publish_is_light(&topic, body.len() as u64),
                 Check::Visibility(..) => self.messages.is_in_memory(&topic, &id),
+                Check::DecidedAck => false,
             };
             if light {
                 // The check only reads memory: right here, without a blocking thread.
@@ -1081,8 +1083,13 @@ impl Replica {
                 );
                 // A discard has no receipt: it is the group's primary dropping a duplicate (doc 07, section 10.9).
                 let checking = async {
-                    if !checked || request.discard {
+                    if !checked {
                         return Ok(());
+                    }
+                    if request.discard {
+                        return self
+                            .blocking(move |messages, _| messages.check_decided_ack(&t, &i))
+                            .await;
                     }
                     if self.messages.is_in_memory(&t, &i) {
                         return self.messages.check_visibility(

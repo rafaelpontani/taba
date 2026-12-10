@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::core::clock::{Clock, SystemClock};
 use crate::core::ring::Ring;
 use crate::telemetry::EVENT_TARGET;
 
@@ -142,7 +143,9 @@ enum Finished {
 struct Pending {
     operation_id: String,
     change: Change,
-    registered_at: SystemTime,
+    /// When it was registered, on the monotonic clock (`Clock::elapsed`, PRB-114): a jump of the wall clock
+    /// does not expire it, like the registers of the messages (D245).
+    registered_at: Duration,
     /// This node is the one coordinating the change (and not just a participant in it).
     coordinated: bool,
 }
@@ -164,12 +167,20 @@ struct Inner {
     /// The effected changes that arrived through the channel before the version prior to them, by version
     /// (`operationId` and change). In memory only, up to [`HELD_LIMIT`].
     held: std::collections::BTreeMap<u64, (String, Change)>,
+    /// The version of the table the node received whole (the first node's or the join's): the changes up
+    /// to it were never applied here one by one, and their frames are not a divergence.
+    installed_version: u64,
+    /// The highest version of a frame that showed this table diverged from the peers' (D244): a change
+    /// at a version the table has that it never applied, or one that does not fit it. Taken by the
+    /// service, which fetches the table from a peer.
+    divergence: Option<u64>,
 }
 
 /// A node's member table, with the pending change and the ring derived from it.
-#[derive(Debug)]
 pub struct Membership {
     inner: Mutex<Inner>,
+    /// The monotonic clock that counts `write.pending.ttl`.
+    clock: Arc<dyn Clock>,
     /// `write.pending.ttl`: after it a register with neither commit nor rollback disappears by itself.
     pending_ttl: Duration,
     virtual_nodes: u32,
@@ -177,14 +188,33 @@ pub struct Membership {
     node: OnceLock<String>,
 }
 
+impl std::fmt::Debug for Membership {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Membership")
+            .field("inner", &self.inner)
+            .field("pending_ttl", &self.pending_ttl)
+            .field("virtual_nodes", &self.virtual_nodes)
+            .field("node", &self.node)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Membership {
     pub fn new(pending_ttl: Duration, virtual_nodes: u32) -> Self {
         Self {
             inner: Mutex::new(Inner::default()),
+            clock: Arc::new(SystemClock),
             pending_ttl,
             virtual_nodes,
             node: OnceLock::new(),
         }
+    }
+
+    /// The clock whose monotonic reading counts `write.pending.ttl` (the node's, so the tests control it).
+    #[must_use]
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// The node that keeps this table (its ID never changes): it names the diagnostic events.
@@ -217,9 +247,28 @@ impl Membership {
                 .entry(node.node_id)
                 .or_insert(UNIX_EPOCH + Duration::from_millis(node.frozen_at));
         }
+        inner.installed_version = table.version;
         inner.table = Some(table);
         inner.pending = None;
+        inner.divergence = None;
         self.rebuild_ring(&mut inner);
+    }
+
+    /// The version of a frame that showed this table diverged from the peers' (D244), once: the service
+    /// fetches the table from a peer that has at least that version.
+    pub fn take_divergence(&self) -> Option<u64> {
+        self.lock().divergence.take()
+    }
+
+    fn diverged(&self, inner: &mut Inner, operation_id: &str, version: u64, why: &str) {
+        inner.divergence = Some(inner.divergence.map_or(version, |v| v.max(version)));
+        tracing::warn!(target: EVENT_TARGET, {
+            "event.name" = "taba.members.diverged",
+            node = self.node.get().map_or("", String::as_str),
+            operation_id = %operation_id,
+            version,
+            reason = why,
+        }, "the member table diverged from the peers'");
     }
 
     /// Forgets the table (the node goes back to being new).
@@ -436,17 +485,18 @@ impl Membership {
     }
 
     /// Is there a pending change (and not yet expired)?
-    pub fn has_pending(&self, now: SystemTime) -> bool {
+    pub fn has_pending(&self) -> bool {
         let mut inner = self.lock();
-        self.drop_expired(&mut inner, now);
+        self.drop_expired(&mut inner);
         inner.pending.is_some()
     }
 
-    fn drop_expired(&self, inner: &mut Inner, now: SystemTime) {
-        let expired = inner.pending.as_ref().is_some_and(|p| {
-            now.duration_since(p.registered_at)
-                .is_ok_and(|age| age >= self.pending_ttl)
-        });
+    fn drop_expired(&self, inner: &mut Inner) {
+        let now = self.clock.elapsed();
+        let expired = inner
+            .pending
+            .as_ref()
+            .is_some_and(|p| now.saturating_sub(p.registered_at) >= self.pending_ttl);
         if expired {
             inner.pending = None;
         }
@@ -472,13 +522,8 @@ impl Membership {
     /// nothing. If the pending one is one **this node coordinates** and the one arriving has the lower `operationId` (the
     /// oldest), this node yields: discards its own and accepts the other, so two simultaneous
     /// coordinators always have a winner (D94).
-    pub fn register(
-        &self,
-        operation_id: &str,
-        change: Change,
-        now: SystemTime,
-    ) -> Result<(), MembershipError> {
-        self.register_as(operation_id, change, now, false)
+    pub fn register(&self, operation_id: &str, change: Change) -> Result<(), MembershipError> {
+        self.register_as(operation_id, change, false)
     }
 
     /// Phase 1 of whoever coordinates the change.
@@ -486,9 +531,8 @@ impl Membership {
         &self,
         operation_id: &str,
         change: Change,
-        now: SystemTime,
     ) -> Result<(), MembershipError> {
-        self.register_as(operation_id, change, now, true)
+        self.register_as(operation_id, change, true)
     }
 
     /// Is the change with that `operationId` still pending here? Whoever coordinates checks before the
@@ -504,11 +548,10 @@ impl Membership {
         &self,
         operation_id: &str,
         change: Change,
-        now: SystemTime,
         coordinated: bool,
     ) -> Result<(), MembershipError> {
         let mut inner = self.lock();
-        self.drop_expired(&mut inner, now);
+        self.drop_expired(&mut inner);
         if let Some(pending) = &inner.pending {
             if pending.operation_id == operation_id {
                 return Ok(());
@@ -548,7 +591,7 @@ impl Membership {
         inner.pending = Some(Pending {
             operation_id: operation_id.to_owned(),
             change,
-            registered_at: now,
+            registered_at: self.clock.elapsed(),
             coordinated,
         });
         Ok(())
@@ -571,7 +614,7 @@ impl Membership {
         now: SystemTime,
     ) -> Result<MemberTable, MembershipError> {
         let mut inner = self.lock();
-        self.drop_expired(&mut inner, now);
+        self.drop_expired(&mut inner);
         let matches = inner
             .pending
             .as_ref()
@@ -684,6 +727,13 @@ impl Membership {
             return Vec::new();
         };
         if version <= current {
+            // A change at a version the table has: applied here (by the commit or a frame) or part of the
+            // table received whole. Otherwise this table reached that version by another path (D244).
+            let known = Self::finished(&inner, operation_id) == Some(Finished::Committed)
+                || version <= inner.installed_version;
+            if !known {
+                self.diverged(&mut inner, operation_id, version, "unknown-change");
+            }
             return Vec::new();
         }
         inner
@@ -717,6 +767,7 @@ impl Membership {
             });
             if !fits {
                 tracing::warn!(node = self.node.get().map_or("", String::as_str), %operation_id, version = current + 1, ?change, "member change that does not fit the table: ignored");
+                self.diverged(inner, &operation_id, current + 1, "does-not-fit");
                 continue;
             }
             let Ok(table) = self.apply_change(inner, change.clone(), now) else {
@@ -736,9 +787,9 @@ impl Membership {
     }
 
     /// Discards the pending change (only before the commit).
-    pub fn rollback(&self, operation_id: &str, now: SystemTime) -> Result<(), MembershipError> {
+    pub fn rollback(&self, operation_id: &str) -> Result<(), MembershipError> {
         let mut inner = self.lock();
-        self.drop_expired(&mut inner, now);
+        self.drop_expired(&mut inner);
         let matches = inner
             .pending
             .as_ref()

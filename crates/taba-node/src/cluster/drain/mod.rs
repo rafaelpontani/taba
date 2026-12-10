@@ -63,6 +63,17 @@ pub enum Cancelled {
     Returned(DrainStatus),
 }
 
+/// How a drain run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ended {
+    /// It reached `drained` (or was cancelled).
+    Done,
+    /// `drain.timeout` ran out first, or the memory could not be emptied: an API drain goes back to `active` (D75).
+    OutOfTime,
+    /// A peer refused the leave: the node stays in `draining` for the operator to cancel or repeat it.
+    LeaveRefused,
+}
+
 /// The drain in progress or completed.
 struct Run {
     trigger: Trigger,
@@ -174,7 +185,11 @@ impl DrainController {
             None => return Started::AlreadyDraining(self.status()),
         };
         let this = self.clone();
-        tokio::spawn(async move { this.run_drain(stop).await });
+        tokio::spawn(async move {
+            if this.clone().run_drain(stop.clone()).await == Ended::OutOfTime {
+                this.give_up_if_unfinished(&stop);
+            }
+        });
         Started::Started(self.status())
     }
 
@@ -203,7 +218,7 @@ impl DrainController {
     }
 
     /// Empties memory and, if it worked, marks the save and moves to `drained`.
-    async fn run_drain(self: Arc<Self>, stop: Arc<AtomicBool>) {
+    async fn run_drain(self: Arc<Self>, stop: Arc<AtomicBool>) -> Ended {
         let deadline = Instant::now() + self.timeout;
         let messages = self.messages.clone();
         let flag = stop.clone();
@@ -215,7 +230,7 @@ impl DrainController {
             Ok(report) => report,
             Err(e) => {
                 tracing::error!(error = %e, "the drain failed");
-                return;
+                return Ended::OutOfTime;
             }
         };
         // With all memory on disk, everything goes to S3 **before** the node leaves the cluster: after
@@ -279,16 +294,19 @@ impl DrainController {
                 Ok(Err(e)) if e.code == ErrorCode::ClusterCommitTimeout => {}
                 Ok(Err(e)) => {
                     tracing::error!(error = %e, "the drain could not leave the cluster: the node stays in draining");
-                    return;
+                    return Ended::LeaveRefused;
                 }
                 Err(_) => {
-                    tracing::error!(
-                        "drain.timeout ran out before the node left the cluster: the node stays in draining"
-                    );
-                    return;
+                    tracing::error!("drain.timeout ran out before the node left the cluster");
+                    return Ended::OutOfTime;
                 }
             }
         }
+        let ended = if report.remaining > 0 {
+            Ended::OutOfTime
+        } else {
+            Ended::Done
+        };
         self.finish(&stop, report.moved, report.failed, report.remaining);
         // Left cleanly: the heartbeat in the bucket disappears too (whoever watches does not wait for the death deadline).
         if self.shared.drain_state() == DrainState::Drained
@@ -296,6 +314,7 @@ impl DrainController {
         {
             backup.leave().await;
         }
+        ended
     }
 
     fn finish(&self, stop: &Arc<AtomicBool>, moved: u64, failed: u64, remaining: u64) {
@@ -318,6 +337,35 @@ impl DrainController {
         self.shared
             .transition_drain(DrainState::Draining, DrainState::Drained);
         tracing::info!(moved, "drain completed: all memory is on disk");
+    }
+
+    /// A drain the API asked for whose `drain.timeout` ran out (memory not emptied in time, or the leave not decided
+    /// in time) goes back to `active` by itself instead of leaving the node out of rotation waiting for an operator
+    /// (D75); what is still in memory stays there. Not after a cancel, a newer drain or a stop by signal.
+    fn give_up_if_unfinished(&self, stop: &Arc<AtomicBool>) {
+        let mut run = self.run();
+        let current = run.as_ref().is_some_and(|r| Arc::ptr_eq(&r.stop, stop));
+        if !current
+            || stop.load(Ordering::Relaxed)
+            || self.stopping.load(Ordering::Relaxed)
+            || self.shared.drain_state() != DrainState::Draining
+        {
+            return;
+        }
+        run.take();
+        self.messages.cancel_drain();
+        self.shared.set_drain_state(DrainState::Active);
+        drop(run);
+        tracing::error!(
+            pending = self.messages.pending(),
+            "the drain did not finish: the node went back to active"
+        );
+        if let Some(signals) = self.signals() {
+            signals.announce_active();
+        }
+        if let Some(backup) = self.backup.get() {
+            backup.resume_beating();
+        }
     }
 
     /// `DELETE /node/drain`: cancels the drain (or, after leaving, comes back). Without a cluster there is no

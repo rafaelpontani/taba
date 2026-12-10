@@ -328,13 +328,14 @@ impl StatsRules {
         let s = &config.stats;
         Self {
             top_groups: s.topics_top_groups as usize,
-            backlog_depth: s.topics_backlog_depth,
-            backlog_age_ms: s.topics_backlog_age.map(millis),
+            // A value of zero turns the condition off (D90).
+            backlog_depth: s.topics_backlog_depth.filter(|n| *n > 0),
+            backlog_age_ms: s.topics_backlog_age.map(millis).filter(|ms| *ms > 0),
             noisy_group_share: s.topics_noisy_group_share,
-            group_stalled_deliveries: s.topics_group_stalled_deliveries,
-            stalled_after_ms: s.topics_stalled_after.map(millis),
-            idle_after_ms: s.topics_idle_after.map(millis),
-            disk_free_min: s.disk_free_min,
+            group_stalled_deliveries: s.topics_group_stalled_deliveries.filter(|n| *n > 0),
+            stalled_after_ms: s.topics_stalled_after.map(millis).filter(|ms| *ms > 0),
+            idle_after_ms: s.topics_idle_after.map(millis).filter(|ms| *ms > 0),
+            disk_free_min: s.disk_free_min.filter(|n| *n > 0),
         }
     }
 }

@@ -732,14 +732,7 @@ async fn a_message_past_its_ttl_cannot_be_acked_or_extended() {
     let m = one_delivered(&node, 600).await;
     node.clock.advance(Duration::from_secs(61));
 
-    // The sweeper deletes the expired message (it runs every second); until then it is still there.
-    common::cluster::eventually_async("the sweeper to delete the expired message", || async {
-        set_visibility(&node, &m, json!({ "visibilityTimeout": 5 }))
-            .await
-            .status()
-            == 404
-    })
-    .await;
+    // Past the `ttl` the message is gone at once, whether or not the sweep deleted it yet (PRB-068).
     let response = set_visibility(&node, &m, json!({ "visibilityTimeout": 5 })).await;
     assert_eq!(error_code(response, 404).await, "message.not-found");
     let response = ack(&node, &m).await;

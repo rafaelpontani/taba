@@ -194,5 +194,5 @@ O que o mantenedor cria está em [27-ci-cd.md](27-ci-cd.md#provider-terraform).
 ## Fontes e provas
 
 - `connectors/terraform/internal/provider/` (provider, recursos, data sources), `connectors/terraform/scripts/` (testes, empacotamento, publicação), `connectors/go/tokens.go` e `connectors/go/transport.go` (tokens e `RetryMaxWait`), os jobs `connector-terraform`, `terraform-provider` e `terraform-registry` de `.github/workflows/`.
-- Decisões D210, D211, D215, D216, D218 a D221 em [30-decisoes.md](30-decisoes.md); problemas PRB-103, PRB-104, PRB-106, PRB-107 e PRB-109 em [31-pendencias.md](31-pendencias.md).
+- Decisões D210, D211, D215, D216, D218 a D221 em [30-decisoes.md](30-decisoes.md); limites PRB-103, PRB-104, PRB-106 e PRB-107 em [30-decisoes.md](30-decisoes.md#problemas-resolvidos-prb); a tarefa PRB-109 no [roadmap](32-roadmap.md).
 - Casos de uso `UC-IAC-001` a `UC-IAC-023` em [26a](26a-casos-de-uso-implementados.md), e `UC-CNT-044` (tokens no conector Go).

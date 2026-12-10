@@ -2940,3 +2940,41 @@ async fn a_get_after_the_final_deletion_is_not_found_or_recreates_an_empty_queue
     let recreated = h.topics.volatile_queues().remove(0);
     assert_ne!(recreated.id, old.id);
 }
+
+/// UC: UC-FIF-055
+#[tokio::test]
+async fn above_the_ceiling_the_deduplication_keys_are_looked_up_in_the_topic_and_none_is_lost() {
+    // D89: the map in memory stops at `fifo.dedup.index.max-entries`; a key left out is still found, in memory
+    // or in the database (the short row of an acknowledged one), until its window passes.
+    let h = harness_with(&[("TABA_FIFO_DEDUP_INDEX_MAX_ENTRIES", "2")]);
+    h.topics.create(fifo("f")).await.unwrap();
+    let (a, _) = fifo_publish(&h, "f", "g1", Some("a"), "1");
+    let (b, _) = fifo_publish(&h, "f", "g2", Some("b"), "2");
+    let (c, _) = fifo_publish(&h, "f", "g3", Some("c"), "3");
+    let keys_in_memory = || lock(&h.messages.state_of("f")).dedup.len();
+    assert_eq!(keys_in_memory(), 2, "the map stops at the ceiling");
+
+    // The key left out is found among the messages in memory.
+    assert_eq!(
+        fifo_publish(&h, "f", "g3", Some("c"), "3"),
+        (c.clone(), Some(true))
+    );
+    // Acknowledged, it is the short row on disk that finds it.
+    let delivered = fifo_get(&h, "f", "10").await;
+    let third = delivered.iter().find(|m| m.id == c).unwrap();
+    ack(&h, "f", third);
+    assert_eq!(
+        fifo_publish(&h, "f", "g3", Some("c"), "3"),
+        (c.clone(), Some(true))
+    );
+    // The keys in memory still deduplicate as before.
+    assert_eq!(fifo_publish(&h, "f", "g1", Some("a"), "1"), (a, Some(true)));
+    assert_eq!(fifo_publish(&h, "f", "g2", Some("b"), "2"), (b, Some(true)));
+    assert_eq!(keys_in_memory(), 2);
+
+    // After the window the key is new again.
+    h.clock.advance(Duration::from_secs(301));
+    let (again, duplicate) = fifo_publish(&h, "f", "g3", Some("c"), "3");
+    assert_eq!(duplicate, Some(false));
+    assert_ne!(again, c);
+}

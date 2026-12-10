@@ -433,7 +433,8 @@ impl ClusterService {
         rules: ClusterRules,
         cancel: CancellationToken,
     ) -> Arc<Self> {
-        let membership = Membership::new(rules.pending_ttl, rules.virtual_nodes);
+        let membership =
+            Membership::new(rules.pending_ttl, rules.virtual_nodes).with_clock(clock.clone());
         membership.set_node(&local.node_id);
         Arc::new(Self {
             local: RwLock::new(local),
@@ -644,7 +645,12 @@ impl ClusterService {
 
     /// A member change already effected that a peer said through the channel (D126): this node lost its
     /// register or commit and applies it now, in version order.
-    pub(crate) fn learn_membership(&self, operation_id: &str, version: u64, change: Change) {
+    pub(crate) fn learn_membership(
+        self: &Arc<Self>,
+        operation_id: &str,
+        version: u64,
+        change: Change,
+    ) {
         let me = self.node_id();
         if let Change::Remove { node_id } | Change::Exclude { node_id } = &change
             && *node_id == me
@@ -656,6 +662,69 @@ impl ClusterService {
             .membership
             .learn(operation_id, version, change, self.now());
         self.after_learning(applied);
+        self.repair_divergence();
+    }
+
+    /// A frame showed that this table diverged from the peers' (D244: a participant that missed a change
+    /// commits the next one over its old table, with the same version and other members). The node takes
+    /// the table of a member that has at least the frame's version: the highest one among those that answer.
+    fn repair_divergence(self: &Arc<Self>) {
+        let Some(version) = self.membership.take_divergence() else {
+            return;
+        };
+        let service = self.clone();
+        tokio::spawn(async move { service.fetch_table(version).await });
+    }
+
+    async fn fetch_table(self: &Arc<Self>, version: u64) {
+        let me = self.node_id();
+        let Some(mine) = self.membership.table() else {
+            return;
+        };
+        let mut best: Option<MemberTable> = None;
+        for member in mine.members.iter().filter(|m| m.node_id != me) {
+            if let Ok(Response::Members(theirs)) = self
+                .call_peer(member, Request::ListNodes, self.rules.call_timeout)
+                .await
+                && theirs.version >= version
+                && best.as_ref().is_none_or(|b| theirs.version > b.version)
+            {
+                best = Some(theirs);
+            }
+        }
+        let Some(theirs) = best else {
+            tracing::warn!(node_id = %me, version, "the member table diverged and no peer has it at that version");
+            return;
+        };
+        if theirs.member(&me).is_none() {
+            // The peers no longer have this node: the exclusion rule handles it.
+            return;
+        }
+        let Some(current) = self.membership.table() else {
+            return;
+        };
+        let same = |a: &MemberTable, b: &MemberTable| {
+            a.version == b.version
+                && a.members
+                    .iter()
+                    .map(|m| &m.node_id)
+                    .eq(b.members.iter().map(|m| &m.node_id))
+        };
+        if current.version > theirs.version || same(&current, &theirs) {
+            return;
+        }
+        tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+            "event.name" = "taba.members.repaired",
+            node = %me,
+            from_version = current.version,
+            version = theirs.version,
+        }, "the member table was replaced by a peer's");
+        tracing::warn!(node_id = %me, from = current.version, to = theirs.version, "the member table diverged from the peers': took a peer's");
+        self.membership.install(theirs);
+        self.membership_changed();
+        if let Some(replication) = self.replication.get() {
+            replication.channels.sync_members();
+        }
     }
 
     /// A definition a peer said through the channel (D127): applies in the background, by the rule of
@@ -669,9 +738,10 @@ impl ClusterService {
 
     /// Applies the stored changes that became the next ones (the normal commit may have
     /// advanced the version while they waited).
-    fn settle_membership(&self) {
+    fn settle_membership(self: &Arc<Self>) {
         let applied = self.membership.learn_held(self.now());
         self.after_learning(applied);
+        self.repair_divergence();
     }
 
     fn after_learning(&self, applied: Vec<(String, u64, Change)>) {
@@ -953,7 +1023,7 @@ impl ClusterService {
                 self.refuse_while_busy(None)?;
                 let id = request.operation_id.clone();
                 let change = Change::Add(request.node);
-                let result = self.membership.register(&id, change.clone(), self.now());
+                let result = self.membership.register(&id, change.clone());
                 self.count_change(
                     Some(&change),
                     "register",
@@ -976,7 +1046,7 @@ impl ClusterService {
                         node_id: request.node_id,
                     },
                 };
-                let result = self.membership.register(&id, change.clone(), self.now());
+                let result = self.membership.register(&id, change.clone());
                 self.count_change(
                     Some(&change),
                     "register",
@@ -1020,7 +1090,7 @@ impl ClusterService {
                 request.validate()?;
                 self.require_member(caller)?;
                 let change = self.membership.pending_change(&request.operation_id);
-                let result = self.membership.rollback(&request.operation_id, self.now());
+                let result = self.membership.rollback(&request.operation_id);
                 self.count_change(
                     change.as_ref(),
                     "rollback",
@@ -1275,9 +1345,9 @@ impl ClusterService {
 
         // Phase 1: the register on all nodes, this one included.
         let change = Change::Add(node.clone());
-        if let Err(e) =
-            self.membership
-                .register_coordinating(&operation_id, change.clone(), self.now())
+        if let Err(e) = self
+            .membership
+            .register_coordinating(&operation_id, change.clone())
         {
             self.count_change(Some(&change), "register", "failed");
             tracing::warn!(node_id = %node.node_id, error = ?e, "join refused on this node");
@@ -1438,7 +1508,7 @@ impl ClusterService {
         operation_id: &str,
         change: &Change,
     ) {
-        let _ = self.membership.rollback(operation_id, self.now());
+        let _ = self.membership.rollback(operation_id);
         self.count_change(Some(change), "rollback", "ok");
         let request = Request::Rollback(OperationRef {
             operation_id: operation_id.to_owned(),
@@ -1701,9 +1771,9 @@ impl ClusterService {
                 node_id: target.to_owned(),
             },
         };
-        if let Err(e) =
-            self.membership
-                .register_coordinating(&operation_id, change.clone(), self.now())
+        if let Err(e) = self
+            .membership
+            .register_coordinating(&operation_id, change.clone())
         {
             self.count_change(Some(&change), "register", "failed");
             return Err(from_membership(e));

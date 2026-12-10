@@ -288,7 +288,7 @@ Testes: `cd connectors/php && php tests/run.php` (um executor pequeno próprio, 
 
 - **Ruby 2.1 ou superior**, **só a biblioteca-padrão** (`net/http`, `json`); o mesmo código roda na 2.1 e na 3.x. `Taba::Client` é seguro para uso concorrente (uma conexão por thread). A 2.0 do primeiro plano não pôde ser testada (a imagem Docker dela não existe mais), então a base é a 2.1 (D68.3).
 - `snake_case`; as opções são argumentos nomeados, os handlers são blocos (`consume_with`, `consume_json`, `subscribe`); `each_topic` é um `Enumerator` sobre as páginas. Em um `PATCH`, a chave que falta não é enviada e `nil` envia `null`. O erro é um `Taba::Error` (`status`, `code`, `reason`, `request_id`, `retry_after`, `details`, `body`).
-- **Cancelar:** um `Taba::CancelToken` cancelado por outra thread encerra na hora a chamada em andamento (a troca roda em uma thread auxiliar quando há token, porque fechar um socket não acorda uma leitura bloqueada em toda versão do Ruby) e lança `Taba::Cancelled`. O `Net::HTTP` repete sozinho uma requisição idempotente depois de um timeout; o conector desliga isso, então só acontecem as repetições do contrato.
+- **Cancelar:** um `Taba::CancelToken` cancelado por outra thread encerra na hora a chamada em andamento (a troca roda em uma thread auxiliar quando há token, porque fechar um socket não acorda uma leitura bloqueada em toda versão do Ruby) e lança `Taba::Cancelled`. O `Net::HTTP` repete sozinho uma requisição idempotente depois de um timeout; o conector desliga isso, então só acontecem as repetições do contrato. O tempo-limite da requisição limita cada espera pela resposta, não a chamada inteira (o `Net::HTTP` tem um timeout por leitura e, antes do Ruby 2.6, nenhum de escrita), então um servidor que responde um byte por vez pode segurar uma chamada por mais tempo (PRB-102); uma chamada cancelada volta na hora, mas a thread auxiliar dela só termina quando o socket fecha ou a leitura estoura.
 
 ```ruby
 client = Taba::Client.new('http://localhost:8080', token: ENV['TABA_TOKEN'])
@@ -346,9 +346,9 @@ O mesmo cenário roda contra um Taba real por **todos os conectores** (C#, Java,
 - **`scenarios/cross-*.scn`**, os oito juntos: cada conector publica em um distribuidor e cada um lê a própria fila, achando o que os oito enviaram, exatamente.
 - **Não cobre**: o `503` e as repetições com um nó caindo, e o comportamento do cluster (um nó só não mostra): ficam com o `docker/validate.sh` e os testes unitários de cada conector. O job `connector-contract` do `ci.yml` roda em todo pull request para `release`.
 
-## Pendências desta área
+## Tarefas desta área
 
-D68 (confirmar as versões-base das linguagens ainda por fazer: C e C++), D70.1 (organização e identificadores de pacote em cada registro), D70.2 (espelho do PHP; versões independentes das do servidor): [31-pendencias.md](31-pendencias.md).
+As versões-base de C e C++ são confirmadas quando eles forem retomados, e a publicação do PHP no Packagist está no [roadmap](32-roadmap.md) (marco 3); o que já foi decidido (D68, D70.1, D70.2) está em [30-decisoes.md](30-decisoes.md).
 
 ## Fontes e provas
 

@@ -116,7 +116,7 @@ async fn an_excluded_node_that_stays_the_same_process_is_refused_until_the_freez
     // with no pending change, and node 3 is the one that insists (the bootstrap loop).
     for number in [1, 2] {
         let membership = cluster.node(number).node.cluster().unwrap().membership();
-        assert!(!membership.has_pending(cluster.clock.now()));
+        assert!(!membership.has_pending());
         assert_eq!(cluster.member_ids(number).len(), 2);
     }
     let attempts = cluster.network.count("join");

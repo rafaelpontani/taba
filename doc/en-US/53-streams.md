@@ -137,7 +137,10 @@ On the node that leads each partition: `taba.stream.partition.end`, `taba.stream
 - The fetch between nodes travels as JSON with base64 (PRB-137).
 - The Java, Node.js, Python, Go (records), PHP and Ruby connectors have no stream operations yet.
 - The TUI reads a stream only with plain reads, never as a consumer group: it shows a group only as a reference (D345, PRB-160).
-- Open problems: PRB-130 to PRB-139 and PRB-149 to PRB-152 in [31-pending-items.md](31-pending-items.md).
+- A heavily used key concentrates the load on one partition and one node, as in Kafka.
+- With `acks=leader` or `none`, a record already answered is lost if the primary goes down before a replica fetches it; no consumer has read it, because only committed records are read.
+- The operating system's page cache, through which the segments are read, is outside `memory.limit` ([38-benchmarks.md](38-benchmarks.md)).
+- The open tasks (PRB-130 to PRB-139, PRB-149 to PRB-152, PRB-155 to PRB-157) are in the [roadmap](32-roadmap.md).
 
 ## Sources and evidence
 

@@ -11,7 +11,7 @@ fontes: [README.md, AGENTS.md, crates/taba-node/src/lib.rs]
 
 O Taba é um sistema de mensageria open source, de uma só imagem Docker, que reúne **fila** (cada mensagem para um consumidor) e **distribuição** (cada publicação copiada para várias filas) na mesma API HTTP. Esta documentação descreve **como ele é hoje**, para quem nunca viu o projeto.
 
-> **Como ler os selos de status.** Cada recurso descrito aqui leva uma marca: ✅ implementado (existe código **e** teste), 🟡 parcial (o texto diz o que falta), ⬜ planejado (ainda não existe), ⚠️ limite conhecido (aponta para uma pendência `PRB-…` em [31-pendencias.md](31-pendencias.md)).
+> **Como ler os selos de status.** Cada recurso descrito aqui leva uma marca: ✅ implementado (existe código **e** teste), 🟡 parcial (o texto diz o que falta), ⬜ planejado (ainda não existe), ⚠️ limite conhecido (descrito no próprio documento; o que tem tarefa leva um código `PRB-…` do [roadmap](32-roadmap.md)).
 
 > **De onde vem esta documentação.** Os documentos do desenho original foram escritos antes do código, para guiá-lo, e saíram da árvore (estão no histórico do git). Esta pasta foi escrita **depois**, lendo o código. Quando os dois divergem, vale o código.
 
@@ -123,7 +123,6 @@ Páginas orientadas a tarefas, as mesmas que abrem as abas do [site](https://raf
 | [28-glossario.md](28-glossario.md) | Termos do projeto |
 | [29-mapa-mental.md](29-mapa-mental.md) | O projeto em um mapa |
 | [30-decisoes.md](30-decisoes.md) | Por que cada coisa é como é |
-| [31-pendencias.md](31-pendencias.md) | O que ainda está em aberto |
 | [32-roadmap.md](32-roadmap.md) | O que vem a seguir |
 
 ## Convenções desta documentação

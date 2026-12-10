@@ -231,21 +231,33 @@ async fn the_headers_only_count_from_the_trusted_proxies() {
 
 /// UC: UC-LIM-013
 #[tokio::test]
-async fn the_resolved_ip_is_the_one_checked_against_allowed_ips() {
+async fn the_allowed_ips_trust_a_forwarded_ip_only_from_a_trusted_proxy() {
+    // PRB-015: with `client-ip.trusted-proxies` empty, anyone could send `X-Forwarded-For` with an allowed IP and get
+    // through `operations.allowed-ips`. The filter of the operations port only takes the header from a listed proxy.
     let node = TestNode::builder()
         .env("TABA_OPERATIONS_ALLOWED_IPS", "10.0.0.0/8")
         .start()
         .await;
+    for forwarded in [None, Some("10.1.2.3"), Some("11.1.2.3")] {
+        assert_eq!(
+            error_code(get(&node, "/node/drain", forwarded).await, 403).await,
+            "ops.ip-not-allowed",
+            "{forwarded:?}"
+        );
+    }
+    node.shutdown().await;
+
+    let node = TestNode::builder()
+        .env("TABA_OPERATIONS_ALLOWED_IPS", "10.0.0.0/8")
+        .env("TABA_CLIENT_IP_TRUSTED_PROXIES", "127.0.0.0/8")
+        .start()
+        .await;
     assert_eq!(
-        error_code(get(&node, "/health/ready", None).await, 403).await,
-        "ops.ip-not-allowed"
-    );
-    assert_eq!(
-        get(&node, "/health/ready", Some("10.1.2.3")).await.status(),
+        get(&node, "/node/drain", Some("10.1.2.3")).await.status(),
         200
     );
     assert_eq!(
-        error_code(get(&node, "/health/ready", Some("11.1.2.3")).await, 403).await,
+        error_code(get(&node, "/node/drain", Some("11.1.2.3")).await, 403).await,
         "ops.ip-not-allowed"
     );
     node.shutdown().await;

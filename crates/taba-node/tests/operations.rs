@@ -187,21 +187,19 @@ async fn deleting_the_drain_brings_the_node_back_with_its_messages() {
     node.shutdown().await;
 }
 
-/// UC: UC-DRN-006, UC-OPS-035
+/// UC: UC-DRN-006, UC-OPS-035, UC-OPS-057
 #[tokio::test]
 async fn the_operations_routes_only_accept_the_allowed_ips() {
     let node = TestNode::builder()
         .env("TABA_OPERATIONS_ALLOWED_IPS", "10.0.0.0/8, 192.168.1.10")
         .start()
         .await;
-    // The list filters the operations port; the client API (and its probes) stay open.
-    for path in [
-        "/health/live",
-        "/health/ready",
-        "/health/cluster",
-        "/node/drain",
-        "/metrics",
-    ] {
+    // The list filters the operations port, except the probes of liveness and readiness, which the orchestrator and
+    // the load balancer call from IPs the operator rarely lists (D76); the client API (and its probes) stay open.
+    for path in ["/health/live", "/health/ready"] {
+        assert_eq!(node.client_get_ops(path).await.status(), 200, "{path}");
+    }
+    for path in ["/health/cluster", "/node/drain", "/metrics"] {
         assert_eq!(
             error_code(node.client_get_ops(path).await, 403).await,
             "ops.ip-not-allowed",
@@ -331,5 +329,57 @@ async fn a_post_that_expects_no_body_ignores_the_one_it_gets() {
         .await
         .unwrap();
     assert_eq!(started.status(), 202);
+    node.shutdown().await;
+}
+
+/// UC: UC-DRN-029
+#[tokio::test]
+async fn a_drained_node_refuses_the_ack_and_the_message_comes_back_when_it_returns() {
+    // PRB-005: a drained node has left the cluster, so it cannot decide an ack, and the receipts it gave do not
+    // survive the end of the drain: when the node returns, the message is delivered again with a new receipt.
+    let node = TestNode::single().await;
+    create_queue(&node, "orders").await;
+    assert_eq!(publish(&node, "orders", "1").await.status(), 201);
+    let delivered = consume(&node, "orders").await;
+    assert_eq!(delivered.len(), 1);
+    // The life is inside the window of the excluded log, and the manifest says when it was last seen.
+    node.clock.advance(Duration::from_secs(60));
+    node.node
+        .cluster()
+        .expect("in the cluster")
+        .write_manifest();
+    assert_eq!(drain_call(&node, reqwest::Method::POST).await.status(), 202);
+    wait_for_drain_state(&node, "drained").await;
+
+    let ack = node
+        .client
+        .delete(node.client_url(&format!(
+            "/topics/orders/messages/{}?receiptToken={}",
+            delivered[0]["id"].as_str().unwrap(),
+            delivered[0]["receiptToken"].as_str().unwrap()
+        )))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ack.headers()["retry-after"], "5");
+    assert_eq!(error_code(ack, 503).await, "cluster.node-draining");
+
+    assert_eq!(
+        drain_call(&node, reqwest::Method::DELETE).await.status(),
+        202
+    );
+    let again = common::cluster::eventually_some("the message to be delivered again", || async {
+        let response = node
+            .client_get("/topics/orders/messages?maxMessages=10")
+            .await;
+        if response.status() != 200 {
+            return None;
+        }
+        let got = response.json::<Value>().await.unwrap()["messages"].clone();
+        (got.as_array().is_some_and(|m| !m.is_empty())).then_some(got)
+    })
+    .await;
+    assert_eq!(again[0]["body"], 1);
+    assert_ne!(again[0]["receiptToken"], delivered[0]["receiptToken"]);
     node.shutdown().await;
 }

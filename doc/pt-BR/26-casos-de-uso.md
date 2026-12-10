@@ -67,7 +67,7 @@ A regra "todo caso documentado tem teste" **só falha com `TABA_UC_STRICT=1`**; 
 | [26a](26a-casos-de-uso-implementados.md) | Casos com ao menos um teste, por área, com o nível e os testes que os provam |
 | [26b](26b-casos-de-uso-planejados.md) | Casos **sem teste**: o que falta provar |
 
-Os dois são **mantidos à mão**, nas duas línguas: um caso novo entra como cartão no formato dos demais (em 26a se tem teste, em 26b se não tem), e um caso que ganha o primeiro teste passa de 26b para 26a. Os códigos nunca são reaproveitados. Um caso em 26b **não quer dizer que o comportamento não existe**, só que **nenhum teste o cita**. Alguns têm "(pendente: D##)" no texto: dependem de uma dúvida em aberto ([31-pendencias.md](31-pendencias.md)).
+Os dois são **mantidos à mão**, nas duas línguas: um caso novo entra como cartão no formato dos demais (em 26a se tem teste, em 26b se não tem), e um caso que ganha o primeiro teste passa de 26b para 26a. Os códigos nunca são reaproveitados. Um caso em 26b **não quer dizer que o comportamento não existe**, só que **nenhum teste o cita**. Alguns têm "(pendente: D##)" no texto: dependem de uma escolha ainda por fazer, com a tarefa no [roadmap](32-roadmap.md).
 
 ## As áreas (38)
 
@@ -133,7 +133,7 @@ Os dois são **mantidos à mão**, nas duas línguas: um caso novo entra como ca
 ## Premissas e limites do catálogo
 
 - Os parâmetros sem valor fixo na doc histórica ("A definir") **não têm padrão fixado pelos testes**: os testes configuram o valor de que precisam.
-- Os casos que dependem de pendência em aberto (D68, D70.1, D70.2: conectores) estão marcados **(pendente: D##)**: o resultado esperado pode mudar quando a dúvida for decidida.
+- Um caso que dependa de uma escolha ainda por fazer é marcado **(pendente: D##)**, com o código da tarefa no [roadmap](32-roadmap.md): o resultado esperado pode mudar quando ela for decidida.
 - Os nomes de rotas, campos e códigos seguem [15](15-api-visao-geral.md) a [19](19-erros-e-limites.md) e os documentos OpenAPI (`openapi/`), que o `tests/openapi.rs` confere com respostas reais.
 - Os casos **não cobrem desempenho** (sem benchmark) nem o texto das descrições nos documentos OpenAPI (o que se testa é que listam as rotas que o nó tem e que as respostas reais batem com seus schemas).
 

@@ -8,7 +8,7 @@ Taba is released and people run it. Every version is published to Docker Hub and
 
 - Treat every change as a change to a running system. The client and operations APIs, the configuration keys, the on-disk formats (SQLite databases, `storage.dir` layout), the S3 backup layout and the connectors' public API are contracts. Keep them compatible; when a change cannot be, mark it as breaking (`feat!:` or a `BREAKING CHANGE:` footer) and describe the upgrade in the documentation of both languages.
 - A behaviour change without a test is not done. A change that touches the cluster, the channel between nodes, Compose or the connectors is also checked with `docker/validate.sh` before it reaches `main`.
-- Known limits are documented, not hidden: a limit you find goes to the pending items ([below](#pending-items-and-problems-found-during-implementation)) in the same change.
+- Known limits are documented, not hidden: a limit you find goes to the technical document of the feature, and work it calls for to the roadmap ([below](#what-stays-open-bugs-limits-and-future-work)), in the same change.
 
 ## Workflow: branches, pull requests and releases
 
@@ -92,34 +92,34 @@ cargo run -- init --out ./secrets             # cluster certificate and root tok
 `doc/` is permanent and describes the code **as it is**, never as it should be. `doc/plans/` is the only exception: it holds plans that are **still being developed** (what to do, in which order, what is still open), one Markdown file per plan, with no language folders and none of the metadata the language folders need.
 
 - A plan lives **only on the working branch** (`feat/...`, `fix/...`). It **never** reaches `release` or `main`: the `Development plans` job of `ci.yml` fails a pull request that still has files in `doc/plans/`.
-- When the plan is executed, **delete its file** in the same change. What it decided and implemented goes to the permanent documentation of both languages (technical `.md`, decisions, pending items, use cases), following the rules below.
-- A plan that is abandoned is also deleted; an open question it raised goes to the pending items.
+- When the plan is executed, **delete its file** in the same change. What it decided and implemented goes to the permanent documentation of both languages (technical `.md`, decisions, roadmap, use cases), following the rules below.
+- A plan that is abandoned is also deleted; an open question it raised becomes a roadmap task.
 - `verificar.mjs` and `verificar-idiomas.mjs` do not read this folder.
 
-## Decisions and pending items
+## Decisions and the roadmap
 
-Both registers live in the language folders and are **maintained by hand, in both languages, in the same commit** as the change: [doc/en-US/30-decisions.md](doc/en-US/30-decisions.md) / [doc/pt-BR/30-decisoes.md](doc/pt-BR/30-decisoes.md) keep **everything already decided**, and [doc/en-US/31-pending-items.md](doc/en-US/31-pending-items.md) / [doc/pt-BR/31-pendencias.md](doc/pt-BR/31-pendencias.md) keep **only what is still open**.
+There is no register of open questions: something open is either a bug (fixed with its test), a limit (written in the technical document) or a task in the roadmap. Two registers live in the language folders and are **maintained by hand, in both languages, in the same commit** as the change: [doc/en-US/30-decisions.md](doc/en-US/30-decisions.md) / [doc/pt-BR/30-decisoes.md](doc/pt-BR/30-decisoes.md) keep **everything already decided**, and the roadmap [doc/en-US/32-roadmap.md](doc/en-US/32-roadmap.md) / [doc/pt-BR/32-roadmap.md](doc/pt-BR/32-roadmap.md) keeps **only the work still to do**, each task with its code.
 
-- Never leave in the pending items a note about something already defined: it goes to the decisions, on its own row, with the code of the question and the link to where the definition is.
-- A partially resolved question: the decided part goes to the decisions (with the same code, e.g. D13.1), and the pending items keep only the questions that are missing, each with its sub-code.
-- When closing a pending item: record the decision in the technical document, the default value in the configuration doc (22), the row in the decisions, **delete** the entry from the pending items and its reference in the roadmap (32). A resolved `PRB` goes to the "Resolved problems" table of the decisions. Codes are never reused; the next free ones follow the highest already used.
+- Never leave in the roadmap a task about something already decided or done: it goes to the decisions, on its own row, with its code and the link to where the definition is.
+- A partially done task: the decided part goes to the decisions (with the same code, e.g. D13.1), and the roadmap keeps only what is missing.
+- When finishing a roadmap task: record the decision in the technical document, the default value in the configuration doc (22), the row in the decisions, and **delete** the task from the roadmap. A finished `PRB` goes to the "Resolved problems" table of the decisions. Codes are never reused; the next free ones follow the highest already used in the decisions and the roadmap.
 
 ## When you finish an implementation
 
 There is no chronological log of the implementation: the history is git, with commit messages that say what changed and why. In the same change as the code:
 
 1. **Fix the technical `.md`** when the code decided something the document did not say or contradicts it. The design lives in the documents, and the code is checked against them. Update the matching file **in every language folder** (the file whose "fontes"/"sources" metadata names the code you changed), and run `node doc/pt-BR/scripts/verificar.mjs` (links, metadata, configuration keys, error codes, routes, metrics and use-case codes against the code) and `node doc/pt-BR/scripts/verificar-idiomas.mjs` (parity between the language folders). Run them **before every commit that touches `doc/`**: `verificar.mjs` also checks that the metadata block of every language folder is valid YAML (a `resumo`/`summary` with `: ` and no quotes breaks the GitHub page and the VS Code preview); `node doc/pt-BR/scripts/metadados.mjs --corrigir` quotes those values.
-2. A **firm decision** goes to the decisions; a **question** or **problem**, to the pending items (sections above and below).
+2. A **firm decision** goes to the decisions; a **limit** to the technical `.md`; **future work** or an open **design choice** to the roadmap (sections above and below).
 3. **New or changed use cases** go in as a card (`### UC-XXX-NNN`) in the catalogue of both languages: [26a](doc/en-US/26a-implemented-use-cases.md) if a test covers it, [26b](doc/en-US/26b-planned-use-cases.md) if not (with the reason in the card). Each test cites them with `/// UC: UC-XXX-NNN`, and the test is added to the card; a case that gets its first test moves from 26b to 26a.
 4. **A new module** goes in the module map of [doc/en-US/04-architecture.md](doc/en-US/04-architecture.md), and its `mod.rs` starts with a `//!` comment saying what it does and which document holds the design.
 
-## Pending items and problems found during implementation
+## What stays open: bugs, limits and future work
 
-Every implementation that finds something open records it **in the same change**:
+Every implementation that finds something open records it **in the same change**, with no loose notes:
 
-- **Design question** (the document does not define it, or there are two ways out): goes to the pending items with the next free `D` code and a proposal. When decided, it goes to the decisions (rules in the "Decisions and pending items" section).
-- **Logic problem, risk or limit** (a behaviour that is incomplete, risky or has a known limit): goes to the pending items with the next `PRB-NNN`, stating the effect and the proposal; if a `D` question resolves it, it goes inside it ("Linked problem"). When resolved, it goes to the "Resolved problems" table of the decisions; the code is not reused.
-- In the pending items, what **does not depend on anything** stays in section 1 and what depends on another question, problem or step stays in section 2, with "Depends on".
+- **Bug** (a wrong behaviour a test can show): write an event-driven test that reproduces it (never one that waits for a time). If it fails, the bug is confirmed: fix it, and the test proves the fix; what the fix decided goes to the decisions. If it passes, there was no bug: keep the test as proof and drop the item.
+- **Limit** of a feature (a behaviour that stays as it is): written in its technical document, in its limits section.
+- **Future work** (improvement, measurement, calibration) or a **design choice** still to make: a task in the roadmap with the next free code (`PRB-NNN` for a problem or limit with a proposal, `D…` for a design choice), the effect and the proposal. When finished, it goes to the decisions ("Resolved problems" for a `PRB`).
 - A deviation from the document is fixed in the technical `.md` itself; if it depends on a decision, it becomes a `D` question.
 
 ## Intermittent tests and known issues
@@ -190,7 +190,7 @@ The use cases that guide the tests are the cards of [26a](doc/en-US/26a-implemen
 
 ## Language
 
-- **Documentation:** one folder per language under `doc/`, named by the language code: `doc/pt-BR/` (Brazilian Portuguese) and `doc/en-US/` (US English). A folder holds the same files as the others: the number prefix (`NN-`) is the identity of a document and the rest of the name is in the language of the folder (`22-configuracao.md` in `pt-BR`, `22-configuration.md` in `en-US`). **Every change to the documentation must be applied to ALL the language folders in the same change** (content, metadata date, "Sources and evidence" and links); if you cannot translate one, say so in the commit message and record a `PRB-NNN` in the pending items naming the file, never leave a folder silently behind. What is an identifier or output of the program (routes, keys, error codes, JSON fields, `UC-…` codes, the text the server returns today) stays as it is in every language. **The repository root files (`README.md`, this `AGENTS.md`) are in English (en-US)**; `README-pt-BR.md` is the Portuguese version of the README (a language in the file name).
+- **Documentation:** one folder per language under `doc/`, named by the language code: `doc/pt-BR/` (Brazilian Portuguese) and `doc/en-US/` (US English). A folder holds the same files as the others: the number prefix (`NN-`) is the identity of a document and the rest of the name is in the language of the folder (`22-configuracao.md` in `pt-BR`, `22-configuration.md` in `en-US`). **Every change to the documentation must be applied to ALL the language folders in the same change** (content, metadata date, "Sources and evidence" and links); if you cannot translate one, say so in the commit message and record a `PRB-NNN` task in the roadmap naming the file, never leave a folder silently behind. What is an identifier or output of the program (routes, keys, error codes, JSON fields, `UC-…` codes, the text the server returns today) stays as it is in every language. **The repository root files (`README.md`, this `AGENTS.md`) are in English (en-US)**; `README-pt-BR.md` is the Portuguese version of the README (a language in the file name).
 - **Package READMEs** (the ones crates.io and nuget.org show: `connectors/rust/client/README.md`, `connectors/rust/cli/README.md`, `connectors/csharp/README.md`) are in English and link the **en-US** documentation, with the other languages in a note right below: `> Other languages: [Português (Brasil)](…/doc/pt-BR/…) · [all languages](…/doc/README.md)`. Their links are **absolute** (`https://github.com/rafaelpontani/taba/blob/main/…`): relative ones break outside the repository. They cite sections by anchor, never by number ("section 18.10.3"). A change to them only reaches the registries with the next published version.
 - **Code:** names of variables, functions, types, modules, fields, tests, configuration keys, routes, error codes and events in **English**, to ease international collaboration. No identifier in Portuguese, not even in tests.
 - **Comments and user-facing messages** (API errors, logs, command-line help): in **English** too. All code, including the text of a log line, is in English.

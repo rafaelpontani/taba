@@ -26,7 +26,7 @@ async fn create_queue(node: &TestNode, name: &str) {
     assert_eq!(response.status(), 201);
 }
 
-/// UC: UC-SEG-007, UC-SEG-011
+/// UC: UC-SEG-007, UC-SEG-011, UC-SEG-022
 #[tokio::test(flavor = "multi_thread")]
 async fn three_real_nodes_form_a_cluster_over_mutual_tls_and_replicate() {
     let certs = cert_dir();
@@ -61,7 +61,7 @@ async fn three_real_nodes_form_a_cluster_over_mutual_tls_and_replicate() {
     cluster.shutdown().await;
 }
 
-/// UC: UC-SEG-007
+/// UC: UC-SEG-007, UC-SEG-022
 #[tokio::test(flavor = "multi_thread")]
 async fn without_the_certificates_folder_the_cluster_port_is_plain_http() {
     let cluster = RealCluster::start(2, None).await;
