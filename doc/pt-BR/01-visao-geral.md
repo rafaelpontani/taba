@@ -3,7 +3,7 @@ título: Visão geral
 resumo: O que é o Taba, para quem serve, o que ele não é, e a lista de objetivos e requisitos com o estado de cada um.
 tipo: explicação
 status: estável
-verificado-em: 2026-12-05
+verificado-em: 2026-12-10
 fontes: [README.md, Cargo.toml, crates/taba-node/src/lib.rs, docker-compose.yml, connectors/]
 ---
 
@@ -23,7 +23,7 @@ O nome vem de **T**ópicos **A**ssíncronos **B**alanceados e **A**utogeridos. E
 
 Cada nó é **o mesmo programa** (o binário `taba`, escrito em Rust), empacotado numa única imagem Docker. Um cluster são três ou mais nós iguais, sem coordenador, sem banco externo e sem broker à parte. Para testar, um nó basta (o perfil de um nó).
 
-**O objetivo é a eficiência.** O Taba é uma suíte de soluções de mensageria (filas, filas FIFO, distribuição) que faz o trabalho de um broker de mensagens com poucos recursos: pouca CPU e memória por mensagem, nenhuma dependência externa e um cluster que se gerencia sozinho (escala, manutenção, falhas), para que operá-lo custe pouco tempo. Ele é da classe dos **brokers de mensagens** (RabbitMQ, NATS JetStream, SQS), que confirmam, reentregam, mandam para dead-letter e expiram cada mensagem no broker. Os streams dele são o outro padrão, o log de acréscimo de uma **plataforma de streaming** (Kafka, Redpanda, Pulsar), que deixa para a aplicação o trabalho em volta de cada registro; eles vieram depois das filas e não mudam o que uma fila faz. Por isso o benchmark mede a meta do Taba contra brokers da mesma classe e mantém as plataformas de streaming como a referência de um log puro ([38-benchmarks.md](38-benchmarks.md#o-que-a-comparação-mede), D195).
+**O objetivo é a eficiência.** O Taba é uma suíte de soluções de mensageria (filas, filas FIFO, distribuição e streams no estilo do Kafka) que faz o trabalho de um broker de mensagens com poucos recursos: pouca CPU e memória por mensagem, nenhuma dependência externa e um cluster que se gerencia sozinho (escala, manutenção, falhas), para que operá-lo custe pouco tempo. Ele é da classe dos **brokers de mensagens** (RabbitMQ, NATS JetStream, SQS), que confirmam, reentregam, mandam para dead-letter e expiram cada mensagem no broker. Os streams dele são o outro padrão, o log de acréscimo de uma **plataforma de streaming** (Kafka, Redpanda), que deixa para a aplicação o trabalho em volta de cada registro (os share groups do Kafka 4 e as assinaturas compartilhadas do Pulsar acrescentam um ack por mensagem sobre o log); eles vieram depois das filas e não mudam o que uma fila faz. Por isso o benchmark mede a meta do Taba contra brokers da mesma classe e mantém as plataformas de streaming como a referência de um log puro ([38-benchmarks.md](38-benchmarks.md#o-que-a-comparação-mede), D195).
 
 ![Contexto: quem usa o Taba](../diagrams/img/pt-BR/c4-level0-context.svg)
 

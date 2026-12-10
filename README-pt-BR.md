@@ -16,7 +16,7 @@ O objetivo é fazer o trabalho de um broker de mensagens com **poucos recursos**
 
 ## Filas e streams
 
-O Taba é antes de tudo um **broker de mensagens** (filas, FIFO, pub/sub e streams), e também tem **streams**: logs particionados e replicados, com offsets e grupos de consumidores, no mesmo cluster, com a mesma API e os mesmos tokens ([tópicos stream](doc/pt-BR/53-streams.md)). São para trabalhos diferentes:
+O Taba é antes de tudo um **broker de mensagens** (filas, FIFO e pub/sub), e também tem **streams**: logs particionados e replicados, com offsets e grupos de consumidores, no mesmo cluster, com a mesma API e os mesmos tokens ([tópicos stream](doc/pt-BR/53-streams.md)). São para trabalhos diferentes:
 
 - **Uma fila** faz no broker o trabalho em volta de cada mensagem: registra a entrega, espera o ack, reentrega no prazo, conta as tentativas e move a mensagem para a fila de mensagens mortas.
 - **Um stream** só acrescenta e lê em sequência. O registro fica depois de lido, cada leitor guarda a sua posição (um offset), então o histórico pode ser lido de novo, por quantos grupos de consumidores forem precisos. Confirmar e tentar de novo é trabalho da aplicação.
