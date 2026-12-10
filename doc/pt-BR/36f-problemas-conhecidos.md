@@ -3,8 +3,8 @@ título: "Problemas conhecidos: corrigidos"
 resumo: "Os testes intermitentes e problemas conhecidos já corrigidos, guardados como histórico e para quando um voltar: cada um com causa, correção, verificação e o histórico de ocorrências e tentativas. Os abertos estão no 36a."
 tipo: referência
 status: parcial
-verificado-em: 2026-12-07 @ ff042e4
-fontes: [connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
+verificado-em: 2026-12-09 @ fbafc99
+fontes: [crates/taba-node/tests/volatile_cluster.rs, connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
 # Problemas conhecidos: corrigidos
@@ -15,6 +15,7 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 
 | Código | Problema | Status | Achado em | Corrigido em |
 |---|---|---|---|---|
+| KI-049 | [Um teste que contava com o anel dando uma fila ao nó novo](#ki-049-um-teste-que-contava-com-o-anel-dando-uma-fila-ao-nó-novo) | Corrigido | 2026-12-08 | 2026-12-09 |
 | KI-046 | [Testes que ainda dependiam de tempo](#ki-046-testes-que-ainda-dependiam-de-tempo) | Corrigido | 2026-12-05 | 2026-12-05 |
 | KI-045 | [Uma fila dada por vazia depois de um segundo sem resposta](#ki-045-uma-fila-dada-por-vazia-depois-de-um-segundo-sem-resposta) | Corrigido | 2026-12-05 | 2026-12-05 |
 | KI-044 | [Uma exclusão medida a partir do fim de uma parada que levou segundos](#ki-044-uma-exclusão-medida-a-partir-do-fim-de-uma-parada-que-levou-segundos) | Corrigido | 2026-12-05 | 2026-12-05 |
@@ -57,6 +58,23 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | KI-003 | [Reingresso depois de uma partição simétrica](#ki-003-reingresso-depois-de-uma-partição-simétrica) | Corrigido | 2026-10-19 | 2026-10-20 |
 | KI-002 | [Canal saudável que não volta](#ki-002-canal-saudável-que-não-volta) | Corrigido | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Inversão de ordem de travas ao escolher réplicas](#ki-001-inversão-de-ordem-de-travas-ao-escolher-réplicas) | Corrigido | 2026-10-18 | 2026-10-18 |
+
+## KI-049: Um teste que contava com o anel dando uma fila ao nó novo
+
+**Status:** Corrigido · **Encontrado em:** 2026-12-08 · **Corrigido em:** 2026-12-09
+
+- **Teste:** `tests/volatile_cluster.rs::the_managed_set_is_derived_from_the_table_and_a_new_node_manages_only_once_ready`.
+- **Sintoma:** `panicked at crates/taba-node/tests/volatile_cluster.rs:460:5: the ring gave queues to the new node`, no job `Server (build and tests, amd64)` do pull request #192 em 2026-12-08 (um pull request que só mudava documentação); os outros 7 testes do binário passaram.
+- **Causa:** o teste cria 24 filas voláteis, sobe o nó 4 e espera que ao menos uma caia no trecho dele no anel. Os IDs das filas e dos nós são sorteados a cada execução, e o nó 4 fica com cerca de um quarto do anel (`ring.virtual-nodes` = 128), então nenhuma das 24 caía nele cerca de uma vez em mil execuções ((3/4)^24). Nenhum defeito do nó: o teste dependia de um sorteio.
+- **Correção (2026-12-09):** quando os três nós já têm o nó 4 na tabela, o anel com o nó 4 é conhecido, então o teste cria mais filas até uma cair no trecho do nó 4 (até 200, um limite que só protege contra um anel quebrado); o resultado não depende mais do sorteio.
+- **Verificação:** o caminho das filas extras forçado (começando sem nenhuma fila) passou em 5 de 5 execuções; o binário `volatile_cluster` passou em 40 de 40 execuções, 4 processos ao mesmo tempo, no Windows.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-08 | Falha no pull request #192 (job `Server (build and tests, amd64)`). |
+| 2026-12-09 | O teste cria filas até uma cair no nó 4; verificado como acima. |
 
 ## KI-046: Testes que ainda dependiam de tempo
 

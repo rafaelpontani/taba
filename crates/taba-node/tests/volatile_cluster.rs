@@ -410,7 +410,7 @@ async fn many_volatile_queues(cluster: &TestCluster, count: usize) -> Vec<String
 async fn the_managed_set_is_derived_from_the_table_and_a_new_node_manages_only_once_ready() {
     let mut cluster = TestCluster::start(3).await;
     settled(&cluster).await;
-    let ids = many_volatile_queues(&cluster, 24).await;
+    let mut ids = many_volatile_queues(&cluster, 24).await;
 
     // Each queue has a single manager, the primary of its position, and each node derives it from its own table.
     eventually("each queue to have the manager the ring dictates", || {
@@ -453,6 +453,16 @@ async fn the_managed_set_is_derived_from_the_table_and_a_new_node_manages_only_o
         (1..=3).all(|n| cluster.member_ids(n).len() == 4)
     })
     .await;
+    // The IDs of the queues and of node 4 are drawn on every run, so the 24 queues may all fall outside node 4's
+    // stretch (about once in a thousand runs, KI-049): then more are created until one falls on it. The ring
+    // already has node 4, so the owner of each new queue is known as soon as it is created.
+    for n in 0..200 {
+        if ids.iter().any(|id| primary_of(&cluster, 4, id) == 4) {
+            break;
+        }
+        ids.push(volatile_queue(cluster.node(1), &format!("queue-more-{n:03}"), 3600).await);
+    }
+    let ids = ids;
     let moved: Vec<&String> = ids
         .iter()
         .filter(|id| primary_of(&cluster, 4, id) == 4)
