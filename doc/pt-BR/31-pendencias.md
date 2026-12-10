@@ -3,7 +3,7 @@ título: Pendências
 resumo: Tudo o que continua em aberto no projeto — dúvidas de design (D…), problemas de lógica, risco ou limite (PRB-…) e os limites conhecidos, cada um com a evidência.
 tipo: referência
 status: parcial
-verificado-em: 2026-12-07
+verificado-em: 2026-12-08
 fontes: [crates/taba-node/src, connectors, doc/pt-BR/30-decisoes.md]
 ---
 
@@ -482,6 +482,60 @@ Podem ser respondidas **agora**, em qualquer ordem: não dependem de outra pergu
 
 **D247.1: um `GET` sem `waitTime` responde vazio enquanto um dono com mensagens prontas está com o canal caído.** Um `GET` pede `take` só aos donos cujo canal está de pé e não silencioso (`Signals::ready_peers`, `Channels::is_reachable`). Enquanto o canal de um dono que a tabela diz ter mensagens prontas está caído (uma oscilação da rede, o dono caído antes da exclusão), um `GET` sem `waitTime` neste nó responde com o que tem localmente, talvez nada, e o cliente lê uma resposta vazia como fila vazia: o motivo por que um `GET` com falhas responde `503`, nunca vazio ([12-entrega.md](12-entrega.md#o-que-acontece-por-dentro)). Um `GET` com `waitTime` não é afetado: vira ouvinte. Proposta: quando nada foi entregue e um dono com prontas foi pulado por causa do canal, responder `503` com `Retry-After`, como faz um `GET` com falhas. Contra: um nó que caiu deixa suas mensagens fora de alcance até a exclusão, e todo `GET` curto nos outros com a lista local vazia responderia `503` nesse tempo em vez de vazio.
 
+### D349
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design
+
+**Compressão dos lotes do Kafka** (marco 8, item 2; reabre a D307). A maioria dos produtores Kafka comprime (o `franz-go` e vários frameworks por padrão), e o gateway recusa um lote comprimido com `UNSUPPORTED_COMPRESSION_TYPE`. Saídas: (a) descomprimir no `Produce` e gravar os registros sem compressão, mantendo o formato em disco (D291) e gastando CPU e disco; (b) guardar o lote comprimido como veio, como o Kafka faz, e descomprimir só para a API JSON, a compactação e a chave de cada registro. Proposta: (a) primeiro, com `flate2`, `snap`, `lz4_flex` e um decodificador de zstd, medido com o OMB; (b) depois, se o disco pesar mais que a CPU.
+
+### D354
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design
+
+**Retry atrasado com TTL e dead-letter no gateway AMQP** (marco 8, item 4). O padrão de retry mais comum do RabbitMQ é uma fila de espera com `x-message-ttl` curto cujas mensagens expiradas voltam por `x-dead-letter-exchange`. O Taba recusa um TTL abaixo de 60 s e apaga uma mensagem expirada. Proposta: um TTL a partir de 1 s, o `expiration` por mensagem, e uma mensagem expirada movida para a fila de dead-letter quando a fila tem uma (um `deadLetterOnExpiry` novo do tópico, ligado por padrão só nas filas declaradas pelo AMQP). Em aberto: o custo da varredura de expiração com TTLs curtos.
+
+### D355
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design
+
+**A exchange `x-delayed-message`** (marco 8, item 1). O plugin é comum, e o Taba já atrasa uma publicação (`delaySeconds`, D200). Proposta: a exchange é um distribuidor com o roteamento de `x-delayed-type`, e o header `x-delay` (milissegundos) vira o `delaySeconds` de cada cópia, arredondado para cima; um destino FIFO o recusa (como o `delaySeconds` recusa). Em aberto: o plugin atrasa o roteamento e o Taba atrasa a entrega, então um binding feito durante a espera não é alcançado.
+
+### D356
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design
+
+**Prioridade das mensagens** (marco 8, item 13). O RabbitMQ 4.2 ligou as prioridades nas quorum queues e o 4.3 tem 32 níveis; o gateway recusa `x-max-priority` e ignora a propriedade `priority`. Proposta: um `maxPriority` da fila (até 32), o índice de entrega de cada dono ordenado por prioridade e depois por idade, e a API nativa com um campo `priority`. Em aberto: um nó entrega primeiro a sua mais alta, não a do cluster (a mesma aproximação da ordem de uma fila).
+
+### D357
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design
+
+**Direct reply-to** (marco 8, item 6). O padrão de RPC do MassTransit, do NServiceBus e do Celery publica com `reply_to: amq.rabbitmq.reply-to` e consome a resposta sem declarar uma fila. Proposta: uma fila volátil por conexão, criada no primeiro `basic.consume` nesse nome, com um nome que codifica o nó e a conexão, para que uma resposta publicada em qualquer nó chegue nela; removida quando a conexão fecha, e uma resposta a ela então descartada.
+
+### D358
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design
+
+**Consumidor ativo único** (marco 8, item 11). `x-single-active-consumer` dá um consumidor por vez, com os outros de reserva: a forma de manter a ordem com um substituto pronto. Proposta: uma concessão da fila mantida por um consumidor no cluster (a mesma ideia das concessões de partição dos grupos de stream, D293), renovada pelas suas entregas e liberada quando a conexão fecha. Em aberto: como isso combina com a entrega de uma fila espalhada por vários donos.
+
+### D359
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design
+
+**Limite de tamanho da fila** (marco 8, item 8). `x-max-length`, `x-max-length-bytes` e `x-overflow` (`drop-head`, `reject-publish`, `reject-publish-dlx`) são recusados. Proposta: a contagem da fila conferida na publicação (`reject-publish` responde `basic.nack`, `drop-head` remove a mais antiga), sendo a contagem de um cluster aproximada (o `queue.declare-ok` já é); uma tolerância escrita na documentação.
+
+### D360
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design
+
+**Vários virtual hosts no gateway AMQP** (marco 8, item 7). Hoje só `/` é atendido. Proposta: um vhost vira um prefixo dos nomes dos tópicos (com a regra dos nomes AMQP), e os prefixos do token decidem quais vhosts ele alcança; `/` continua sem prefixo, então nada do que existe muda.
+
+### D352
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design
+
+**Mais mecanismos SASL no gateway Kafka** (marco 8, item 9). Só `PLAIN` com um token é atendido; os serviços gerenciados de Kafka usam SCRAM, OAUTHBEARER ou mTLS. Proposta: SCRAM-SHA-256/512 com chaves derivadas do token quando ele é criado (então só tokens novos), e mTLS ligando um certificado de cliente a um token; OAUTHBEARER espera o OIDC (autenticação avançada, fora do escopo).
+
 ## 2. Bloqueadas por outra decisão ou etapa
 
 Respondem-se **depois** do que está em **Depende de** (ou junto).
@@ -515,6 +569,36 @@ Respondem-se **depois** do que está em **Depende de** (ou junto).
 - **Estado:** `[ ]` aberta · **Tipo:** dúvida de design · **Depende de:** D84 (o estouro só existe com `rps`).
 
 **Estouro (`ratelimit.burst`) sem valor.** Hoje vale a taxa arredondada para cima, no mínimo 1 (um segundo de folga). Proposta: manter e escrever isso em [19-erros-e-limites.md](19-erros-e-limites.md); a alternativa é um `ratelimit.burst` obrigatório quando houver `rps`. **Depende de:** D84 (o estouro só existe com `rps`).
+
+### D351
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design · **Depende de:** PRB-145 (as APIs de administração).
+
+**Kafka Connect e um schema registry sobre o Taba** (marco 8, item 5). São o motivo de muitas empresas ficarem no Kafka. Nenhum dos dois foi testado contra o gateway; o Connect lê a configuração dos seus tópicos internos (`DescribeConfigs`), que não é atendida. Proposta: um teste de contrato em `connectors/gateway-contract-broker` que roda o Kafka Connect em modo distribuído com um conector de arquivo, e um schema registry (Confluent, Karapace ou Apicurio), e corrige o que falhar.
+
+### D353
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design · **Depende de:** PRB-143 (as APIs de share só existem em versões flexíveis).
+
+**Share groups (KIP-932, Kafka 4.2)** (marco 8, item 12). Semântica de fila num tópico Kafka: os consumidores dividem as partições, cada registro é confirmado, liberado ou rejeitado, com uma contagem de tentativas. Proposta: uma trava de aquisição por offset numa partição de stream, mantida pelo primário e replicada com os grupos, com as APIs de share no gateway.
+
+### D350
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design · **Depende de:** D349 (produtores transacionais costumam comprimir).
+
+**Transações e exactly-once do Kafka** (marco 8, item 15; reabre a D295). O `exactly_once_v2` do Kafka Streams, os sinks transacionais do Flink e o Debezium/Connect com exactly-once precisam delas. Proposta: um coordenador de transações por `transactional.id` no anel, os lotes de controle no log, o last stable offset e as leituras `read_committed`, e o commit de offset transacional. É o maior item do marco: um plano só para ele.
+
+### D361
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design · **Depende de:** multi-região (fora do escopo, [32-roadmap.md](32-roadmap.md#fora-do-escopo-por-enquanto)).
+
+**Shovel e federation** (marco 8, item 16). O RabbitMQ move mensagens entre brokers e regiões com eles. Proposta: decidir junto com a multi-região; até lá, um consumidor que republica em outro cluster faz o mesmo.
+
+### D362
+
+- **Estado:** `[ ]` aberta · **Tipo:** dúvida de design · **Depende de:** D250 (a base dos protocolos de conexão longa).
+
+**O gateway MQTT** (marco 8, item 14). O RabbitMQ atende MQTT 5 nativamente. Proposta: MQTT 3.1.1 e 5.0 sobre a base do gateway AMQP, com sessões, QoS 0 e 1, mensagens retidas e curingas sobre distribuidores; o desenho é um plano próprio.
 
 ## Fontes e provas
 

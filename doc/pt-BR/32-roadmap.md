@@ -1,9 +1,9 @@
 ---
 título: Roadmap
-resumo: O que já está pronto (a versão 0.1) e o que vem a seguir, em marcos — versionamento do contrato de cliente, demais conectores, publicação, Kubernetes, operação — com as pendências que cada marco fecha.
+resumo: O que já está pronto (a versão 0.1) e o que vem a seguir, em marcos — versionamento do contrato de cliente, demais conectores, publicação, Kubernetes, operação, os recursos mais usados do RabbitMQ e do Kafka — com as pendências que cada marco fecha.
 tipo: referência
 status: parcial
-verificado-em: 2026-12-05 @ ac45aee
+verificado-em: 2026-12-08 @ fbafc99
 fontes: [connectors/README.md, doc/pt-BR/30-decisoes.md, doc/pt-BR/31-pendencias.md]
 ---
 
@@ -110,9 +110,34 @@ O tipo stream ([53-streams.md](53-streams.md), D287 a D309). As fases 1 a 5 est�
 | 9 — Backup em S3 e camadas ✅ | Os streams no backup, o armazenamento em camadas e a compactação por chave (D327 a D330) | PRB-149, PRB-150, PRB-151, PRB-152 |
 | 10 — Benchmark final 🟡 | ✅ O OMB contra o gateway Kafka e contra o Kafka, com um e três nós ([38-benchmarks.md](38-benchmarks.md)). ⬜ O driver OMB do Taba em modo stream e as operações de stream nos outros seis conectores | PRB-131, PRB-135, PRB-136, PRB-137, PRB-155 |
 
+### Marco 8 — Os recursos mais usados do RabbitMQ e do Kafka
+
+O que uma aplicação escrita para o RabbitMQ ou o Kafka mais usa e os gateways ainda recusam ou não atendem ([39-gateway.md](39-gateway.md#diferenças-do-rabbitmq), [39-gateway.md](39-gateway.md#diferenças-do-kafka)), a partir de um levantamento de 2026-12-08 (RabbitMQ 4.3/4.4, Kafka 4.2). Não há pesquisa pública com o uso de cada recurso, então o **valor** é um julgamento a partir do que os frameworks e as ferramentas comuns pedem por padrão: **0 a 10** para quem usa ou contrata o Taba (10: sem ele a maioria das aplicações daquele protocolo não migra). A **dificuldade** é uma primeira estimativa: **baixa** (dias, um módulo), **média** (uma a duas semanas, alguns módulos e os testes de contrato), **alta** (semanas, o motor ou o cluster) ou **muito alta** (meses, um subsistema novo). Cada item vira um plano em `doc/plans/` na sua branch de trabalho antes de começar; a dúvida aberta de cada um está em [31-pendencias.md](31-pendencias.md).
+
+| # | Item | Protocolo | Dificuldade | Valor | Plano | Fecha |
+|---|---|---|---|---|---|---|
+| 1 | **Exchange `x-delayed-message`** ⬜ | AMQP | Baixa | 7 | O header `x-delay` (ms) vira o `delaySeconds` da publicação ([12-entrega.md](12-entrega.md#publicação-com-atraso)), arredondado para cima; a exchange é um distribuidor com o tipo de `x-delayed-type`; o `check-amqp` para de recusá-la; um cenário em `reference/` e `taba/` nos seis drivers | D355 |
+| 2 | **Compressão dos lotes** ⬜ | Kafka | Média | 9 | Descomprimir gzip, snappy, lz4 e zstd no `Produce`, conferir e gravar os registros sem compressão (o formato em disco não muda, D291); depois, guardar o lote comprimido e descomprimir só para a API JSON e a compactação; o OMB com `compression.type=lz4` e `zstd` | D349 (D307) |
+| 3 | **APIs de administração de grupos e configurações** ⬜ | Kafka | Média | 8 | `ListGroups`, `DescribeGroups`, `DescribeConfigs` e `OffsetForLeaderEpoch` a partir do que `partitions` e o tópico já têm; depois `DeleteRecords`, `AlterConfigs` e `DescribeCluster`; `kafka-consumer-groups.sh`, Kafka UI e um exportador de lag no contrato | PRB-145 |
+| 4 | **Retry atrasado com TTL e dead-letter** ⬜ | AMQP | Média | 8 | `x-message-ttl` abaixo de 60 s e o `expiration` por mensagem; uma mensagem expirada vai para a fila de dead-letter (`x-dead-letter-exchange` na expiração) em vez de ser apagada; o padrão clássico da "fila de espera" como cenário | D354 |
+| 5 | **Kafka Connect e Schema Registry sobre o Taba** ⬜ | Kafka | Média | 7 | Um teste de contrato que roda o Kafka Connect (modo distribuído, tópicos internos compactados) e um schema registry (Confluent, Karapace ou Apicurio) contra o gateway; corrigir o que eles pedem, começando pelo item 3 | D351 |
+| 6 | **Direct reply-to** ⬜ | AMQP | Média | 6 | `amq.rabbitmq.reply-to` como uma fila volátil da conexão, alcançada de qualquer nó; uma resposta a uma conexão que fechou é descartada, como no RabbitMQ; cenários de RPC do MassTransit, NServiceBus e Celery | D357 |
+| 7 | **Vários virtual hosts** ⬜ | AMQP | Média | 5 | Um vhost vira um prefixo dos nomes dos tópicos (`<vhost>.` com a regra dos [nomes](39-gateway.md#nomes)), e um token só alcança os vhosts que seus prefixos permitem; `/` continua sem prefixo | D360 |
+| 8 | **Limite de tamanho da fila** (`x-max-length`, `x-max-length-bytes`, `x-overflow`) ⬜ | AMQP | Média | 5 | A contagem da fila (aproximada num cluster) conferida na publicação: `reject-publish` recusa (`basic.nack`), `drop-head` remove a mais antiga; a tolerância da contagem escrita | D359 |
+| 9 | **SASL/SCRAM, OAUTHBEARER e mTLS** ⬜ | Kafka | Média | 4 | SCRAM-SHA-256/512 com chaves derivadas do token quando ele é criado (só tokens novos); mTLS ligando um certificado a um token; OAUTHBEARER junto com o OIDC (hoje fora do escopo) | D352 |
+| 10 | **Versões flexíveis e sessões de fetch** ⬜ | Kafka | Média | 5 | A codificação flexível (KIP-482) em toda API atendida e as sessões de fetch (KIP-227); pré-requisito do item 12 e proteção contra clientes que larguem as versões antigas | PRB-143 |
+| 11 | **Consumidor ativo único** ⬜ | AMQP | Alta | 5 | Uma concessão por fila no cluster: um consumidor recebe, os outros esperam e assumem quando ele sai | D358 |
+| 12 | **Share groups (KIP-932)** ⬜ | Kafka | Alta | 5 | `ShareGroupHeartbeat`, `ShareFetch` e `ShareAcknowledge` sobre um stream, com uma trava de aquisição por offset e a contagem de tentativas; depois do item 10 | D353 |
+| 13 | **Prioridade das mensagens** ⬜ | AMQP | Alta | 6 | `x-max-priority` até 32 níveis (como as quorum queues do RabbitMQ 4.3): o índice de entrega ordenado por prioridade e depois por idade, em cada dono; não em FIFO | D356 |
+| 14 | **MQTT 3.1.1 e 5.0** ⬜ | MQTT | Alta | 6 | Um gateway sobre a base do AMQP (D250): sessões, QoS 0 e 1, mensagens retidas, curingas sobre distribuidores | D362 |
+| 15 | **Transações e exactly-once** ⬜ | Kafka | Muito alta | 7 | Coordenador de transações, lotes de controle, `read_committed`, commit de offset transacional; Kafka Streams `exactly_once_v2`, Flink e Debezium no contrato | D350 (D295) |
+| 16 | **Shovel e federation** | AMQP | Muito alta | 3 | Depende de multi-região (fora do escopo, abaixo) | D361 |
+
+Ordem sugerida: 1, 2, 3 e 4 primeiro (o maior valor por esforço: o retry atrasado do RabbitMQ, que a maioria das aplicações usa, e o que trava uma aplicação Kafka ou quem a opera no primeiro dia), depois de 5 a 10, depois os itens que mudam o motor (11 a 15).
+
 ## Fora do escopo (por enquanto)
 
-Interface gráfica de administração; autenticação avançada (OAuth/OIDC, política por operação); o protocolo MQTT (o AMQP 0-9-1 tem um gateway, [39-gateway.md](39-gateway.md#amqp-0-9-1), e o MQTT é o próximo sobre a base dele, D250; o protocolo do Kafka também tem um gateway, [39-gateway.md](39-gateway.md#kafka)); processamento de streams (ler o histórico de novo é o que um tópico stream faz, marco 7); **multi-região**; os conectores **C** e **C++** (fase 2 do marco 2, D68.4). Itens fora do escopo podem ser reavaliados.
+Interface gráfica de administração; autenticação avançada (OAuth/OIDC, política por operação); processamento de streams (ler o histórico de novo é o que um tópico stream faz, marco 7); **multi-região** (e com ela shovel e federation, D361); os conectores **C** e **C++** (fase 2 do marco 2, D68.4). Itens fora do escopo podem ser reavaliados.
 
 ## Fontes e provas
 
