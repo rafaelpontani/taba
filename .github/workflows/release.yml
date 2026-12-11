@@ -5,6 +5,7 @@
 #   2. builds          server, Rust and C# connectors: build and tests with that version (the same reusable workflows as ci.yml)
 #   3. chart / images  the Helm chart is packaged; the images are pushed BY DIGEST only (no tag), with SLSA provenance,
 #                      SBOM and cosign signature
+#   3b. validate       docker/validate.sh on those digests: three-node Compose, crash, drain, no loss, S3 restore
 #   4. tag             only now semantic-release creates the git tag (on github.sha) and the GitHub Release as a DRAFT
 #   5. assets          binaries, packages, chart and SHA256SUMS (all attested) go to the draft
 #   6. publish         crates.io and nuget.org (Trusted Publishing, OIDC) and the chart on GHCR (OCI, signed)
@@ -405,14 +406,46 @@ jobs:
           subject-name: ${{ needs.plan.outputs.dockerhub_index }}/taba-cli
           subject-digest: ${{ steps.cli.outputs.digest }}
 
-  # Only here, with every build, test and image green, the version tag starts to exist. semantic-release tags the
+  # The end-to-end validation (D365): docker/validate.sh on the images just pushed by digest, before anything is
+  # public. The three-node Compose starts from scratch with those exact images (retagged as the taba:local and
+  # taba-cli:local of docker-compose.dev.yml, so nothing is built here), a node is killed, another one drains, no
+  # confirmed message may be lost (queue and stream) and the S3 backup is restored. If it fails, `tag` does not run:
+  # no git tag, no Release, no package and no Docker tag; the digests stay untagged on the registries.
+  validate:
+    name: End-to-end validation (Compose)
+    needs: [plan, images]
+    if: needs.plan.outputs.published == 'true' && needs.plan.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      DOCKERHUB: ${{ needs.plan.outputs.dockerhub }}
+      SERVER_DIGEST: ${{ needs.images.outputs.server_digest }}
+      CLI_DIGEST: ${{ needs.images.outputs.cli_digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The images of this version, by digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$DOCKERHUB/taba@$SERVER_DIGEST"
+          docker pull "$DOCKERHUB/taba-cli@$CLI_DIGEST"
+          docker tag "$DOCKERHUB/taba@$SERVER_DIGEST" taba:local
+          docker tag "$DOCKERHUB/taba-cli@$CLI_DIGEST" taba-cli:local
+      - name: docker/validate.sh
+        run: docker/validate.sh --no-build
+
+  # Only here, with every build, test, image and the end-to-end validation green, the version tag starts to exist. semantic-release tags the
   # checked-out commit (github.sha) and creates the GitHub Release as a draft (draftRelease in .releaserc.json).
   # If the branch moved meanwhile, semantic-release refuses (local behind remote): this run fails and the next one,
   # already queued by the concurrency group, releases the newer commit. Nothing public was left behind: the images
   # have no tag yet.
   tag:
     name: Tag and draft Release
-    needs: [plan, server, connector-rust, connector-csharp, chart, connector-packages, terraform-provider, pulumi-provider, images]
+    needs: [plan, server, connector-rust, connector-csharp, chart, connector-packages, terraform-provider, pulumi-provider, images, validate]
     if: needs.plan.outputs.published == 'true' && needs.plan.outputs.dry_run != 'true'
     runs-on: ubuntu-latest
     permissions:

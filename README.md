@@ -72,7 +72,7 @@ Amazon SQS, Amazon SNS and RabbitMQ are trademarks of their owners; Taba is not 
 - A write is only confirmed after a **quorum** of nodes holds it in memory.
 - Nodes **monitor each other** and vote out the one that fails; it **rejoins by itself** when it comes back.
 - The **S3 backup never delays a write** and lets a whole cluster that went down **restore itself** at start (only the last backup window is at risk).
-- Every candidate is validated end to end before it becomes a final release: a three-node cluster with nodes crashing, draining and returning, **with no loss of confirmed messages**, plus S3 backup and restore ([docker/validate.sh](docker/validate.sh)).
+- Every version is validated end to end by the release pipeline before it is published: a three-node cluster with nodes crashing, draining and returning, **with no loss of confirmed messages**, plus S3 backup and restore ([docker/validate.sh](docker/validate.sh)).
 
 ## Performance
 

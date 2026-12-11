@@ -96,7 +96,7 @@ The goal is twice the throughput of the brokers of the same class (RabbitMQ, NAT
 | **VitePress without `overrides`** ⬜ (PRB-125) | The site forces Vite 6.4.6 under VitePress 1.6.4 (Vite 5 has open advisories): remove the `overrides` when a final VitePress 2 is out and check the build, the language switch and the code tabs in the browser |
 | **Diagrams of this documentation** ✅ | The 31 spots are drawn (index in [24-conventions.md](24-conventions.md#diagram-index)); the source is the Archify JSON |
 | **Automatic verification** ⬜ (F) | `verificar.mjs` only knows `doc/pt-BR/` (routes, keys and codes cited only in the en-US text are not checked): run it per language and put both checkers in a PR job ([27-ci-cd.md](27-ci-cd.md)) |
-| **Integration job in CI** 🟡 | The contract tests of the connectors run in `ci.yml` on every pull request to `release` ✅; `connectors/csharp/scripts/integration.sh` and `validate.sh` are still only by hand ⬜ |
+| **Integration job in CI** 🟡 | The contract tests of the connectors run in `ci.yml` on every pull request to `release` ✅; `validate.sh` runs in `release.yml` before the tag of every version (D365) ✅; `connectors/csharp/scripts/integration.sh` is still only by hand ⬜ |
 | **Translations** 🟡 | ✅ `doc/en-US/` mirrors `doc/pt-BR/`. ⬜ Other language folders next to them; every change goes to all ([24-conventions.md](24-conventions.md#documentation-in-several-languages)) |
 
 ### Milestone 7 — Stream topics

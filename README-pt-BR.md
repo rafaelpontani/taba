@@ -72,7 +72,7 @@ Amazon SQS, Amazon SNS e RabbitMQ são marcas dos seus donos; o Taba não tem v�
 - Uma escrita só é confirmada depois que um **quorum** de nós a guarda em memória.
 - Os nós **se monitoram** e excluem por votação o que falha; ele **volta sozinho** quando se recupera.
 - O **backup no S3 nunca atrasa uma escrita** e permite que um cluster inteiro que caiu **se restaure sozinho** ao subir (só a última janela do backup fica em risco).
-- Todo candidato é validado de ponta a ponta antes de virar release final: um cluster de três nós com nós caindo, fazendo drain e voltando, **sem perda de mensagens confirmadas**, mais backup e restauração no S3 ([docker/validate.sh](docker/validate.sh)).
+- Toda versão é validada de ponta a ponta pelo pipeline de release antes de ser publicada: um cluster de três nós com nós caindo, fazendo drain e voltando, **sem perda de mensagens confirmadas**, mais backup e restauração no S3 ([docker/validate.sh](docker/validate.sh)).
 
 ## Desempenho
 
