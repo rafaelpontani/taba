@@ -8,6 +8,7 @@ pub mod client_ip;
 pub mod cluster_api;
 mod common;
 pub mod consolidate;
+pub mod exclusion;
 pub mod forward;
 mod json;
 pub mod messages;

@@ -3,7 +3,7 @@ título: Testes
 resumo: Como o Taba é testado — os níveis (unitário, um nó, cluster simulado, conectores, ponta a ponta), as ferramentas de teste (TestNode, TestCluster, rede em memória, relógio manual, coletor OTLP falso) e como escrever e rodar um teste.
 tipo: guia
 status: estável
-verificado-em: 2026-12-01 @ d2876a1
+verificado-em: 2026-12-10
 fontes: [crates/taba-node/tests, crates/taba-node/tests/common, crates/taba-node/src/cluster/transport/memory, crates/taba-node/src/core/clock, connectors/rust, connectors/csharp/Taba.Client.Tests, connectors/contract, docker/validate.sh, docker/cluster.sh, docker/seed-demo.sh, docker/hang-hunt.sh]
 ---
 
@@ -210,7 +210,7 @@ Assim as três filas terminam com 100.000 mensagens cada (mais as filas `-dead-l
 
 - **`demo-payments-fifo` (FIFO):** cada conta é um grupo (`groupId`) e a fila mantém a ordem *dentro* do grupo: consumir devolve `seq` 1, 2, 3… de cada conta (`taba-cli consume demo-payments-fifo --max 10`). Toda mensagem tem `deduplicationId` (`account-NN-seq`), porque a FIFO descarta corpo repetido no mesmo grupo.
 - **`demo-orders-*` (equilibradas):** 100 grupos (`customer-001` … `customer-100`) com 1.000 mensagens cada.
-- **`demo-events-audit` (barulhenta):** 95% das mensagens (95.000) são de um único grupo, `noisy-integration`, e os outros 5% se espalham em 50 grupos (`service-01` … `service-50`, 100 cada). É o exemplo do vizinho barulhento: a entrega prefere os grupos com menos mensagens, então quem consome esta fila recebe primeiro as mensagens `service-NN`. Para ver: `taba-cli stats groups demo-events-audit` (ou `/stats/topics/demo-events-audit/groups`) mostra `noisy-integration` com `share` 0,95, e `/stats/topics/demo-events-audit?scope=node` mostra `noisyShare` ≈ 0,95 e a condição `noisy-group` ([13-observabilidade.md](13-observabilidade.md)). A visão do cluster inteiro (sem `scope=node`) dá um **limite inferior** do `noisyShare` (≈ 0,33 com três nós, porque cada nó guarda um terço das mensagens) e **não** levanta a condição: medido com `--messages 2000`.
+- **`demo-events-audit` (barulhenta):** 95% das mensagens (95.000) são de um único grupo, `noisy-integration`, e os outros 5% se espalham em 50 grupos (`service-01` … `service-50`, 100 cada). É o exemplo do vizinho barulhento: a entrega prefere os grupos com menos mensagens, então quem consome esta fila recebe primeiro as mensagens `service-NN`. Para ver: `taba-cli stats groups demo-events-audit` (ou `/stats/topics/demo-events-audit/groups`) mostra `noisy-integration` com `share` 0,95, e `/stats/topics/demo-events-audit?scope=node` mostra `noisyShare` ≈ 0,95 e a condição `noisy-group` ([13-observabilidade.md](13-observabilidade.md)). O detalhe do tópico na visão do cluster (sem `scope=node`) junta as listas de grupos de todos os nós e também dá `noisyShare` ≈ 0,95 com a condição; a **lista** (`/stats/topics`) dá um **limite inferior** (≈ 0,33 com três nós, porque cada nó guarda um terço das mensagens) e **não** levanta a condição.
 
 No fim o script imprime a profundidade de cada fila e deixa o cluster no ar: explore (`docker compose run --rm taba-cli tui`, `stats topics`, `consume`) e apague tudo com `docker/cluster.sh down`. Com `--messages N`, as quantidades escalam (N por distribuidor, 95% barulhentas); os 100.000 acima são o padrão.
 

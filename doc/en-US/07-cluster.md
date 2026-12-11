@@ -3,7 +3,7 @@ title: Cluster
 summary: The life cycle of the cluster — how a node joins, how failure is detected and voted on, freezing, return, call forwarding, synchronization, drain, one-node profile and resuming from disk after a total fall.
 type: explanation
 status: stable
-verified-on: 2026-11-10 @ d6e1d66
+verified-on: 2026-12-10
 sources: [crates/taba-node/src/cluster/members, cluster/service, cluster/channel, cluster/vote, cluster/health, cluster/sync, cluster/recovery, cluster/drain, cluster/state, cluster/restore, cluster/upgrade, cluster/replication/definitions.rs, http/forward]
 ---
 
@@ -91,7 +91,7 @@ A node in `failed` (**disk full** or **corrupted database**, both in the topic d
 
 ### Losing two nodes in a row (verified)
 
-With 3 nodes, `docker compose kill taba-2` leads in ~8 s to the exclusion of the node (table at the next version, condition `node-frozen`). If **before it returns** a second node goes down, **one** node is left, fewer than `cluster.vote.min-voters` (2): the `quorum-lost` condition appears and the exclusion **does not take effect**. The two restarted nodes **cannot rejoin**: the join requires registration on **all** nodes of the table, and the table still lists the dead node (`cluster.registration-failed` and `cluster.node-syncing` in a loop in the log). **There is no automatic recovery and no manual route** (deferred decision: "forced exclusion"). What worked was **restarting the whole cluster**, at the cost of **losing messages and topics** ([11-durability.md](11-durability.md)). Therefore: restart and upgrade **one node at a time**, waiting for `healthy` between them.
+With 3 nodes, `docker compose kill taba-2` leads in ~8 s to the exclusion of the node (table at the next version, condition `node-frozen`). If **before it returns** a second node goes down, **one** node is left, fewer than `cluster.vote.min-voters` (2): the `quorum-lost` condition appears and the exclusion **does not take effect**. The two restarted nodes **cannot rejoin**: the join requires registration on **all** nodes of the table, and the table still lists the dead node (`cluster.registration-failed` and `cluster.node-syncing` in a loop in the log). Without the S3 backup there is no automatic recovery; the way out is the **forced exclusion** (D363): `POST /cluster/nodes/{nodeId}/exclude` on the node that is left, once for each dead node, takes it out of the table without a vote, through the same two-phase unregistration as an exclusion by vote, and the restarted nodes join as new nodes ([17-operations-api.md](17-operations-api.md#post-clusternodesnodeidexclude-forced-exclusion-of-a-node)). It is refused while the node that receives it still reaches the candidate and, with the S3 backup, while the candidate's heartbeat is fresh. Therefore: restart and upgrade **one node at a time**, waiting for `healthy` between them.
 
 ### With the S3 backup: alive is not reachable
 

@@ -3,7 +3,7 @@ título: Observabilidade
 resumo: Como monitorar o Taba — OpenTelemetry (OTLP) e Prometheus, métricas de nó e de tópico, condições do cluster e do tópico, health checks, traces, logs e eventos.
 tipo: referência
 status: estável
-verificado-em: 2026-12-07 @ ac45aee
+verificado-em: 2026-12-10
 fontes: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -211,7 +211,7 @@ Os gateways do nó ([39-gateway.md](39-gateway.md)), com o rótulo `protocol` (`
 | `taba.cluster.channel.queue.in` | updowncounter | `{batch}` | Mensagens do peer lidas do canal e ainda não processadas (fila de entrada). |
 | `taba.cluster.channel.queue.dropped` | counter | `{signal}` | Quadros substituídos, descartados por idade ou por estouro da fila de saída. |
 | `taba.cluster.definitions.conflicts` | counter | `{conflict}` | Definições de tópico ou token recebidas com a mesma versão e conteúdo diferente do que o nó tem. |
-| `taba.cluster.vote` | counter | `{vote}` | Votações de exclusão abertas ou votadas e o resultado. |
+| `taba.cluster.vote` | counter | `{vote}` | Votações de exclusão abertas ou votadas e o resultado; `taba.role="forced"` conta as exclusões forçadas pelo operador (`POST /cluster/nodes/{nodeId}/exclude`). |
 | `taba.cluster.freezing` | gauge | `{node}` | Nós atualmente em período de freezing. |
 | `taba.cluster.tls.expires_in` | gauge | `s` | Tempo até a expiração (notAfter) do certificado do cluster em uso. |
 | `taba.cluster.quorum.available` | gauge | `{flag}` | 1 se há nós saudáveis suficientes para votar (cluster.vote.min-voters). |
@@ -371,7 +371,7 @@ curl -s localhost:9090/metrics/topics/pedidos
 
 **Só o primário conta**: senão a soma seria multiplicada pelo fator de replicação. O padrão é a visão do **cluster**; `scope=node` dá a do nó. Nó que não responde fica de fora e o resultado é marcado `partial` (as somas viram **piso**). Os valores são uma **fotografia aproximada**, não um valor transacional. Com **um nó só**, `scope=cluster` e `scope=node` coincidem e o resultado nunca é `partial`.
 
-> ⚠️ **Limite atual (verificado num cluster de 3 nós):** a **agregação entre nós ainda não está implementada**. `scope=cluster` devolve **a visão do nó que atende** (e `partial` é sempre `false`), igual a `scope=node`. Num tópico com 12 mensagens publicadas, cada nó respondeu `depth: 4` (as de que ele é primário), e a resposta de cluster também deu 4, não 12. Para ter o total, **some no backend** a partir do `/metrics` de cada nó (com `telemetry.topics.mode` ligado) ou consulte **cada nó** com `scope=node` e some as quantidades. Os contadores (`published`, `consumed`, `acked`) são **por nó, desde a partida do processo**. A rota interna `GET /cluster/metrics/topics` é a parte que falta. É uma tarefa do [roadmap](32-roadmap.md) (marco 4).
+A porta de operação (`/metrics/topics*`) e a API de cliente (`/stats/topics*`) respondem o mesmo: o nó que recebe pergunta a todos os membros (`GET /cluster/stats/topics`) e junta os números como diz a tabela de [16-api-cliente.md](16-api-cliente.md#leituras-consolidadas-partial-e-missingnodes); os percentis de latência saem da **soma dos histogramas** dos nós. Os contadores (`published`, `consumed`, `acked`) são **por nó, desde a partida do processo**, então a soma do cluster recomeça em parte quando um nó reinicia. **Limite:** na **lista**, `groups` e `noisyShare` são um **limite inferior** (o máximo dos nós: um grupo tem mensagens em vários nós, e juntar as listas de grupos de todos os tópicos seria pesado demais, até `delivery.fair.max-groups` grupos por tópico); o **detalhe** de um tópico junta as listas de grupos de todos os nós e dá os dois exatos, com a condição `noisy-group` avaliada sobre eles. Com um nó de versão anterior no cluster (atualização gradual), os percentis voltam a ser o máximo dos nós.
 
 ### Condições do tópico
 
@@ -548,7 +548,7 @@ Um evento entra na tabela abaixo junto com o teste que espera por ele; nenhum é
 
 ## Tarefas desta área
 
-No [roadmap](32-roadmap.md): a agregação entre nós das métricas de tópico da API de operação (A, PRB-059) e a leitura das variáveis `OTEL_*` que faltam, com os ids do trace no log JSON (PRB-050).
+No [roadmap](32-roadmap.md): a leitura das variáveis `OTEL_*` que faltam, com os ids do trace no log JSON (PRB-050).
 
 ## Fontes e provas
 

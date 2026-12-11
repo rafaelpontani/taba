@@ -3,7 +3,7 @@ title: Observability
 summary: How to monitor Taba — OpenTelemetry (OTLP) and Prometheus, node and topic metrics, cluster and topic conditions, health checks, traces, logs and events.
 type: reference
 status: stable
-verified-on: 2026-12-07 @ ac45aee
+verified-on: 2026-12-10
 sources: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -211,7 +211,7 @@ The gateways of the node ([39-gateway.md](39-gateway.md)), labelled by `protocol
 | `taba.cluster.channel.queue.in` | updowncounter | `{batch}` | Messages from the peer read from the channel and not yet processed (input queue). |
 | `taba.cluster.channel.queue.dropped` | counter | `{signal}` | Frames replaced, discarded by age or by output queue overflow. |
 | `taba.cluster.definitions.conflicts` | counter | `{conflict}` | Topic or token definitions received with the same version and content different from what the node has. |
-| `taba.cluster.vote` | counter | `{vote}` | Exclusion votes opened or cast and the result. |
+| `taba.cluster.vote` | counter | `{vote}` | Exclusion votes opened or cast and the result; `taba.role="forced"` counts the exclusions forced by the operator (`POST /cluster/nodes/{nodeId}/exclude`). |
 | `taba.cluster.freezing` | gauge | `{node}` | Nodes currently in a freezing period. |
 | `taba.cluster.tls.expires_in` | gauge | `s` | Time until expiry (notAfter) of the cluster certificate in use. |
 | `taba.cluster.quorum.available` | gauge | `{flag}` | 1 if there are enough healthy nodes to vote (cluster.vote.min-voters). |
@@ -371,7 +371,7 @@ curl -s localhost:9090/metrics/topics/pedidos
 
 **Only the primary counts**: otherwise the sum would be multiplied by the replication factor. The default is the **cluster** view; `scope=node` gives the node's. A node that does not answer is left out and the result is marked `partial` (the sums become a **floor**). The values are an **approximate snapshot**, not a transactional value. With **a single node**, `scope=cluster` and `scope=node` coincide and the result is never `partial`.
 
-> ⚠️ **Current limit (verified on a 3-node cluster):** the **aggregation between nodes is not implemented yet**. `scope=cluster` returns **the view of the node that serves** (and `partial` is always `false`), the same as `scope=node`. On a topic with 12 published messages, each node answered `depth: 4` (those of which it is primary), and the cluster response also gave 4, not 12. To get the total, **add in the backend** from the `/metrics` of each node (with `telemetry.topics.mode` on) or query **each node** with `scope=node` and add the quantities. The counters (`published`, `consumed`, `acked`) are **per node, since the process started**. The internal route `GET /cluster/metrics/topics` is the missing part. It is a task of the [roadmap](32-roadmap.md) (milestone 4).
+The operations port (`/metrics/topics*`) and the client API (`/stats/topics*`) answer the same: the node that receives asks every member (`GET /cluster/stats/topics`) and joins the numbers as the table of [16-client-api.md](16-client-api.md#consolidated-reads-partial-and-missingnodes) says; the latency percentiles come from the **sum of the nodes' histograms**. The counters (`published`, `consumed`, `acked`) are **per node, since the process started**, so the cluster sum partly restarts when a node restarts. **Limit:** in the **list**, `groups` and `noisyShare` are a **lower bound** (the maximum of the nodes': a group has messages on several nodes, and joining the group lists of every topic would be too heavy, up to `delivery.fair.max-groups` groups per topic); the **detail** of one topic joins the group lists of every node and gives both exactly, with the `noisy-group` condition evaluated on them. With a node of an older version in the cluster (a rolling upgrade), the percentiles go back to the maximum of the nodes'.
 
 ### Topic conditions
 
@@ -548,7 +548,7 @@ An event enters the table below together with the test that waits for it; none i
 
 ## Tasks in this area
 
-In the [roadmap](32-roadmap.md): the cross-node aggregation of the topic metrics of the operations API (A, PRB-059) and reading the missing `OTEL_*` variables, with the trace ids in the JSON log (PRB-050).
+In the [roadmap](32-roadmap.md): reading the missing `OTEL_*` variables, with the trace ids in the JSON log (PRB-050).
 
 ## Sources and evidence
 

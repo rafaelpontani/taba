@@ -176,6 +176,99 @@
         }
       }
     },
+    "/cluster/nodes/{nodeId}/exclude": {
+      "post": {
+        "tags": [
+          "Cluster"
+        ],
+        "summary": "Takes a node that does not answer out of the cluster **without the vote**: what releases a cluster that lost\ntwo nodes in a row and is left with fewer healthy nodes than `cluster.vote.min-voters` (`quorum-lost`), where no\nexclusion takes effect and the restarted nodes cannot join. The excluded node gets freezing, like one excluded\nby vote, and its blocks pass to the next nodes of the ring. Refused (`409 cluster.conflict`) when the node that\nreceives the call still reaches the candidate, when the candidate is that node itself, and, with the S3 backup,\nwhen the candidate's heartbeat is fresh. **If the node is alive in another partition, both sides go on alone**\nuntil they meet again (the reunion, D101).",
+        "description": "Permission: **the root token** only.",
+        "operationId": "forceExcludeNode",
+        "parameters": [
+          {
+            "name": "nodeId",
+            "in": "path",
+            "description": "The node `id` (`GET /nodes`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The node is out of the member table.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForcedExclusion"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`auth.unauthorized`: the token is missing, malformed, unknown, revoked or expired. Only with authentication on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`auth.forbidden` (the token lacks the permission; `required` says which) or `auth.out-of-scope` (the topic is\noutside the token's prefixes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`node.not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`cluster.conflict`: the node answers, is the one called, its S3 heartbeat is fresh, or another member change is under way.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The rate limit of the route's category was exceeded. `Retry-After` says in how many seconds to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`cluster.node-syncing`, `cluster.registration-failed` or `cluster.commit-timeout`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/cluster/restore/force": {
       "post": {
         "tags": [
@@ -4831,6 +4924,28 @@
               "null"
             ],
             "description": "On a `403 auth.forbidden`: what the token lacked, `root` or the name of a permission."
+          }
+        }
+      },
+      "ForcedExclusion": {
+        "type": "object",
+        "description": "`POST /cluster/nodes/{nodeId}/exclude`: the node that left and the version of the new member table.",
+        "required": [
+          "nodeId",
+          "excluded",
+          "tableVersion"
+        ],
+        "properties": {
+          "excluded": {
+            "type": "boolean"
+          },
+          "nodeId": {
+            "type": "string"
+          },
+          "tableVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },

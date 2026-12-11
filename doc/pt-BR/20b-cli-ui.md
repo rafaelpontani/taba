@@ -3,7 +3,7 @@ título: Interface em tela cheia do taba-cli (TUI)
 resumo: Como usar a interface em tela cheia do `taba-cli` como ela é hoje — como abrir, as opções e a configuração, as telas (Cluster, Tópicos com gráficos e mensagens, streams com partições e atraso dos grupos, Tokens, Perfis, Gateways), todas as teclas, o que cada ação pede do token e o que ainda não existe.
 tipo: guia
 status: parcial
-verificado-em: 2026-12-07
+verificado-em: 2026-12-10
 fontes: [connectors/rust/cli/src/tui, doc/diagrams/scripts/capture-tui.sh, connectors/rust/cli/src/commands/tui.rs, connectors/rust/cli/src/settings, connectors/rust/cli/locales, connectors/rust/cli/tests, doc/pt-BR/20-cli.md, doc/pt-BR/14-seguranca.md]
 ---
 
@@ -304,7 +304,7 @@ Valem para os gráficos do nó, do cluster, do tópico e dos gateways.
 | `e` | Exporta a série visível em CSV: abre um popup com o nome do arquivo (`taba-<nó>-<série>.csv`, `taba-<tópico>-charts.csv` ou `taba-<nó>-gateways.csv`) e **nunca grava sobre um arquivo existente** |
 | `Enter` · `Esc` | Tela cheia · sair dela |
 
-Cada linha tem nome na legenda **e** marcador próprio, não só cor. O título mostra o valor de agora. As taxas vêm de contadores: um contador que diminui (nó reiniciado) é um reinício, nunca uma taxa negativa. Uma leitura incompleta (`partial`) é guardada marcada como tal. O histórico é só o amostrado desde que a interface abriu, e os números de tópico vêm da leitura **de um nó** quando o servidor devolve só ela (PRB-059), então os totais do cluster podem estar abaixo do real.
+Cada linha tem nome na legenda **e** marcador próprio, não só cor. O título mostra o valor de agora. As taxas vêm de contadores: um contador que diminui (nó reiniciado) é um reinício, nunca uma taxa negativa. Uma leitura incompleta (`partial`) é guardada marcada como tal. O histórico é só o amostrado desde que a interface abriu.
 
 ## Ainda não existe
 

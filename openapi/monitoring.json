@@ -173,7 +173,7 @@
         "tags": [
           "Metrics"
         ],
-        "summary": "The numbers of the topics, paginated **by name**, as **this node** sees them (`scope=cluster` does not aggregate\nhere: the client API's `/stats/topics` does). `groupBy` returns one row per value of a tag instead of one per topic.\nA parameter `tag.<key>=<value>` (for example `tag.time=fin`) keeps only the topics with that tag.",
+        "summary": "The numbers of the topics, paginated **by name**, **consolidated across the cluster** (the node that receives asks\nevery member and joins the numbers; one that does not answer in 5 s makes the answer `partial`), or as **this\nnode** sees them with `scope=node`. `groupBy` returns one row per value of a tag instead of one per topic.\nA parameter `tag.<key>=<value>` (for example `tag.time=fin`) keeps only the topics with that tag.",
         "operationId": "listTopicMetrics",
         "parameters": [
           {
@@ -199,7 +199,7 @@
           {
             "name": "scope",
             "in": "query",
-            "description": "`cluster` (default) or `node`; here both give this node's view.",
+            "description": "`cluster` (default) or `node` (only the node that answers).",
             "required": false,
             "schema": {
               "type": "string"
@@ -235,7 +235,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A page of topic numbers.",
+            "description": "A page of topic numbers, with `partial` and `missingNodes`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -282,7 +282,7 @@
         "tags": [
           "Metrics"
         ],
-        "summary": "One topic in detail, as **this node** sees it: its numbers plus `topGroups`. On a distributor, only its own metrics.",
+        "summary": "One topic in detail, **consolidated across the cluster** (or this node's view with `scope=node`): its numbers plus\n`topGroups`. On a distributor, only its own metrics.",
         "operationId": "getTopicMetrics",
         "parameters": [
           {
@@ -297,7 +297,7 @@
           {
             "name": "scope",
             "in": "query",
-            "description": "`cluster` (default) or `node`; here both give this node's view.",
+            "description": "`cluster` (default) or `node` (only the node that answers).",
             "required": false,
             "schema": {
               "type": "string"
@@ -306,7 +306,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The topic's numbers.",
+            "description": "The topic's numbers, with `partial` and `missingNodes`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -353,7 +353,7 @@
         "tags": [
           "Metrics"
         ],
-        "summary": "The numbers per `groupId` of a topic, as **this node** sees them, to find the noisy producer. Paginated by `groupId`.",
+        "summary": "The numbers per `groupId` of a topic, **consolidated across the cluster** (or this node's view with `scope=node`),\nto find the noisy producer. Paginated by `groupId`.",
         "operationId": "listTopicGroupMetrics",
         "parameters": [
           {
@@ -384,11 +384,20 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "`cluster` (default) or `node` (only the node that answers).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "A page of group numbers.",
+            "description": "A page of group numbers, with `partial` and `missingNodes`.",
             "content": {
               "application/json": {
                 "schema": {

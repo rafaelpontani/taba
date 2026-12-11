@@ -1309,3 +1309,68 @@ async fn a_prune_during_a_synchronization_succeeds_and_nothing_from_before_it_co
     );
     cluster.shutdown().await;
 }
+
+async fn force_exclude(node: &TestNode, candidate: &str) -> (u16, Value) {
+    let response = node
+        .client
+        .post(node.operations_url(&format!("/cluster/nodes/{candidate}/exclude")))
+        .send()
+        .await
+        .expect("request");
+    let status = response.status().as_u16();
+    (status, response.json().await.unwrap_or(Value::Null))
+}
+
+/// UC: UC-FAL-034
+#[tokio::test]
+async fn the_forced_exclusion_releases_a_node_left_without_voters_and_a_new_node_joins_it() {
+    let mut cluster = TestCluster::start(2).await;
+    settled(&cluster).await;
+    let (first, second) = (cluster.node_id(1), cluster.node_id(2));
+
+    // While node 1 reaches node 2, the force is refused: node 2 is alive. Unknown nodes and the node itself too.
+    let (status, body) = force_exclude(cluster.node(1), &second).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["code"], "cluster.conflict", "{body}");
+    let (status, _) = force_exclude(cluster.node(1), &first).await;
+    assert_eq!(status, 409);
+    let (status, body) = force_exclude(cluster.node(1), &guid()).await;
+    assert_eq!(status, 404, "{body}");
+    assert_eq!(cluster.member_ids(1).len(), 2);
+
+    // Node 2 falls: alone, node 1 is below `cluster.vote.min-voters` and its vote closes without effect.
+    cluster.network.isolate(&host_of(2));
+    eventually_async("the vote of node 1 without enough voters", || async {
+        total(
+            &cluster.node(1).metrics().await,
+            "taba_cluster_vote_total",
+            "taba_outcome=\"quorum-lost\"",
+        ) >= 1.0
+    })
+    .await;
+    assert_eq!(cluster.member_ids(1).len(), 2, "no exclusion took effect");
+
+    // The operator forces it: node 2 leaves the table without a vote.
+    let version = cluster.table(1).unwrap().version;
+    let (status, body) = force_exclude(cluster.node(1), &second).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["nodeId"], second.as_str());
+    assert_eq!(body["tableVersion"], version + 1);
+    assert_eq!(cluster.member_ids(1), vec![first.clone()]);
+    assert!(
+        total(
+            &cluster.node(1).metrics().await,
+            "taba_cluster_vote_total",
+            "taba_outcome=\"excluded\",taba_role=\"forced\"",
+        ) >= 1.0
+    );
+
+    // A new node now joins the one that remained (before, the join waited for the dead member forever).
+    cluster.add_node(false).await;
+    let joined = cluster.node_id(3);
+    eventually("the new node in the table of node 1", || {
+        cluster.member_ids(1).len() == 2 && cluster.member_ids(1).contains(&joined)
+    })
+    .await;
+    cluster.shutdown().await;
+}

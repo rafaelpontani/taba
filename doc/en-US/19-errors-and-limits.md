@@ -3,7 +3,7 @@ title: Errors and limits
 summary: The complete catalogue of error codes (each with its fixed HTTP status), the fixed validation limits, the configurable limits and the rate limits.
 type: reference
 status: stable
-verified-on: 2026-12-05 @ ac45aee
+verified-on: 2026-12-10
 sources: [crates/taba-node/src/core/error/mod.rs, crates/taba-node/src/core/validation/mod.rs, crates/taba-node/src/http/ratelimit, crates/taba-node/src/config/params/mod.rs]
 ---
 
@@ -67,7 +67,7 @@ Every API error is an **`ErrorCode`** of the catalogue (`core/error`), with a **
 | `message.stale-receipt` | The `receiptToken` is not the one of the last delivery (the message was redelivered); on a stream, the consumer group's lease of the partition ended ([53](53-streams.md#consumer-groups)) |
 | `stream.out-of-order-sequence` | An idempotent producer's batch skips a sequence on its partition (the message says the next one expected) |
 | `drain.conflict` | `DELETE /node/drain` during deregistration, or with the process already stopping by signal |
-| `cluster.conflict` | Between nodes: another pending operation on the same resource, or the message is already invisible; on a `PUT` that recreates, the topic changed during the request (`Retry-After: 1`, repeat it) |
+| `cluster.conflict` | Between nodes: another pending operation on the same resource, or the message is already invisible; on a `PUT` that recreates, the topic changed during the request (`Retry-After: 1`, repeat it); on the forced exclusion (`POST /cluster/nodes/{nodeId}/exclude`), the node is still reached, is the node itself or has a fresh S3 heartbeat |
 
 ## Limits and configuration — `413`, `415`, `421`, `422`, `429`
 

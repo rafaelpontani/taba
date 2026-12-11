@@ -581,6 +581,64 @@ async fn the_statistics_are_the_clusters_not_one_nodes() {
     cluster.shutdown().await;
 }
 
+/// The monitoring port answers the same as the client API: the cluster by default, one node with `scope=node`.
+/// The detail joins the group lists of every node, so its `groups` and `noisyShare` are exact.
+///
+/// UC: UC-OPS-060
+#[tokio::test]
+async fn the_monitoring_routes_consolidate_the_cluster_and_the_detail_counts_the_groups_exactly() {
+    let cluster = TestCluster::start_with(3, &[("TABA_AUTH_ROOT_TOKEN", ROOT)]).await;
+    let first = cluster.node(1);
+    queue(first, "orders").await;
+    for n in 0..12u32 {
+        let group = ["a", "b", "c"][n as usize % 3];
+        publish_in_group(cluster.node(1 + (n as usize % 3)), "orders", group, n).await;
+    }
+    let ops = |number: usize, path: &str| {
+        let url = cluster.node(number).operations_url(path);
+        let client = cluster.node(number).client.clone();
+        async move {
+            let response = client.get(url).send().await.expect("request");
+            json_of(response, 200).await
+        }
+    };
+
+    for number in 1..=3 {
+        let detail = ops(number, "/metrics/topics/orders").await;
+        assert_eq!(
+            detail["visibleMessages"], 12,
+            "through node {number}: {detail}"
+        );
+        assert_eq!(detail["partial"], false);
+        assert_eq!(detail["groups"], 3, "{detail}");
+        let share = detail["noisyShare"].as_f64().unwrap();
+        assert!((share - 4.0 / 12.0).abs() < 1e-9, "{detail}");
+        assert!(detail["publishLatency"]["p50"].is_number(), "{detail}");
+    }
+    let list = ops(2, "/metrics/topics").await;
+    let orders = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "orders")
+        .unwrap();
+    assert_eq!(orders["visibleMessages"], 12);
+    assert_eq!(list["partial"], false);
+
+    let mut sum = 0;
+    for number in 1..=3 {
+        let alone = ops(number, "/metrics/topics/orders?scope=node").await;
+        sum += alone["visibleMessages"].as_u64().unwrap();
+    }
+    assert_eq!(sum, 12, "the nodes alone add up to the cluster");
+
+    let groups = ops(3, "/metrics/topics/orders/groups").await;
+    let items = groups["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    assert!(items.iter().all(|g| g["messages"] == 4), "{items:?}");
+    cluster.shutdown().await;
+}
+
 /// UC: UC-OPS-050
 #[tokio::test]
 async fn a_node_that_does_not_answer_makes_the_consolidated_reads_partial_and_says_which() {
