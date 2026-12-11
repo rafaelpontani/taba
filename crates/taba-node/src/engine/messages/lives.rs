@@ -5,6 +5,8 @@
 use std::io;
 use std::path::Path;
 
+use bytes::Bytes;
+
 use super::{BlockMessage, Messages};
 use crate::core::error::TabaError;
 use crate::storage::messages::{ExcludedRow, MessageStore, merged_since};
@@ -57,13 +59,14 @@ impl Messages {
         self.store.open_life(dir)
     }
 
-    /// The message the folder of a life has, with the body; `None` for the FIFO's short row and for a body that
-    /// vanished.
+    /// The message the folder of a life has, with the body; `None` for a body that vanished. With `delete_at_ms` it
+    /// is the FIFO's short row of an acknowledged message, without a body: it carries the deduplication key (PRB-067).
     pub fn life_message(
         &self,
         life: &MessageStore,
         topic: &str,
         id: &str,
+        delete_at_ms: Option<u64>,
     ) -> Result<Option<BlockMessage>, TabaError> {
         let Some(meta) = life
             .get(topic, id)
@@ -71,6 +74,14 @@ impl Messages {
         else {
             return Ok(None);
         };
+        if delete_at_ms.is_some() {
+            return Ok(Some(BlockMessage {
+                topic: topic.to_owned(),
+                meta,
+                body: Bytes::new(),
+                delete_at_ms,
+            }));
+        }
         if meta.content_type.is_empty() {
             return Ok(None);
         }

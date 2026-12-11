@@ -110,9 +110,9 @@ A idade vem **do próprio `id`** (GUID v7 carrega o instante da publicação; na
 > As garantias acima, escritas como regras que uma máquina consegue checar, e a rodada de caos que as verifica contra um histórico gravado estão em [37-garantias.md](37-garantias.md).
 
 - **Parada total** em produção perde o que estava só em memória (acima); o que estava em disco volta pela retomada ([07-cluster.md](07-cluster.md), seção 10), com a reentrega residual da seção 10.10. Com o backup em S3 ligado ([33-backup-s3.md](33-backup-s3.md)) perde só a janela ainda não enviada, e o disco perdido também volta.
-- **PRB-005:** durante o drain o nó recusa o ack; sem outro nó para repassar, o consumidor não confirma.
+- **D75.1:** durante o drain, sem outro nó para repassar, o nó recusa o ack; a mensagem é entregue de novo quando ele volta.
 - **D116 (decidido):** a redundância das mensagens de um nó que sai fica em `replication.factor − 1` até entrar um nó novo.
-- **D114:** o que `delivery.get.max-attempts` conta ainda não está decidido.
+- **D114 (decidido):** `delivery.get.max-attempts` (3) conta, em cada nó que entrega, as mensagens cujo registro de invisibilidade não fechou; um `GET` que também pede a outros nós pode somar até 3 falhas por nó.
 
 ## Fontes e provas
 

@@ -175,7 +175,7 @@ Para as chamadas contadas **por IP** (e para `operations.allowed-ips`), o IP pod
 | `client-ip.headers` | `X-Forwarded-For` | Cabeçalhos consultados, em ordem; vale o primeiro presente. Em lista separada por vírgula vale o **primeiro** endereço (o cliente original). Ausente ou inválido: cai no endereço da conexão |
 | `client-ip.trusted-proxies` | vazia | Lista de IPs/CIDR: os cabeçalhos só valem se a conexão vier de um deles |
 
-> ⚠️ **PRB-015:** com `client-ip.trusted-proxies` **vazia** (o padrão), **qualquer cliente forja** `X-Forwarded-For` e escolhe o próprio IP: escapa do rate limit por IP e da lista `operations.allowed-ips`. **Em produção, preencha `trusted-proxies` com o IP do balanceador, ou desligue `client-ip.headers.enabled` se não há balanceador.**
+> ⚠️ **Lista de proxies vazia:** com `client-ip.trusted-proxies` **vazia** (o padrão), o rate limit aceita o `X-Forwarded-For` de qualquer origem, para funcionar atrás de um balanceador sem configuração; um cliente pode então forjar o cabeçalho e escapar do rate limit por IP. **Em produção, preencha `trusted-proxies` com o IP do balanceador, ou desligue `client-ip.headers.enabled` se não há balanceador.** O `operations.allowed-ips` nunca aceita o cabeçalho com a lista vazia: confere o endereço da conexão, e o do cabeçalho só vindo de um proxy da lista (PRB-015).
 
 ## Rotas de operação: proteção de rede
 
@@ -188,7 +188,7 @@ Para as chamadas contadas **por IP** (e para `operations.allowed-ips`), o IP pod
 | Operação (9090) | sem token | sem token | sem token |
 | Cliente (8080) | **qualquer token válido** (`401` sem ele) | sem token (as sondas não enviam token) | não existem (`404`) |
 
-Assim, um coletor dentro da infraestrutura lê `:9090/metrics` sem credenciais, e quem precisa ler as métricas de fora usa a porta de cliente com um token. O `taba-cli` nunca chama a porta de operação: vive fora da infraestrutura e alcança o cluster só pela API de cliente. Um nó em drain só valida o token raiz, então um token comum recebe `401` no `/metrics` da porta de cliente enquanto o nó está em drain (PRB-069); a porta de operação não é afetada.
+Assim, um coletor dentro da infraestrutura lê `:9090/metrics` sem credenciais, e quem precisa ler as métricas de fora usa a porta de cliente com um token. O `taba-cli` nunca chama a porta de operação: vive fora da infraestrutura e alcança o cluster só pela API de cliente. Em drain o nó só valida o token raiz no resto da API, mas o `/metrics` descreve o próprio nó e nunca é repassado, então continua aceitando qualquer token válido que o nó conhece (PRB-069).
 
 **A documentação das APIs é aberta.** `GET /openapi/client.json` e `/docs` na porta de cliente, e `GET /openapi/monitoring.json` e `/docs` na porta de operação, não pedem token mesmo com a autenticação ligada: descrevem a API, não os dados. Na porta de operação seguem o mesmo filtro `operations.allowed-ips` do resto da porta. A interface é embutida no binário e não carrega nada da internet. Os documentos listam as rotas do nó, o que inclui se a autenticação está ligada (as rotas `/tokens` só existem com ela): isso não é segredo, já que as rotas respondem `401` ou `404` do mesmo jeito a qualquer um ([13-observabilidade.md](13-observabilidade.md), [16-api-cliente.md](16-api-cliente.md)).
 
@@ -196,9 +196,9 @@ Assim, um coletor dentro da infraestrutura lê `:9090/metrics` sem credenciais, 
 
 | Código | Risco | Mitigação |
 |---|---|---|
-| PRB-015 | `X-Forwarded-For` forjável com `trusted-proxies` vazia | Preencher a lista ou desligar os cabeçalhos |
+| PRB-015 | `X-Forwarded-For` forjável no rate limit com `trusted-proxies` vazia (o `allowed-ips` não aceita o cabeçalho) | Preencher a lista ou desligar os cabeçalhos |
 | PRB-017 | Tempo de resposta diferente para `id` de token desconhecido | Sem efeito sobre o segredo |
-| PRB-051 | O cluster reconhece o chamador pelo IP de origem; nó com várias interfaces pode falhar | Fixar `cluster.advertise-addresses` |
+| — | O cluster reconhece o chamador pelo IP de origem; as chamadas saem do IP anunciado quando ele é local (`cluster.outgoing.bind-advertised`, padrão `true`), e um IP anunciado atrás de NAT deixa a escolha ao sistema | Anunciar um IP desta máquina (`cluster.advertise-addresses`) |
 | D63 | Rotas de operação sem autenticação | Porta própria + rede + `allowed-ips` |
 | — | Quem tem a chave de um nó se passa por qualquer nó | Isolar a porta do cluster; CA se necessário |
 | — | O token trafega em claro se o balanceador não termina o TLS | HTTPS na frente da API de cliente |

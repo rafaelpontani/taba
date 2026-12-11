@@ -11,7 +11,7 @@ fontes: [AGENTS.md, docker/hang-hunt.sh, crates/taba-node/tests/common/cluster.r
 
 > Leia antes: [25-testes.md](25-testes.md). As regras para tratar testes intermitentes estão no [AGENTS.md](../../AGENTS.md).
 
-Um problema conhecido é um teste intermitente ou um problema achado no sistema que não é resolvido na hora. Cada um tem um código `KI-NNN` (do inglês *known issue*), dado na ordem em que foram achados: o código nunca é reusado, um problema reaberto o mantém, e é o jeito de citar o problema em commits, pendências e decisões. O próximo código livre é o seguinte ao maior do [36a-problemas-conhecidos.md](36a-problemas-conhecidos.md) e do [36f-problemas-conhecidos.md](36f-problemas-conhecidos.md).
+Um problema conhecido é um teste intermitente ou um problema achado no sistema que não é resolvido na hora. Cada um tem um código `KI-NNN` (do inglês *known issue*), dado na ordem em que foram achados: o código nunca é reusado, um problema reaberto o mantém, e é o jeito de citar o problema em commits, no roadmap e nas decisões. O próximo código livre é o seguinte ao maior do [36a-problemas-conhecidos.md](36a-problemas-conhecidos.md) e do [36f-problemas-conhecidos.md](36f-problemas-conhecidos.md).
 
 ## Onde estão
 

@@ -12,6 +12,7 @@
 //! | `GET`, `POST`, `DELETE /nodes/{nodeId}/drain` | root | the drain of one node: status, start, return |
 //! | `GET /nodes/{nodeId}/backup`, `POST /nodes/{nodeId}/backup/flush` | root | the S3 backup of one node |
 //! | `POST /cluster/backup/flush`, `POST /cluster/stop` | root | the whole cluster |
+//! | `POST /cluster/restore/force`, `POST /cluster/nodes/{nodeId}/exclude` | root | the forced restoration and the forced exclusion of a node that does not answer |
 //!
 //! **The node rule** (the same as for a message): the node that receives `/nodes/{nodeId}/...` compares the
 //! `nodeId` with its own. If it is that node, it answers from its own data; if not, it calls the node
@@ -62,6 +63,7 @@ pub fn cluster_wide() -> OpenApiRouter<AppState> {
         .routes(routes!(backup::cluster_flush))
         .routes(routes!(backup::cluster_stop))
         .routes(routes!(super::restore::force))
+        .routes(routes!(super::exclusion::exclude))
 }
 
 fn node_not_found(node_id: &str) -> TabaError {

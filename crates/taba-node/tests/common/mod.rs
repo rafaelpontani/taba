@@ -18,7 +18,6 @@ use std::sync::Arc;
 use reqwest::{Client, Response};
 use tempfile::TempDir;
 
-use taba_node::cluster::transport::http::HttpTransport;
 use taba_node::cluster::transport::memory::MemoryNetwork;
 use taba_node::config::{Config, MapEnv};
 use taba_node::core::clock::ManualClock;
@@ -159,12 +158,7 @@ impl TestNodeBuilder {
                 deps.bind_ip = ip;
                 deps.backup_store = backup_store.clone();
                 deps.program_version = program_version.clone();
-                // The cluster recognizes the caller by IP: each node calls from its own.
-                if let Some(cluster) = deps.cluster.as_mut() {
-                    cluster.transport = Arc::new(
-                        HttpTransport::bound_to(deps.tls.as_ref(), ip).expect("transporte"),
-                    );
-                }
+                // The production `Transport`: it calls from the advertised IP by itself (PRB-051).
                 deps
             }
             None => Deps {

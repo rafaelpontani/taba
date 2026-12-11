@@ -110,9 +110,9 @@ The age comes **from the `id` itself** (GUID v7 carries the instant of publicati
 > The guarantees above, written as rules a machine can check, and the chaos run that checks them against a recorded history are in [37-guarantees.md](37-guarantees.md).
 
 - **Total stop** in production loses what was only in memory (above); what was on disk comes back through the resume ([07-cluster.md](07-cluster.md), section 10), with the residual redelivery of section 10.10. With the S3 backup on ([33-s3-backup.md](33-s3-backup.md)) it loses only the window not yet sent, and a lost disk comes back too.
-- **PRB-005:** during drain the node refuses the ack; with no other node to forward to, the consumer cannot confirm.
+- **D75.1:** during drain, with no other node to forward to, the node refuses the ack; the message is delivered again when it returns.
 - **D116 (decided):** the redundancy of the messages of a node that leaves stays at `replication.factor − 1` until a new node joins.
-- **D114:** what `delivery.get.max-attempts` counts is not yet decided.
+- **D114 (decided):** `delivery.get.max-attempts` (3) counts, on each delivering node, the messages whose invisibility registration did not close; a `GET` that also asks other nodes may add up to 3 failures per node.
 
 ## Sources and evidence
 

@@ -108,7 +108,7 @@ curl -s -X PUT "localhost:8080/topics/pedidos/messages/<id>/visibility?receiptTo
 - **The `ttl` counts from the publication**, so a delay longer than the `ttl` makes the message expire without ever being delivered (and without going to the dead-letter).
 - **Range:** 0 (no delay) to `delivery.visibility-timeout.max` (no ceiling by default). **Not on a FIFO queue** (`400 validation.not-applicable`): a message waiting at the head would hold its whole group. On a distributor the delay applies to every copy, and a copy to a FIFO queue fails alone.
 - **Restart and change of owner.** Nothing special: the new owner reads `invisibleUntil` from the metadata, and a message whose deadline is in the future enters as invisible.
-- **Known limit:** until it is released, the owner counts the message as *in processing*, not as ready ([PRB-093](31-pending-items.md)).
+- **Known limit:** until it is released, the owner counts the message as *in processing*, not as ready ([PRB-093](32-roadmap.md)).
 
 ## Confirm (ack)
 
@@ -149,7 +149,7 @@ A 3-node cluster (A, B, C), topic `pedidos` with 6 messages, each node primary o
 | Scenario | What happens |
 |---|---|
 | **1. Local list has a message** | The `GET` reaches A; A is the owner of m1: delivers it (alone on a plain queue, by quorum on FIFO) and returns. No other node is consulted. It is the common case with a full queue |
-| **2. Local list empty, another node has** | A emptied and announced "no ready in `pedidos`"; B and C have the table `{A: no, B: yes, C: yes}` in memory. A draws one (weighted by the reported quantity), calls `take` on B (`POST /cluster/topics/{topic}/messages/take`); B, the owner, does the register + commit and returns the message to A, which passes it on. If B already emptied, A tries C, up to `delivery.take.max-attempts` (default 3). Only an owner whose channel is **up and not silent** is asked; a channel that has just reopened counts before the peer speaks on it (D247). One whose channel is down is skipped, so while it is down a `GET` without `waitTime` can answer with fewer messages, or none ([D247.1](31-pending-items.md#d247)) |
+| **2. Local list empty, another node has** | A emptied and announced "no ready in `pedidos`"; B and C have the table `{A: no, B: yes, C: yes}` in memory. A draws one (weighted by the reported quantity), calls `take` on B (`POST /cluster/topics/{topic}/messages/take`); B, the owner, does the register + commit and returns the message to A, which passes it on. If B already emptied, A tries C, up to `delivery.take.max-attempts` (default 3). Only an owner whose channel is **up and not silent** is asked; a channel that has just reopened counts before the peer speaks on it (D247). One whose channel is down is skipped, so while it is down a `GET` without `waitTime` can answer with fewer messages, or none (an empty `200`, no error): the client just repeats the call and gets them when the channel is back (D247.1). A `GET` with `waitTime` becomes a listener |
 | **3. No node has** | A becomes a **local listener** and tells the others, **once**, "`pedidos` has listeners on A". When a ready message arrives on B, B sees the listener on A and sends "there are new messages here"; A calls `take` on B and delivers to the listener. With no message until `waitTime`, it answers empty |
 
 ![Scenario 1: local list](../diagrams/img/en-US/consumption-scenario1-local-list.svg)
@@ -256,7 +256,7 @@ The `take` and the weighted draw between nodes **do not change**: fairness is ap
 | `delivery.max-messages.default` / `.max` | 10 / no ceiling |
 | `delivery.get.max-attempts` | 3 |
 | `delivery.take.max-attempts` | 3 |
-| `delivery.fair.ready-weight` / `max-groups` / `normal-every` | 0.1 / no ceiling / 10 |
+| `delivery.fair.ready-weight` / `max-groups` / `normal-every` | 0.1 / 100000 / 10 |
 | `retention.ttl.default` / `retention.max-deliveries.default` | 14 d / 10 |
 | `retention.sweep.interval` | 60 s |
 | `topics.dead-letter.suffix` | `-dead-letter` |
@@ -265,10 +265,11 @@ The `take` and the weighted draw between nodes **do not change**: fairness is ap
 ## Known limits
 
 - **PRB-019:** finding the middle message to demote and checking the ready ones when `maxDeliveries` changes scan the topic's memory; the `maxDeliveries` check and the on-demand queries (groups, stalled group) read the messages in pages, and the oldest message comes from the age order of the topic's memory and of the database.
-- **D96:** who fixes the deadline of `PUT visibility` and of the ack, and the forwarding deadline, still has open points.
-- **D109:** the channel constants (10 s of notice validity, 3 consecutive `not-member`) are in the code.
-- **D113:** the FIFO receipt carries the group position (decided in the implementation).
-- The FIFO queue keeps one entry per message, the cluster's replica table keeps the ID and age of each replica, and the groups have no ceiling (D88, PRB-020).
+- **D96 (decided):** the `PUT visibility` and the ack are coordinated by the node that received the call, with its clock (the difference between clocks is already accepted in at-least-once); forwarding to another node has a fixed deadline of 60 s.
+- **D109 (decided):** the channel constants (10 s of notice validity, 3 consecutive `not-member`) are fixed ([07-cluster.md](07-cluster.md)).
+- **D113 (decided):** the FIFO receipt carries the group position (`receiptToken = {position}-{guid}`).
+- **D128 (decided):** inside a band, fair delivery alternates the groups by age (the oldest message among the groups of the band, then the newest), not by round: two small groups of similar size alternate by age.
+- The FIFO queue keeps one entry per message (each group's list is complete by design) and the cluster's replica table keeps the ID and age of each replica: their memory grows with the stored messages (D88). The fair queue's groups have a ceiling, `delivery.fair.max-groups` (default 100000).
 - The write to the `expiry` table undoes the delivery if it fails (single-node path); on deadline changes and on the ack the write is tried in the same step and, if it fails, the pair stays queued and is retried on the next change.
 
 ## Sources and evidence

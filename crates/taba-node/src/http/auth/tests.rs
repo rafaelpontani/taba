@@ -146,6 +146,10 @@ fn the_monitoring_routes_split_between_any_token_and_the_root_token() {
         assert_eq!(want(Method::POST, route), "admin", "{route}");
     }
     assert_eq!(want(Method::POST, "/cluster/stop"), "root");
+    assert_eq!(
+        want(Method::POST, "/cluster/nodes/{nodeId}/exclude"),
+        "root"
+    );
     assert_eq!(want(Method::DELETE, "/topics/{topic}/messages"), "manage");
 }
 

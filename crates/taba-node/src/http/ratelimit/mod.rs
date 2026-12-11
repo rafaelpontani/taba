@@ -169,6 +169,7 @@ pub fn classify(method: &Method, route: &str, query: Option<&str>) -> Option<Cat
         | "/cluster/backup/flush"
         | "/cluster/stop"
         | "/cluster/restore/force"
+        | "/cluster/nodes/{nodeId}/exclude"
         | "/nodes/{nodeId}/drain"
         | "/nodes/{nodeId}/backup/flush" => Some(Category::Admin),
         // Emptying a queue is an administrative act.

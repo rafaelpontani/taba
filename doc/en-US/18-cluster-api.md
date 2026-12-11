@@ -3,7 +3,7 @@ title: Cluster API
 summary: The routes the nodes use among themselves — members and channel, definitions, messages, synchronization, recovery, observability and forwarding — with the two-phase protocol, the NDJSON streams and the DTOs.
 type: reference
 status: stable
-verified-on: 2026-11-09 @ edcf155
+verified-on: 2026-12-10
 sources: [crates/taba-node/src/cluster/protocol/backup.rs, crates/taba-node/src/cluster/protocol/http.rs, crates/taba-node/src/cluster/protocol, crates/taba-node/src/http/cluster_api, crates/taba-node/src/cluster/service, crates/taba-node/src/cluster/channel, crates/taba-node/src/cluster/recovery/finish.rs]
 ---
 
@@ -182,7 +182,7 @@ They only exist with the backup configured ([33-s3-backup.md](33-s3-backup.md));
 | Route | Does |
 |---|---|
 | `GET /cluster/status` | The local `NodeStatus` ([17-operations-api.md](17-operations-api.md)), for `GET /health/cluster?scope=cluster` to aggregate |
-| `GET /cluster/stats/topics` | What **this node** sees of every topic: the numbers (counts, rates, depth, oldest message, latency percentiles, memory and disk, groups followed) and the node's memory in use, not the presentation. The client API's `/stats/topics` asks every member and joins them ([16-client-api.md](16-client-api.md)). Answers `{ "nodeId", "memoryTotalBytes", "topics": [{ "name", "kind": "queue" \| "distributor", … }] }` |
+| `GET /cluster/stats/topics` | What **this node** sees of every topic: the numbers (counts, rates, depth, oldest message, latency percentiles, memory and disk, groups followed) and the node's memory in use, not the presentation. Each queue also carries the buckets of its latency histograms (`publishBuckets`, `consumeBuckets`, optional: a node of an older version does not send them). The client API's `/stats/topics` and the operations port's `/metrics/topics` ask every member and join them ([16-client-api.md](16-client-api.md)). Answers `{ "nodeId", "memoryTotalBytes", "topics": [{ "name", "kind": "queue" \| "distributor", … }] }` |
 | `GET /cluster/stats/topics/{topic}/groups` | The groups of a queue as this node sees them (`groupId`, `overflow`, `visible`, `invisible`, `band`, `oldestMs`). `404 topic.not-found`, `409 topic.wrong-type` |
 | `GET /cluster/backup/status` | The S3 backup state of **this** node (the same body as `GET /node/backup`). `422 backup.not-configured` |
 | `GET /cluster/departed` | The nodes that left by drain, as **this** node remembers them: a list of `{ nodeId, addresses, port }` (in memory only, up to 64). `GET /nodes` unites the lists of every member, so the answer does not depend on which node received the call |

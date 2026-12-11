@@ -222,6 +222,67 @@ impl Voting {
         }
     }
 
+    /// `POST /cluster/nodes/{nodeId}/exclude`: the operator's forced exclusion (doc 07, "Losing two nodes in a row"). It skips
+    /// the vote, which cannot close when fewer than `cluster.vote.min-voters` nodes are healthy (`quorum-lost`),
+    /// and runs the same two-phase unregistration (`reason: vote`, the node gets freezing) among the members this
+    /// node sees up. It is refused when this node still reaches the candidate (its channel is open) and, with the
+    /// S3 backup, when the candidate's heartbeat is fresh: in both cases the node is alive. Returns the version of
+    /// the new table.
+    pub async fn force_exclude(&self, candidate: &str) -> Result<u64, TabaError> {
+        if self.service.node_state() != NodeState::Active {
+            return Err(TabaError::new(
+                ErrorCode::ClusterNodeSyncing,
+                "Only an active node excludes another one.",
+            ));
+        }
+        let table = self.service.membership().table().ok_or_else(|| {
+            TabaError::new(
+                ErrorCode::ClusterNodeSyncing,
+                "The node has no member table yet.",
+            )
+        })?;
+        if table.member(candidate).is_none() {
+            return Err(TabaError::new(
+                ErrorCode::NodeNotFound,
+                format!("The cluster has no node {candidate}."),
+            ));
+        }
+        if candidate == self.service.node_id() {
+            return Err(TabaError::new(
+                ErrorCode::ClusterConflict,
+                "A node does not exclude itself: drain it (POST /nodes/{nodeId}/drain) or ask another node.",
+            ));
+        }
+        if self.channels.is_live(candidate) {
+            return Err(TabaError::new(
+                ErrorCode::ClusterConflict,
+                format!("This node still reaches {candidate}: it is alive. Drain it instead."),
+            ));
+        }
+        if let Some(port) = self.service.backup()
+            && port.backup().liveness(candidate) == crate::cluster::backup::Liveness::Fresh
+        {
+            return Err(TabaError::new(
+                ErrorCode::ClusterConflict,
+                format!(
+                    "The heartbeat of {candidate} in S3 is fresh: it is alive in another partition. Wait for backup.dead-after."
+                ),
+            ));
+        }
+        let _turn = self.turn.lock().await;
+        tracing::warn!(candidate = %candidate, "forced exclusion asked by the operator");
+        self.service
+            .unregister_node(candidate, UnregisterReason::Vote)
+            .await?;
+        self.count("forced", "excluded");
+        Ok(self
+            .service
+            .membership()
+            .table()
+            .map(|t| t.version)
+            .unwrap_or(table.version))
+    }
+
     /// `POST /cluster/vote-remove`: this node's vote according to what it sees of the candidate.
     pub async fn cast(&self, request: VoteRequest) -> Result<Response, TabaError> {
         request.validate()?;

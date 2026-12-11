@@ -236,9 +236,10 @@ pub async fn authenticate(
 pub fn identify(state: &AppState, request: &mut Request) {
     let principal = if !state.auth.enabled {
         Some(Principal::Open)
-    } else if state.node.drain_state() != DrainState::Active {
+    } else if state.node.drain_state() != DrainState::Active && request.uri().path() != "/metrics" {
         // A node in drain does not validate the other tokens (doc 12): it counts by IP and forwards. The root token
-        // is configuration, not data: it still opens the reads that say why the node refuses.
+        // is configuration, not data: it still opens the reads that say why the node refuses. `/metrics` describes
+        // this node and is never forwarded, so the tokens it knows still read it (PRB-069).
         state.auth.principal_of(request.headers(), false)
     } else {
         state.auth.principal(request.headers())
@@ -288,7 +289,9 @@ fn need(method: &Method, route: &str) -> Option<Need> {
             Some(Need::Any)
         }
         // Stopping the whole cluster is the root token's alone.
-        "/cluster/stop" | "/cluster/restore/force" => Some(Need::Root),
+        "/cluster/stop" | "/cluster/restore/force" | "/cluster/nodes/{nodeId}/exclude" => {
+            Some(Need::Root)
+        }
         // The cluster and the nodes' insides: the `admin` permission.
         "/cluster/status"
         | "/cluster/backup"

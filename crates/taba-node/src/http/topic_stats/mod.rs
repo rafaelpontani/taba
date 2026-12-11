@@ -2,14 +2,15 @@
 //! `GET /metrics/topics/{topic}` (one topic, with the largest groups) and
 //! `GET /metrics/topics/{topic}/groups` (one group per line).
 //!
-//! **Operations API** (`/metrics/topics*`): the view of the node that answers; `scope=cluster` and
-//! `scope=node` return the same. **Client API** (`/stats/topics*`): by default the **cluster's**: the node that
-//! receives asks every member what it sees (`GET /cluster/stats/topics`, [`raw`]), joins the numbers and
-//! evaluates the conditions on the joined numbers; a node that does not answer in time makes the response
-//! `partial: true` with `missingNodes` ([`super::consolidate`]). `scope=node` is this node's view only.
+//! **Operations API** (`/metrics/topics*`) and **client API** (`/stats/topics*`) answer the same: by default the
+//! **cluster's** view, where the node that receives asks every member what it sees (`GET /cluster/stats/topics`,
+//! [`raw`]), joins the numbers and evaluates the conditions on the joined numbers; a node that does not answer in
+//! time makes the response `partial: true` with `missingNodes` ([`super::consolidate`]). `scope=node` is this
+//! node's view only. The detail of one topic also joins the group lists of every node, so its `groups` and largest
+//! group are exact (in the list they are a lower bound, see [`raw`]).
 //!
 //! The filter and the `limit` apply after measuring each topic, so `condition` finds the topics with a
-//! problem across the whole list. There is no cache (`stats.topics.cache-ttl` has no effect).
+//! problem across the whole list. There is no cache.
 
 mod raw;
 
@@ -230,6 +231,19 @@ impl Source {
     /// This node alone.
     fn local(state: &AppState) -> Self {
         Self::of(vec![local_stats(state)], Vec::new())
+    }
+
+    /// The exact `groups` and largest group of one queue, from the group lists of every node joined (the topic's
+    /// detail asks for them anyway): the join of the list can only give a lower bound.
+    fn exact_groups(&mut self, topic: &str, groups: &[GroupSnapshot]) {
+        if let Some(queue) = self.queues.get_mut(topic) {
+            queue.groups = groups.len() as u64;
+            queue.largest_group = groups
+                .iter()
+                .map(GroupSnapshot::messages)
+                .max()
+                .unwrap_or(0);
+        }
     }
 
     fn partial(&self) -> bool {
@@ -716,8 +730,9 @@ impl Aggregate {
     }
 }
 
-/// The numbers of the topics, paginated **by name**, as **this node** sees them (`scope=cluster` does not aggregate
-/// here: the client API's `/stats/topics` does). `groupBy` returns one row per value of a tag instead of one per topic.
+/// The numbers of the topics, paginated **by name**, **consolidated across the cluster** (the node that receives asks
+/// every member and joins the numbers; one that does not answer in 5 s makes the answer `partial`), or as **this
+/// node** sees them with `scope=node`. `groupBy` returns one row per value of a tag instead of one per topic.
 /// A parameter `tag.<key>=<value>` (for example `tag.time=fin`) keeps only the topics with that tag.
 #[utoipa::path(
     get,
@@ -727,13 +742,13 @@ impl Aggregate {
     params(
         ("limit" = Option<u32>, Query, description = "Page size."),
         ("cursor" = Option<String>, Query, description = "The `nextCursor` of the previous page."),
-        ("scope" = Option<String>, Query, description = "`cluster` (default) or `node`; here both give this node's view."),
+        ("scope" = Option<String>, Query, description = "`cluster` (default) or `node` (only the node that answers)."),
         ("condition" = Option<String>, Query, description = "Only topics with this condition (`backlog`, `stalled`...)."),
         ("fields" = Option<String>, Query, description = "Comma-separated fields to return (`name,depth,oldestAge`); `id` and `name` always come."),
         ("groupBy" = Option<String>, Query, description = "A tag name: one row per value of the tag, with the sums.")
     ),
     responses(
-        (status = 200, description = "A page of topic numbers.", body = TopicStatsPage),
+        (status = 200, description = "A page of topic numbers, with `partial` and `missingNodes`.", body = TopicStatsPage),
         (status = 400, description = "`validation.unknown-field`, `out-of-range`, `invalid-cursor` or `failed`.", body = ErrorResponse),
         (status = 403, description = "`ops.ip-not-allowed`.", body = ErrorResponse),
         RateLimited
@@ -743,13 +758,22 @@ async fn list(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    Ok(Json(
-        blocking(move || {
-            let source = Source::local(&state);
-            list_topics(&state, &params, &[], &source)
-        })
-        .await?,
-    ))
+    Ok(Json(consolidated_list(state, params, Vec::new()).await?))
+}
+
+/// The list of the two APIs. `scope`: the prefixes of the token (empty: every topic).
+async fn consolidated_list(
+    state: AppState,
+    params: HashMap<String, String>,
+    scope: Vec<String>,
+) -> Result<Value, ApiError> {
+    let node_only = node_scope(&params)?;
+    let source = gather(&state, node_only).await;
+    blocking(move || {
+        let page = list_topics(&state, &params, &scope, &source)?;
+        Ok(with_envelope(page, &source.missing))
+    })
+    .await
 }
 
 /// The numbers of the topics, **consolidated across the cluster** (the node that receives asks every member and joins
@@ -783,15 +807,7 @@ async fn client_list(
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
     let scope = principal.prefixes().to_vec();
-    let node_only = node_scope(&params)?;
-    let source = gather(&state, node_only).await;
-    Ok(Json(
-        blocking(move || {
-            let page = list_topics(&state, &params, &scope, &source)?;
-            Ok(with_envelope(page, &source.missing))
-        })
-        .await?,
-    ))
+    Ok(Json(consolidated_list(state, params, scope).await?))
 }
 
 /// `scope`: the prefixes of the token that asked (empty: every topic).
@@ -954,7 +970,8 @@ fn list_topics(
 
 // ---- GET /metrics/topics/{topic} ----
 
-/// One topic in detail, as **this node** sees it: its numbers plus `topGroups`. On a distributor, only its own metrics.
+/// One topic in detail, **consolidated across the cluster** (or this node's view with `scope=node`): its numbers plus
+/// `topGroups`. On a distributor, only its own metrics.
 #[utoipa::path(
     get,
     path = "/metrics/topics/{topic}",
@@ -962,10 +979,10 @@ fn list_topics(
     operation_id = "getTopicMetrics",
     params(
         ("topic" = String, Path, description = "The topic name."),
-        ("scope" = Option<String>, Query, description = "`cluster` (default) or `node`; here both give this node's view.")
+        ("scope" = Option<String>, Query, description = "`cluster` (default) or `node` (only the node that answers).")
     ),
     responses(
-        (status = 200, description = "The topic's numbers.", body = TopicStats),
+        (status = 200, description = "The topic's numbers, with `partial` and `missingNodes`.", body = TopicStats),
         (status = 404, description = "`topic.not-found`.", body = ErrorResponse),
         (status = 403, description = "`ops.ip-not-allowed`.", body = ErrorResponse),
         RateLimited
@@ -976,17 +993,7 @@ async fn detail(
     Path(topic): Path<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    Ok(Json(
-        blocking(move || {
-            let source = Source::local(&state);
-            let groups = match state.topics.get(&topic)?.definition.queue() {
-                Some(_) => state.messages.group_snapshots(&topic)?,
-                None => Vec::new(),
-            };
-            topic_detail(&state, &topic, &params, &source, groups)
-        })
-        .await?,
-    ))
+    Ok(Json(consolidated_detail(state, topic, params).await?))
 }
 
 /// One topic in detail, **consolidated across the cluster**: its numbers plus `topGroups`.
@@ -1012,9 +1019,17 @@ async fn client_detail(
     Path(topic): Path<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
+    Ok(Json(consolidated_detail(state, topic, params).await?))
+}
+
+/// The detail of the two APIs: the numbers of every node and the group lists of every node, joined.
+async fn consolidated_detail(
+    state: AppState,
+    topic: String,
+    params: HashMap<String, String>,
+) -> Result<Value, ApiError> {
     check_params(&params, &["scope"], false)?;
     let node_only = node_scope(&params)?;
-    state.topics.get(&topic)?;
     let is_queue = state.topics.get(&topic)?.definition.queue().is_some();
     let (source, grouped) = tokio::join!(gather(&state, node_only), async {
         if is_queue {
@@ -1026,13 +1041,14 @@ async fn client_detail(
     let (groups, group_missing) = grouped?;
     let mut source = source;
     source.missing = joined_missing(std::mem::take(&mut source.missing), group_missing);
-    Ok(Json(
-        blocking(move || {
-            let detail = topic_detail(&state, &topic, &params, &source, groups)?;
-            Ok(with_envelope(detail, &source.missing))
-        })
-        .await?,
-    ))
+    if is_queue {
+        source.exact_groups(&topic, &groups);
+    }
+    blocking(move || {
+        let detail = topic_detail(&state, &topic, &params, &source, groups)?;
+        Ok(with_envelope(detail, &source.missing))
+    })
+    .await
 }
 
 fn topic_detail(
@@ -1083,7 +1099,8 @@ struct GroupCursor {
     n: String,
 }
 
-/// The numbers per `groupId` of a topic, as **this node** sees them, to find the noisy producer. Paginated by `groupId`.
+/// The numbers per `groupId` of a topic, **consolidated across the cluster** (or this node's view with `scope=node`),
+/// to find the noisy producer. Paginated by `groupId`.
 #[utoipa::path(
     get,
     path = "/metrics/topics/{topic}/groups",
@@ -1092,10 +1109,11 @@ struct GroupCursor {
     params(
         ("topic" = String, Path, description = "The topic name."),
         ("limit" = Option<u32>, Query, description = "Page size."),
-        ("cursor" = Option<String>, Query, description = "The `nextCursor` of the previous page.")
+        ("cursor" = Option<String>, Query, description = "The `nextCursor` of the previous page."),
+        ("scope" = Option<String>, Query, description = "`cluster` (default) or `node` (only the node that answers).")
     ),
     responses(
-        (status = 200, description = "A page of group numbers.", body = GroupStatsPage),
+        (status = 200, description = "A page of group numbers, with `partial` and `missingNodes`.", body = GroupStatsPage),
         (status = 404, description = "`topic.not-found`.", body = ErrorResponse),
         (status = 403, description = "`ops.ip-not-allowed`.", body = ErrorResponse),
         RateLimited
@@ -1106,16 +1124,7 @@ async fn groups(
     Path(topic): Path<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    Ok(Json(
-        blocking(move || {
-            let all = match state.topics.get(&topic)?.definition.queue() {
-                Some(_) => state.messages.group_snapshots(&topic)?,
-                None => Vec::new(),
-            };
-            topic_groups(&state, &topic, &params, all)
-        })
-        .await?,
-    ))
+    Ok(Json(consolidated_groups(state, topic, params).await?))
 }
 
 /// The numbers per `groupId` of a topic, **consolidated across the cluster**. Paginated by `groupId`.
@@ -1143,19 +1152,25 @@ async fn client_groups(
     Path(topic): Path<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
+    Ok(Json(consolidated_groups(state, topic, params).await?))
+}
+
+/// The groups of the two APIs, joined across the nodes.
+async fn consolidated_groups(
+    state: AppState,
+    topic: String,
+    params: HashMap<String, String>,
+) -> Result<Value, ApiError> {
     let node_only = node_scope(&params)?;
-    state.topics.get(&topic)?;
     let (all, missing) = match state.topics.get(&topic)?.definition.queue() {
         Some(_) => gather_groups(&state, &topic, node_only).await?,
         None => (Vec::new(), Vec::new()),
     };
-    Ok(Json(
-        blocking(move || {
-            let page = topic_groups(&state, &topic, &params, all)?;
-            Ok(with_envelope(page, &missing))
-        })
-        .await?,
-    ))
+    blocking(move || {
+        let page = topic_groups(&state, &topic, &params, all)?;
+        Ok(with_envelope(page, &missing))
+    })
+    .await
 }
 
 fn topic_groups(

@@ -123,7 +123,6 @@ impl Deps {
             .map(TlsStore::open)
             .transpose()
             .map_err(NodeError::Tls)?;
-        let transport = HttpTransport::new(tls.as_ref()).map_err(NodeError::Transport)?;
         let addresses = if !config.cluster.advertise_addresses.is_empty() {
             config.cluster.advertise_addresses.clone()
         } else if config.cluster.entry_address.is_none() && config.is_single_node() {
@@ -143,6 +142,21 @@ impl Deps {
                 ))
             })?]
         };
+        // The cluster recognizes the caller by the connection's source IP: the calls go out from the first
+        // advertised IP when it is one of this machine's, or a node with several interfaces (or on loopback)
+        // would call from another and the peers would answer `403 cluster.not-member` (PRB-051). An advertised IP
+        // that is not local (behind NAT), or `cluster.outgoing.bind-advertised: false`, leaves the choice to the
+        // system.
+        let local = addresses
+            .first()
+            .filter(|_| config.cluster.outgoing_bind_advertised)
+            .and_then(|address| address.parse::<IpAddr>().ok())
+            .filter(|ip| std::net::UdpSocket::bind((*ip, 0)).is_ok());
+        let transport = match local {
+            Some(ip) => HttpTransport::bound_to(tls.as_ref(), ip),
+            None => HttpTransport::new(tls.as_ref()),
+        }
+        .map_err(NodeError::Transport)?;
         deps.tls = tls;
         deps.cluster = Some(ClusterDeps {
             transport: Arc::new(transport),

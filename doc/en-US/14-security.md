@@ -175,7 +175,7 @@ For calls counted **per IP** (and for `operations.allowed-ips`), the IP may come
 | `client-ip.headers` | `X-Forwarded-For` | Headers consulted, in order; the first present applies. In a comma-separated list the **first** address applies (the original client). Absent or invalid: falls back to the connection address |
 | `client-ip.trusted-proxies` | empty | List of IPs/CIDR: the headers only apply if the connection comes from one of them |
 
-> ⚠️ **PRB-015:** with `client-ip.trusted-proxies` **empty** (the default), **any client forges** `X-Forwarded-For` and chooses its own IP: it escapes the per-IP rate limit and the `operations.allowed-ips` list. **In production, fill `trusted-proxies` with the load balancer IP, or turn off `client-ip.headers.enabled` if there is no load balancer.**
+> ⚠️ **Empty proxy list:** with `client-ip.trusted-proxies` **empty** (the default), the rate limit takes `X-Forwarded-For` from any origin, so it works behind a load balancer with no setup; a client can then forge the header and escape the per-IP rate limit. **In production, fill `trusted-proxies` with the load balancer IP, or turn off `client-ip.headers.enabled` if there is no load balancer.** `operations.allowed-ips` never takes the header with the list empty: it checks the connection's address, and the header's only from a proxy on the list (PRB-015).
 
 ## Operations routes: network protection
 
@@ -188,7 +188,7 @@ For calls counted **per IP** (and for `operations.allowed-ips`), the IP may come
 | Operations (9090) | no token | no token | no token |
 | Client (8080) | **any valid token** (`401` without one) | no token (probes do not send one) | do not exist (`404`) |
 
-So a collector inside the infrastructure scrapes `:9090/metrics` with no credentials, and whoever has to read the metrics from outside uses the client port with a token. `taba-cli` never calls the operations port: it lives outside the infrastructure and reaches the cluster only through the client API. A node in drain only validates the root token, so a plain token gets `401` on the client port's `/metrics` while the node drains (PRB-069); the operations port is not affected.
+So a collector inside the infrastructure scrapes `:9090/metrics` with no credentials, and whoever has to read the metrics from outside uses the client port with a token. `taba-cli` never calls the operations port: it lives outside the infrastructure and reaches the cluster only through the client API. In drain the node only validates the root token for the rest of the API, but `/metrics` describes the node itself and is never forwarded, so it still takes any valid token the node knows (PRB-069).
 
 **The documentation of the APIs is open.** `GET /openapi/client.json` and `/docs` on the client port, and `GET /openapi/monitoring.json` and `/docs` on the operations port, need no token even with authentication on: they describe the API, not the data. On the operations port they follow the same `operations.allowed-ips` filter as the rest of the port. The interface is embedded in the binary and loads nothing from the internet. The documents list the routes of the node, which includes whether authentication is on (the `/tokens` routes only exist with it): that is not a secret, since the routes answer `401` or `404` the same way to anyone ([13-observability.md](13-observability.md), [16-client-api.md](16-client-api.md)).
 
@@ -196,9 +196,9 @@ So a collector inside the infrastructure scrapes `:9090/metrics` with no credent
 
 | Code | Risk | Mitigation |
 |---|---|---|
-| PRB-015 | `X-Forwarded-For` forgeable with `trusted-proxies` empty | Fill the list or turn off the headers |
+| PRB-015 | `X-Forwarded-For` forgeable in the rate limit with `trusted-proxies` empty (`allowed-ips` does not take the header) | Fill the list or turn off the headers |
 | PRB-017 | Different response time for an unknown token `id` | No effect on the secret |
-| PRB-051 | The cluster recognizes the caller by source IP; a node with several interfaces may fail | Set `cluster.advertise-addresses` |
+| — | The cluster recognizes the caller by source IP; the calls go out from the advertised IP when it is local (`cluster.outgoing.bind-advertised`, default `true`), and an advertised IP behind NAT leaves the choice to the system | Advertise an IP of this machine (`cluster.advertise-addresses`) |
 | D63 | Operations routes without authentication | Own port + network + `allowed-ips` |
 | — | Whoever has the key of one node impersonates any node | Isolate the cluster port; CA if necessary |
 | — | The token travels in clear if the load balancer does not terminate TLS | HTTPS in front of the client API |

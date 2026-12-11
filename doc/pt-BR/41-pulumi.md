@@ -13,7 +13,7 @@ fontes: [connectors/pulumi/provider/resources.go, connectors/pulumi/provider/doc
 
 O provider gerencia como código, num programa Pulumi, o que o [provider Terraform e OpenTofu](40-terraform.md) gerencia: **filas, distribuidores e tokens de acesso**, com `preview`, detecção de desvio, `import` e remoção controlada. É **o mesmo provider**, ligado ao Pulumi pelo [pulumi-terraform-bridge](https://github.com/pulumi/pulumi-terraform-bridge): o `connectors/pulumi` embute o provider Terraform (`connectors/terraform/shim`), mapeia os recursos dele para tokens do Pulumi e gera os SDKs de **TypeScript/JavaScript, Python, .NET e Go**. Existe um só código para o comportamento e um só conjunto de testes dele; um comportamento errado no Pulumi está errado no Terraform, e é corrigido e testado lá (D212).
 
-**Estado.** O provider está pronto e testado localmente: unitários, SDKs gerados em dia, cenários de aceitação em TypeScript e Python contra um nó real e os arquivos do release instalados como um usuário os recebe. Toda versão é publicada pela pipeline ([Publicação](#publicação)): `pulumi-taba` no npm (desde a 0.3.17) e no PyPI (desde a 0.3.18), `Taba.Pulumi` no nuget.org (desde a 0.3.11), o SDK Go `github.com/rafaelpontani/pulumi-taba/sdk` e o plugin no repositório espelho `rafaelpontani/pulumi-taba` (desde a v0.3.9). O Java ainda não é gerado ([31-pendencias.md](31-pendencias.md)).
+**Estado.** O provider está pronto e testado localmente: unitários, SDKs gerados em dia, cenários de aceitação em TypeScript e Python contra um nó real e os arquivos do release instalados como um usuário os recebe. Toda versão é publicada pela pipeline ([Publicação](#publicação)): `pulumi-taba` no npm (desde a 0.3.17) e no PyPI (desde a 0.3.18), `Taba.Pulumi` no nuget.org (desde a 0.3.11), o SDK Go `github.com/rafaelpontani/pulumi-taba/sdk` e o plugin no repositório espelho `rafaelpontani/pulumi-taba` (desde a v0.3.9). O Java ainda não é gerado ([roadmap](32-roadmap.md)).
 
 O mesmo programa em cada linguagem: uma fila, um distribuidor que copia cada publicação para as filas que começam com `orders` ou `billing` e um token que publica e consome só os tópicos cujo nome começa com `orders`.
 
@@ -248,7 +248,7 @@ Opções do Pulumi que completam o `forceDestroy`:
 | Aceitação | `scripts/test.sh acc` | Compila o plugin e os SDKs (.NET e Go são compilados) e roda o `examples/scenarios.sh` com TypeScript e Python contra um nó, com o backend de arquivo (sem conta no Pulumi). Depois de cada passo, `pulumi preview --expect-no-changes` |
 | Arquivos do release | `scripts/verify-release.sh <pasta> <versão>` | Instala o plugin, o pacote npm e a wheel **dos arquivos** que o `package.sh` fez e roda `up` (três recursos), um `preview` vazio e `destroy` contra a imagem da versão |
 
-Os cenários do `acc`: o primeiro `up` (fila, distribuidor, token e funções); uma atualização no lugar; a mudança de um campo imutável numa fila com mensagens, recusada e depois feita após o `forceDestroy`; um desvio feito pela API, visto pelo `refresh` e corrigido; o `createOrUpdate` sobre uma fila que existe; a rotação do token; o `import` de uma fila e de um token; o `destroy` sem sobras no nó. Tudo roda em contêineres (`TABA_IMAGE` escolhe o nó, `taba:local` por padrão); o job de CI `connector-pulumi` roda os unitários e a conferência dos SDKs, e a aceitação roda no `connector-contract` contra a imagem construída do commit. Um programa em .NET ou Go com `preview` ainda não roda ([31-pendencias.md](31-pendencias.md)).
+Os cenários do `acc`: o primeiro `up` (fila, distribuidor, token e funções); uma atualização no lugar; a mudança de um campo imutável numa fila com mensagens, recusada e depois feita após o `forceDestroy`; um desvio feito pela API, visto pelo `refresh` e corrigido; o `createOrUpdate` sobre uma fila que existe; a rotação do token; o `import` de uma fila e de um token; o `destroy` sem sobras no nó. Tudo roda em contêineres (`TABA_IMAGE` escolhe o nó, `taba:local` por padrão); o job de CI `connector-pulumi` roda os unitários e a conferência dos SDKs, e a aceitação roda no `connector-contract` contra a imagem construída do commit. Um programa em .NET ou Go com `preview` ainda não roda ([roadmap](32-roadmap.md)).
 
 Casos de uso `UC-IAC-024` a `UC-IAC-034` ([26a](26a-casos-de-uso-implementados.md), [26b](26b-casos-de-uso-planejados.md)).
 
@@ -267,8 +267,8 @@ O espelho existe porque o caminho do módulo Go e o download do plugin do Pulumi
 
 ## Limites
 
-- **Java** (Maven Central) não é gerado: pede uma conta no Central Portal, um namespace verificado e uma chave GPG própria ([31-pendencias.md](31-pendencias.md)).
-- **O Pulumi Registry** ainda não lista o provider: a listagem é um pull request para o `pulumi/registry`, revisado pela Pulumi, e espera a primeira versão final ([31-pendencias.md](31-pendencias.md)).
+- **Java** (Maven Central) não é gerado: pede uma conta no Central Portal, um namespace verificado e uma chave GPG própria ([roadmap](32-roadmap.md)).
+- **O Pulumi Registry** ainda não lista o provider: a listagem é um pull request para o `pulumi/registry`, revisado pela Pulumi, e espera a primeira versão final ([roadmap](32-roadmap.md)).
 - O `forceDestroy` é lido do estado (aplique antes), e um recurso importado fica com `protect`.
 - Os limites do provider Terraform valem: PRB-103, PRB-104, PRB-106, PRB-107 ([40-terraform.md](40-terraform.md#limites)).
 

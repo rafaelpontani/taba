@@ -3,7 +3,7 @@ title: Cluster
 summary: The life cycle of the cluster — how a node joins, how failure is detected and voted on, freezing, return, call forwarding, synchronization, drain, one-node profile and resuming from disk after a total fall.
 type: explanation
 status: stable
-verified-on: 2026-11-10 @ d6e1d66
+verified-on: 2026-12-10
 sources: [crates/taba-node/src/cluster/members, cluster/service, cluster/channel, cluster/vote, cluster/health, cluster/sync, cluster/recovery, cluster/drain, cluster/state, cluster/restore, cluster/upgrade, cluster/replication/definitions.rs, http/forward]
 ---
 
@@ -91,7 +91,7 @@ A node in `failed` (**disk full** or **corrupted database**, both in the topic d
 
 ### Losing two nodes in a row (verified)
 
-With 3 nodes, `docker compose kill taba-2` leads in ~8 s to the exclusion of the node (table at the next version, condition `node-frozen`). If **before it returns** a second node goes down, **one** node is left, fewer than `cluster.vote.min-voters` (2): the `quorum-lost` condition appears and the exclusion **does not take effect**. The two restarted nodes **cannot rejoin**: the join requires registration on **all** nodes of the table, and the table still lists the dead node (`cluster.registration-failed` and `cluster.node-syncing` in a loop in the log). **There is no automatic recovery and no manual route** (deferred decision: "forced exclusion"). What worked was **restarting the whole cluster**, at the cost of **losing messages and topics** ([11-durability.md](11-durability.md)). Therefore: restart and upgrade **one node at a time**, waiting for `healthy` between them.
+With 3 nodes, `docker compose kill taba-2` leads in ~8 s to the exclusion of the node (table at the next version, condition `node-frozen`). If **before it returns** a second node goes down, **one** node is left, fewer than `cluster.vote.min-voters` (2): the `quorum-lost` condition appears and the exclusion **does not take effect**. The two restarted nodes **cannot rejoin**: the join requires registration on **all** nodes of the table, and the table still lists the dead node (`cluster.registration-failed` and `cluster.node-syncing` in a loop in the log). Without the S3 backup there is no automatic recovery; the way out is the **forced exclusion** (D363): `POST /cluster/nodes/{nodeId}/exclude` on the node that is left, once for each dead node, takes it out of the table without a vote, through the same two-phase unregistration as an exclusion by vote, and the restarted nodes join as new nodes ([17-operations-api.md](17-operations-api.md#post-clusternodesnodeidexclude-forced-exclusion-of-a-node)). It is refused while the node that receives it still reaches the candidate and, with the S3 backup, while the candidate's heartbeat is fresh. Therefore: restart and upgrade **one node at a time**, waiting for `healthy` between them.
 
 ### With the S3 backup: alive is not reachable
 
@@ -181,7 +181,9 @@ A node that is not yet healthy (synchronizing, in drain or in failure) may recei
 | During deregistration | `409`; try again when it is `drained` |
 | After leaving (`drained`) | The node **joins as a new node** (new ID), redoes the bootstrap, first does the **loss recovery**. `202` |
 
-Leaving by drain does **not** cause freezing. Pending item **D75**: if the drain requested through the API exceeds `drain.timeout`, the node stays `draining` until someone calls `DELETE` ([31-pending-items.md](31-pending-items.md)).
+Leaving by drain does **not** cause freezing. A drain **requested through the API** that runs out of `drain.timeout` (memory not emptied, or the leave not decided in time) **goes back to `active` by itself**, with an error log and what was left still in memory: the node does not stay out of rotation with no progress waiting for a `DELETE` (D75). A leave that a peer **refuses** keeps the node in `draining`, with the error in the log, for the operator to cancel (`DELETE /node/drain`) or ask again. The signal drain shuts the process down anyway.
+
+In `draining` and `drained` the node also refuses the ack and the `PUT visibility` when there is no other node to forward to (`503 cluster.node-draining`). There is no way to serve them: the node that left is no longer in its own table, and the receipts it gave do not survive the end of the drain. When the node comes back (restart or `DELETE /node/drain`), the restoration of the life brings the message back ready, with a new `receiptToken`, and it is delivered again (PRB-005).
 
 ## 8. Cluster size and the one-node profile
 
@@ -280,6 +282,7 @@ Every process is born with a new ID. It is a defence: a node that was down and w
 - Each node reads the `_lives/<ID>` folders whose `last_seen` is inside the window (10.3), topic by topic, and **sends** the messages to the block's primary on the current ring, **with the original ID** (`POST /cluster/topics/{topic}/messages/restore`, NDJSON). The sending node decides nothing.
 - The primary checks each message and **discards** it if: the topic was deleted or recreated with another `topicId` (stored in `topic_meta`); the `id` is in its local log; it is in the log of **any** present node (`POST …/messages/dead`, in batches per block, to **all**, not just the owners, because the logs are on the nodes and not on the ring); or the S3 journal records the removal. S3 unreachable is missing evidence: it decides with the other sources and warns. Each owner reads its own log again **under the same hold of the topic as the store** (`Messages::apply_recovered`, answer `Dead`): two lives keep copies of the same message, and the copy of one can be activated, delivered and acknowledged while the batch of the other is between the check and the store.
 - The rest is **activated**: replicated to the current owners with the quorum, **on disk**, and made available. A message that is only in the life, inside the window and with no exclusion record, is activated: it was a confirmed message or a publication that did not reach the quorum, and delivering it is acceptable under *at-least-once*. If the primary already has it (`Existing`) it skips it; the highest `deliveryCount` among the copies stays on the owners.
+- The FIFO's **short rows** (the ack of an acknowledged message, with no body) go too: they are not checked against the dead (an acknowledged message is dead by definition) and the primary writes them on the owners only for deduplication; one whose `deleteAt` has passed is dropped.
 - Invisibility and receipt are zeroed (the message comes back ready, with a new `receiptToken`). Exclusion is an absorbing state: if any copy says dead, dead wins.
 - The primary only confirms after writing to disk and replicating with the quorum. Only then does the origin node mark the message as **sent**, deleting the row from the life's folder; what was not confirmed is resent up to `cluster.recovery.timeout`. So a second fall does not lose a message that was saved.
 - With the S3 backup the pass has a **last step**, the scan of the bucket ([33-s3-backup.md](33-s3-backup.md)); the node's "I finished" (10.8) includes it.
@@ -325,13 +328,15 @@ Two groups of nodes that came up without reaching each other each take over the 
 
 ## Known limits
 
-- **D99:** the vote when the candidate announced that it went into failure is still provisional.
-- **D102:** `quorumAvailable` and `quorum-lost` do not define whose point of view it is.
-- **D109, D120:** constants of the channel and the transport (10 s of notice validity, connection deadlines) are in the code, not parameters.
-- **PRB-005:** during drain the node refuses **every** client call, including ack: with no other node, the consumer cannot confirm what it already received.
-- **PRB-051:** the cluster recognizes the caller by the source IP, and the `Transport` does not pin the outgoing IP: on a node with several interfaces it may fail.
+- **Vote on a failed candidate (D99):** with `reason: node-failed`, the voter answers `yes` if its channel received the candidate's `node-state failed`; otherwise it checks whether it reaches it.
+- **`quorumAvailable` (D102):** it is each node's point of view (itself and the peers with a connected channel, against `min(cluster.vote.min-voters, members)`).
+- **Fixed constants (D109, D120):** a notice expires in the outgoing queue in 10 s; 3 `not-member` answers in a row make the node check whether it was excluded; a channel call has a deadline of `2 × cluster.channel.keepalive.interval` (at least 500 ms); the HTTP transport opens the connection in 5 s, waits 10 s for the TLS handshake, stops the cluster port in 10 s, keeps an idle connection for 60 s, warns of certificate expiry every hour and follows up to 4 intermediate certificates. They are not parameters.
+- **Two halves of a 4-node cluster (D182):** with `cluster.vote.min-voters` at its default (2), each half of a 2 + 2 partition may exclude the other; both accept writes and the loser regroups when they meet (D181). Whoever prefers consistency to availability sets it to the majority of the table (no half writes in a 2 + 2 partition).
+- **Drain with no other node (D75.1):** the node refuses the ack and the `PUT visibility`; the message comes back ready, with a new receipt, when the node returns (above).
+- **Outgoing IP:** the cluster recognizes the caller by the connection's source IP. With `cluster.outgoing.bind-advertised` (default `true`), the calls go out from the first advertised IP (`cluster.advertise-addresses` or the discovered one) when it belongs to this machine; an advertised IP that is not local (behind NAT), or the key set to `false`, leaves the choice to the system, and the peer may answer `403 cluster.not-member` if the call goes out from another IP.
+- **Diverged table:** a participant that missed a member change and committed the next one over its old table notices the divergence when the `membership` frame of a change it never applied arrives, and takes the members' table with the highest version (D244).
 
-Full list: [31-pending-items.md](31-pending-items.md).
+The open tasks of the cluster are in the [roadmap](32-roadmap.md#cluster-and-delivery).
 
 ## Sources and evidence
 

@@ -248,3 +248,22 @@ async fn a_long_poll_waiting_when_the_drain_starts_answers_empty() {
     let result = poll.await.unwrap().unwrap();
     assert!(result.is_empty());
 }
+
+/// UC: UC-DRN-014
+#[tokio::test]
+async fn an_api_drain_that_runs_out_of_time_goes_back_to_active() {
+    // D75: a drain the API asked for and that cannot finish does not leave the node out of rotation waiting for an
+    // operator; it goes back to `active`, with what it has still in memory (the signal drain shuts down anyway).
+    let h = harness(Duration::ZERO).await;
+    assert!(matches!(h.controller.start_api(), Started::Started(_)));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    while h.controller.status().trigger.is_some() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "waited 60 s for the drain to give up"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(h.shared.drain_state(), DrainState::Active);
+    assert_eq!(h.messages.pending(), 2, "what was left stays in memory");
+}

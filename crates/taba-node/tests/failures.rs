@@ -1250,3 +1250,127 @@ async fn only_the_lowest_node_id_among_the_healthy_coordinates_the_exclusion() {
     );
     cluster.shutdown().await;
 }
+
+async fn prune(node: &TestNode, topic: &str) -> reqwest::Response {
+    node.client
+        .delete(node.client_url(&format!("/topics/{topic}/messages")))
+        .send()
+        .await
+        .expect("request")
+}
+
+/// A prune with a node synchronizing answers success and leaves no message of before it on any node: the
+/// synchronizing node empties what it has and, at the end of the synchronization, removes again what the blocks
+/// and the events it replays bring back from before the prune. A message published after the prune stays (PRB-058).
+/// UC: UC-SIN-033
+#[tokio::test]
+async fn a_prune_during_a_synchronization_succeeds_and_nothing_from_before_it_comes_back() {
+    let mut cluster = TestCluster::start(2).await;
+    let mut before = queue_with_messages(&cluster, 4).await;
+    let third = start_isolated(&mut cluster, &[]).await;
+    let gate = pause_sync(&cluster, third, "replay");
+    wait_phase(cluster.node(third), "replay").await;
+    // Published while node 3 synchronizes: it records them as events, to replay.
+    for n in 0..4 {
+        before.push(publish(cluster.node(1 + n % 2), "orders", json!({"late": n})).await);
+    }
+
+    // Time passes between the publications, the prune and the next publication.
+    cluster.clock.advance(Duration::from_millis(1));
+    let pruned = prune(cluster.node(1), "orders").await;
+    assert_eq!(pruned.status(), 200, "{:?}", pruned.text().await);
+    cluster.clock.advance(Duration::from_millis(1));
+    let after = publish(cluster.node(1), "orders", json!({"after": true})).await;
+    let log = events();
+    let mark = log.cursor();
+    gate.add_permits(1);
+    log.wait_after(
+        mark,
+        "taba.sync.prune_applied",
+        &[("node", &cluster.node_id(third))],
+    )
+    .await;
+    wait_joined(cluster.node(third)).await;
+    for number in 1..=third {
+        let messages = messages_of(cluster.node(number));
+        let left: Vec<&String> = before
+            .iter()
+            .filter(|id| messages.message_info("orders", id).unwrap().is_some())
+            .collect();
+        assert!(
+            left.is_empty(),
+            "node {number} still has {left:?} after the prune"
+        );
+    }
+    let messages = messages_of(cluster.node(third));
+    assert!(
+        messages.message_info("orders", &after).unwrap().is_some(),
+        "the message published after the prune stays"
+    );
+    cluster.shutdown().await;
+}
+
+async fn force_exclude(node: &TestNode, candidate: &str) -> (u16, Value) {
+    let response = node
+        .client
+        .post(node.operations_url(&format!("/cluster/nodes/{candidate}/exclude")))
+        .send()
+        .await
+        .expect("request");
+    let status = response.status().as_u16();
+    (status, response.json().await.unwrap_or(Value::Null))
+}
+
+/// UC: UC-FAL-034
+#[tokio::test]
+async fn the_forced_exclusion_releases_a_node_left_without_voters_and_a_new_node_joins_it() {
+    let mut cluster = TestCluster::start(2).await;
+    settled(&cluster).await;
+    let (first, second) = (cluster.node_id(1), cluster.node_id(2));
+
+    // While node 1 reaches node 2, the force is refused: node 2 is alive. Unknown nodes and the node itself too.
+    let (status, body) = force_exclude(cluster.node(1), &second).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["code"], "cluster.conflict", "{body}");
+    let (status, _) = force_exclude(cluster.node(1), &first).await;
+    assert_eq!(status, 409);
+    let (status, body) = force_exclude(cluster.node(1), &guid()).await;
+    assert_eq!(status, 404, "{body}");
+    assert_eq!(cluster.member_ids(1).len(), 2);
+
+    // Node 2 falls: alone, node 1 is below `cluster.vote.min-voters` and its vote closes without effect.
+    cluster.network.isolate(&host_of(2));
+    eventually_async("the vote of node 1 without enough voters", || async {
+        total(
+            &cluster.node(1).metrics().await,
+            "taba_cluster_vote_total",
+            "taba_outcome=\"quorum-lost\"",
+        ) >= 1.0
+    })
+    .await;
+    assert_eq!(cluster.member_ids(1).len(), 2, "no exclusion took effect");
+
+    // The operator forces it: node 2 leaves the table without a vote.
+    let version = cluster.table(1).unwrap().version;
+    let (status, body) = force_exclude(cluster.node(1), &second).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["nodeId"], second.as_str());
+    assert_eq!(body["tableVersion"], version + 1);
+    assert_eq!(cluster.member_ids(1), vec![first.clone()]);
+    assert!(
+        total(
+            &cluster.node(1).metrics().await,
+            "taba_cluster_vote_total",
+            "taba_outcome=\"excluded\",taba_role=\"forced\"",
+        ) >= 1.0
+    );
+
+    // A new node now joins the one that remained (before, the join waited for the dead member forever).
+    cluster.add_node(false).await;
+    let joined = cluster.node_id(3);
+    eventually("the new node in the table of node 1", || {
+        cluster.member_ids(1).len() == 2 && cluster.member_ids(1).contains(&joined)
+    })
+    .await;
+    cluster.shutdown().await;
+}

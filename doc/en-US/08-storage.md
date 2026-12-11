@@ -137,7 +137,7 @@ On a production start the database is **zeroed**: the node is new, and what the 
 
 - **PRB-025:** `diskBytes` and `bytes` sum the lengths of the topic's bodies with one query per topic, which reads every row of it, at each read of `/metrics/topics*`.
 - **PRB-019:** finding the middle message to demote and checking the ready ones when `maxDeliveries` changes scan the topic's memory; the `maxDeliveries` check and the on-demand queries read the messages in pages.
-- **D80:** the topic name becomes a folder name; Windows reserved names (`con`, `nul`, `aux`, `com1`…) are not handled yet.
+- **Windows reserved names:** on Windows, a topic whose name is a reserved device (`con`, `prn`, `aux`, `nul`, `com0`–`com9`, `lpt0`–`lpt9`) has its folder with the mark `~_` (`nul` → `~_nul/`), which no topic name produces. On the other systems the folder stays as it always was (D80).
 
 ## Sources and evidence
 

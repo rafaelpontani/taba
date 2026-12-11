@@ -14,7 +14,7 @@ contract_step "schema and SDKs ($PULUMI_GO_IMAGE)"
 # The sdk folder is emptied first (a removed resource must not leave its file behind). Root owns what the container
 # writes, so the work is done inside it and the files go back to the owner of the repository at the end (also on
 # failure).
-SDK_FLOORS="github.com/klauspost/compress@v1.20.4 golang.org/x/crypto@v0.59.0 go.opentelemetry.io/otel/sdk@v1.47.0 \
+SDK_FLOORS="github.com/klauspost/compress@v1.20.4 golang.org/x/crypto@v0.60.0 golang.org/x/net@v0.64.0 go.opentelemetry.io/otel/sdk@v1.47.0 \
 go.opentelemetry.io/otel/sdk/log@v1.47.0 go.opentelemetry.io/otel/trace@v1.47.0"
 pulumi_go -e PULUMI_VERSION="$PULUMI_VERSION" -e SDK_FLOORS="$SDK_FLOORS" -- '
   set -eu

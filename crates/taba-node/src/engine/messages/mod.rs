@@ -35,6 +35,7 @@
 
 mod backup;
 mod blocks;
+mod dedup;
 mod hold;
 mod index;
 mod lives;
@@ -126,6 +127,8 @@ pub struct MessageRules {
     pub invisible_reload_threshold: Option<usize>,
     /// `fifo.dedup.window`, in milliseconds.
     pub fifo_dedup_window_ms: u64,
+    /// `fifo.dedup.index.max-entries`: keys of the window kept in memory, per topic (D89).
+    pub fifo_dedup_max_entries: usize,
     /// `api.batch.max-messages` and `api.batch.max-bytes`: the items and the bytes of a request in batch.
     pub batch_max_messages: usize,
     pub batch_max_bytes: u64,
@@ -155,6 +158,8 @@ impl MessageRules {
                 .map(|n| n as usize),
             fifo_dedup_window_ms: u64::try_from(config.fifo.dedup_window.as_millis())
                 .unwrap_or(u64::MAX),
+            fifo_dedup_max_entries: usize::try_from(config.fifo.dedup_index_max_entries)
+                .unwrap_or(usize::MAX),
             batch_max_messages: config.batch.max_messages as usize,
             batch_max_bytes: config.batch.max_bytes,
         }
@@ -304,7 +309,8 @@ struct TopicState {
     rates: Rates,
     /// FIFO queue only: `(group, deduplicationId)` → `(id of the original, instant of the id)`. Valid until
     /// the window passes, including after the ack.
-    dedup: HashMap<(String, String), (String, u64)>,
+    /// Above `fifo.dedup.index.max-entries` a key is looked up in the topic's messages (D89).
+    dedup: dedup::DedupMap,
     /// FIFO queue only: the instant (ms) of the most recent `id` of each group this node knows, in
     /// any role. A group's new primary starts from here so the `id` keeps growing
     /// (doc 17, section 16.4, step 3).
@@ -992,7 +998,7 @@ impl Messages {
             memory: Memory::default(),
             index,
             rates: Rates::default(),
-            dedup: HashMap::new(),
+            dedup: dedup::DedupMap::default(),
             group_ms: HashMap::new(),
             checked_max_deliveries: None,
             stats: TopicCounters::new(),
@@ -1035,6 +1041,8 @@ impl Messages {
                     opened.dedup.insert(
                         (group.clone(), key.clone()),
                         (row.id.clone(), row.published_ms),
+                        self.rules.fifo_dedup_max_entries,
+                        self.rules.fifo_dedup_window_ms,
                     );
                 }
                 // The ack's short row only serves deduplication.
@@ -1366,10 +1374,9 @@ impl Messages {
                     return Ok((original, Some(true)));
                 }
                 if state.dedup.len() > DEDUP_PRUNE_ABOVE {
-                    let window = self.rules.fifo_dedup_window_ms;
                     state
                         .dedup
-                        .retain(|_, (_, at)| at.saturating_add(window) > now);
+                        .retain_window(now, self.rules.fifo_dedup_window_ms);
                 }
             }
             if self.reserve_memory(&state, &name, size, now) {
@@ -1394,7 +1401,12 @@ impl Messages {
                 .insert(&id, request.group_id.as_deref(), now, until, 0, now);
             self.backup_stored(&name, &id, true);
             if let Some(key) = dedup_key {
-                state.dedup.insert(key, (id.clone(), now));
+                state.dedup.insert(
+                    key,
+                    (id.clone(), now),
+                    self.rules.fifo_dedup_max_entries,
+                    self.rules.fifo_dedup_window_ms,
+                );
             }
             state
                 .rates
@@ -1421,11 +1433,15 @@ impl Messages {
         key: &(String, String),
         now: u64,
     ) -> Option<String> {
-        let (original, at) = state.dedup.get(key)?;
-        if at.saturating_add(self.rules.fifo_dedup_window_ms) <= now {
-            return None;
-        }
-        let original = original.clone();
+        let window = self.rules.fifo_dedup_window_ms;
+        let original = match state.dedup.get(key) {
+            Some((original, at)) if at.saturating_add(window) > now => original.clone(),
+            Some(_) => return None,
+            None if state.dedup.has_left_out(now) => {
+                self.left_out_original(state, name, key, now)?
+            }
+            None => return None,
+        };
         state.stats.deduplicated += 1;
         NodeCounters::add(&self.counters.deduplicated, 1);
         tracing::debug!(
@@ -2287,13 +2303,41 @@ impl Messages {
         true
     }
 
+    /// A key the map left out (above `fifo.dedup.index.max-entries`, D89): the oldest message of the group with it,
+    /// inside the window, in memory or in the database (where the short row of an acknowledged one also is).
+    fn left_out_original(
+        &self,
+        state: &TopicState,
+        name: &str,
+        key: &(String, String),
+        now: u64,
+    ) -> Option<String> {
+        let since = now.saturating_sub(self.rules.fifo_dedup_window_ms);
+        let in_memory = state
+            .memory
+            .iter()
+            .filter(|(_, stored)| {
+                stored.meta.published_ms > since
+                    && stored.meta.group_id.as_deref() == Some(key.0.as_str())
+                    && stored.meta.deduplication_id.as_deref() == Some(key.1.as_str())
+            })
+            .map(|(id, _)| id.clone())
+            .min();
+        let on_disk = match self.store.find_dedup(name, &key.0, &key.1, since) {
+            Ok(found) => found,
+            Err(e) => {
+                self.disk_error("failed to look up the deduplication key", &e);
+                None
+            }
+        };
+        in_memory.into_iter().chain(on_disk).min()
+    }
+
     /// On the FIFO queue: deletes the deduplication keys that left the window and the short rows with an
     /// expired `deleteAt`, by the index, propagating nothing (doc 17, section 16.7).
     fn sweep_dedup(&self, name: &str, now: u64) {
         let window = self.rules.fifo_dedup_window_ms;
-        lock(&self.state_of(name))
-            .dedup
-            .retain(|_, (_, at)| at.saturating_add(window) > now);
+        lock(&self.state_of(name)).dedup.retain_window(now, window);
         if let Err(e) = self.store.sweep_tombstones(name, now) {
             tracing::error!(error = %e, topic = %name, "failed to sweep the deduplication rows");
         }
@@ -3011,6 +3055,24 @@ impl Messages {
         self.cluster.get().is_some()
     }
 
+    /// The register of an ack the coordinator already decided, sent again because this node lost the first one
+    /// (it expired or the node restarted). It checks no receipt: the decision is final (PRB-075). But a message
+    /// that left the queue for its dead-letter in the meantime was taken by another decided operation, and the
+    /// late ack must not be confirmed for it (I5 of doc 37, PRB-085).
+    pub fn check_decided_ack(&self, topic: &str, id: &str) -> Result<(), TabaError> {
+        if self.message_info(topic, id)?.is_some() {
+            return Ok(());
+        }
+        let target = format!("{topic}{}", self.topics.rules().dead_letter_suffix);
+        if self.topics.get(&target).is_ok() && self.message_info(&target, id)?.is_some() {
+            return Err(TabaError::new(
+                ErrorCode::MessageNotFound,
+                "The message went to the dead-letter while the ack waited for its commit: the ack does not apply.",
+            ));
+        }
+        Ok(())
+    }
+
     /// Does the node keep this message? Returns the metadata and whether it is the owner.
     pub fn message_info(&self, topic: &str, id: &str) -> Result<Option<MessageInfo>, TabaError> {
         let state = self.state_of(topic);
@@ -3417,15 +3479,21 @@ impl Messages {
                         .dedup
                         .get(&key)
                         .is_some_and(|(first, _)| state.provisional.contains_key(first));
+                    let (max, window) = (
+                        self.rules.fifo_dedup_max_entries,
+                        self.rules.fifo_dedup_window_ms,
+                    );
                     if provisional_owner && !state.provisional.contains_key(&meta.id) {
                         state
                             .dedup
-                            .insert(key, (meta.id.clone(), meta.published_ms));
+                            .insert(key, (meta.id.clone(), meta.published_ms), max, window);
                     } else {
-                        state
-                            .dedup
-                            .entry(key)
-                            .or_insert((meta.id.clone(), meta.published_ms));
+                        state.dedup.insert_first(
+                            key,
+                            (meta.id.clone(), meta.published_ms),
+                            max,
+                            window,
+                        );
                     }
                 }
             }
@@ -3491,6 +3559,20 @@ impl Messages {
         let info = self
             .info_held(topic, state, id)?
             .ok_or_else(message_not_found)?;
+        // A message past its `ttl` is gone for the client even before the sweep deletes it (PRB-068), by the sweep's
+        // own rule.
+        let ttl_ms = self
+            .topics
+            .get(topic)
+            .ok()
+            .and_then(|view| view.ttl_secs())
+            .map(|secs| secs.saturating_mul(1000));
+        if ttl_ms
+            .and_then(|ttl_ms| now.checked_sub(ttl_ms))
+            .is_some_and(|limit| info.meta.age_base_ms() <= limit)
+        {
+            return Err(message_not_found());
+        }
         // On a plain queue the owner delivers alone and the copies learn of the delivery after it (D199): a copy that is
         // not the owner only checks that the message exists. The owner's check is the one that decides, because the
         // quorum always includes it.
@@ -3891,12 +3973,41 @@ impl Messages {
                 return Ok(*removed);
             }
         }
+        let removed = self.remove_all_where(topic, |_| true)?;
+        let mut done = lock(&self.prunes);
+        done.push_back((prune_id.to_owned(), removed));
+        while done.len() > MAX_REMEMBERED_PRUNES {
+            done.pop_front();
+        }
+        Ok(removed)
+    }
+
+    /// Removes the messages of the queue from a millisecond before the prune `prune_id`: the IDs and the `pruneId`
+    /// are GUID v7, with the instant in front. It is what a node that was synchronizing during the prune got
+    /// afterwards from the blocks and the events of before it (PRB-058); a message of the same millisecond or
+    /// later stays, so nothing published after the prune is removed. Returns how many it was the owner of.
+    pub fn prune_before(&self, topic: &str, prune_id: &str) -> Result<u64, TabaError> {
+        self.queue_view(topic)?;
+        let Some(cutoff) = crate::core::id::unix_millis_of(prune_id) else {
+            return Ok(0);
+        };
+        self.remove_all_where(topic, |id| {
+            crate::core::id::unix_millis_of(id).is_some_and(|ms| ms < cutoff)
+        })
+    }
+
+    /// Removes every message of the queue on this node whose ID passes `remove`; returns how many it was the owner of.
+    fn remove_all_where(
+        &self,
+        topic: &str,
+        remove: impl Fn(&str) -> bool,
+    ) -> Result<u64, TabaError> {
         let state = self.state_of(topic);
         let mut state = lock(&state);
         // The FIFO queue's short rows (`deleteAt`) are the deduplication window, not messages.
         let ids = self.all_ids_of(topic, &state);
         let mut removed = 0;
-        for id in &ids {
+        for id in ids.iter().filter(|id| remove(id)) {
             let place = if state.memory.contains_key(id) {
                 Place::Memory
             } else {
@@ -3907,12 +4018,6 @@ impl Messages {
         }
         state.dead_letter_inflight.clear();
         self.ready_changed(topic, &mut state);
-        drop(state);
-        let mut done = lock(&self.prunes);
-        done.push_back((prune_id.to_owned(), removed));
-        while done.len() > MAX_REMEMBERED_PRUNES {
-            done.pop_front();
-        }
         Ok(removed)
     }
 

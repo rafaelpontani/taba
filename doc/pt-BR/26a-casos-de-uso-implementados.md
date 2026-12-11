@@ -3,7 +3,7 @@ título: Casos de uso implementados
 resumo: O catálogo dos casos de uso do Taba que têm ao menos um teste que os cita, por área, com o caso, o nível e os testes que o provam.
 tipo: referência
 status: estável
-verificado-em: 2026-12-07
+verificado-em: 2026-12-10
 fontes: [crates/taba-node/tests, crates/taba-node/src, connectors/rust, connectors/csharp, connectors/terraform]
 ---
 
@@ -638,6 +638,16 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ---
 
+### UC-TOP-059
+
+**Caso:** Um tópico com o nome de um dispositivo reservado do Windows (`con`, `nul`, `com1`...)  
+**Então:** no Windows a pasta ganha a marca `~_` e o tópico grava e lê como qualquer outro; nos outros sistemas a pasta não muda (D80)  
+**Nível:** U  
+**Testes:**
+  - `src/storage/messages/tests.rs::a_topic_named_like_a_reserved_windows_device_has_a_folder`
+
+---
+
 
 ## MSG: Publicação e o corpo da mensagem
 
@@ -1165,7 +1175,7 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 ### UC-CNS-021
 
 **Caso:** **Nenhuma** mensagem capturada e houve falha no registro  
-**Então:** `503` `delivery.unavailable` com `Retry-After`, nunca `200` vazio.  
+**Então:** `200` sem mensagens, sem erro: o cliente repete e recebe as mensagens quando o canal volta; um `GET` com `waitTime` vira ouvinte e não é afetado ([12](12-entrega.md#o-que-acontece-por-dentro), D247.1)  
 **Nível:** C  
 **Testes:**
   - `tests/fifo_cluster.rs::a_get_whose_registrations_fail_answers_503_and_leaves_the_messages_ready`
@@ -1423,11 +1433,12 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 ### UC-ACK-006
 
 **Caso:** Ack de mensagem vencida por `ttl`  
-**Então:** `404` `message.not-found`.  
+**Então:** `404` `message.not-found`, também no caminho do cluster e antes de o varredor apagar a mensagem: o registro do ack e da visibilidade confere o `ttl` pela regra do varredor (PRB-068).  
 **Nível:** I  
 **Testes:**
   - `src/engine/messages/tests.rs::a_message_past_its_ttl_is_not_found_for_ack_and_visibility`
   - `tests/messages.rs::a_message_past_its_ttl_cannot_be_acked_or_extended`
+  - `src/engine/messages/tests/cluster.rs::the_registration_of_an_ack_or_a_visibility_refuses_a_message_past_its_ttl_before_the_sweep`
 
 ---
 
@@ -1592,6 +1603,7 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `src/engine/messages/tests.rs::a_message_past_its_ttl_is_not_found_for_ack_and_visibility`
   - `tests/messages.rs::a_message_past_its_ttl_cannot_be_acked_or_extended`
   - `tests/messages.rs::ack_and_visibility_after_the_topic_is_removed_are_404`
+  - `src/engine/messages/tests/cluster.rs::the_registration_of_an_ack_or_a_visibility_refuses_a_message_past_its_ttl_before_the_sweep`
 
 ---
 
@@ -2832,7 +2844,7 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 ### UC-FIF-046
 
 **Caso:** Num nó só (perfil de um nó, fator 1) a FIFO funciona igual  
-**Então:** o nó é o primário de todos os grupos (sem repasse), o quórum vale 1 e `replication.factor` 1 é aceito.  
+**Então:** o nó é o primário de todos os grupos (sem repasse), o quórum vale 1 e `replication.factor` 1 é aceito; num reinício, a chave de uma mensagem viva e a de uma confirmada dentro da janela continuam deduplicando (a restauração leva as linhas curtas, PRB-067).  
 **Nível:** I  
 **Testes:**
   - `tests/fifo.rs::fifo_is_immutable_works_with_auto_create_on_a_single_node`
@@ -2848,6 +2860,17 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Nível:** I  
 **Testes:**
   - `tests/messages_batch.rs::on_a_fifo_queue_a_batch_keeps_the_order_of_each_group_and_deduplicates`
+
+---
+
+### UC-FIF-055
+
+**Caso:** Uma fila FIFO com mais chaves de deduplicação na janela que `fifo.dedup.index.max-entries` (padrão 1.000.000 por tópico)  
+**Então:** a memória para no teto e a chave que ficou de fora continua deduplicando, achada nas mensagens do tópico em memória ou no banco (a linha curta de uma confirmada) até a janela dela passar; nenhuma publicação é recusada (D89)  
+**Nível:** U  
+**Testes:**
+  - `src/engine/messages/tests.rs::above_the_ceiling_the_deduplication_keys_are_looked_up_in_the_topic_and_none_is_lost`
+  - `src/config/tests.rs::the_groups_and_the_deduplication_keys_have_a_ceiling_by_default`
 
 ---
 
@@ -2972,6 +2995,7 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `src/engine/messages/index/tests.rs::groups_above_the_ceiling_share_one_counter`
   - `tests/topic_stats.rs::the_shared_counter_shows_as_overflow_and_an_empty_group_disappears`
   - `tests/fifo.rs::a_restart_keeps_the_busy_groups_and_the_rows_that_deduplicate`
+  - `src/config/tests.rs::the_groups_and_the_deduplication_keys_have_a_ceiling_by_default`
 
 ---
 
@@ -3399,6 +3423,7 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Nível:** I  
 **Testes:**
   - `tests/auth.rs::on_the_client_port_the_probes_are_open_and_the_metrics_take_any_valid_token`
+  - `tests/auth.rs::a_node_in_drain_still_shows_its_metrics_to_any_valid_token`
 
 ---
 
@@ -3534,15 +3559,15 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Testes:**
   - `src/http/client_ip/tests.rs::disabled_headers_always_use_the_connection`
   - `tests/ratelimit.rs::with_the_headers_disabled_a_forged_one_does_not_escape_the_limit`
+  - `tests/ratelimit.rs::the_allowed_ips_trust_a_forwarded_ip_only_from_a_trusted_proxy`
 
 ---
 
 ### UC-LIM-013
 
-**Caso:** O IP resolvido vale também para `operations.allowed-ips`.  
+**Caso:** O `operations.allowed-ips` confere o endereço da conexão; o IP de um cabeçalho só vale se a conexão vem de um proxy de `client-ip.trusted-proxies`, nunca com a lista vazia (PRB-015).  
 **Nível:** I  
 **Testes:**
-  - `tests/ratelimit.rs::the_resolved_ip_is_the_one_checked_against_allowed_ips`
 
 ---
 
@@ -6352,6 +6377,16 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ---
 
+### UC-ENT-034
+
+**Caso:** Um `GET` sem `waitTime` num nó que não tem mensagens prontas, enquanto um dono que os sinais dizem ter prontas está com o canal caído ou silencioso  
+**Então:** `503` `delivery.unavailable` com `Retry-After`, nunca `200` vazio, que o cliente leria como fila vazia; um `GET` com `waitTime` vira ouvinte e não é afetado ([12](12-entrega.md#o-que-acontece-por-dentro), D247.1)  
+**Nível:** C  
+**Testes:**
+  - `tests/replication.rs::a_get_without_wait_answers_empty_while_the_owners_with_ready_messages_are_out_of_reach`
+
+---
+
 
 ## CAN: Canal permanente entre nós e filas de sinais
 
@@ -7566,6 +7601,17 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ---
 
+### UC-ING-038
+
+**Caso:** Uma mudança de membros está registrada e ainda sem commit, e o relógio de parede salta além do `write.pending.ttl` (uma correção do NTP, uma máquina virtual que volta)  
+**Então:** a mudança continua pendente e o commit a aplica: o prazo é contado no relógio monotônico, como o dos registers das mensagens ([D245](30-decisoes.md), PRB-114); só o tempo que passou de verdade a expira  
+**Nível:** U, C  
+**Testes:**
+  - `src/cluster/members/tests.rs::a_pending_change_expires_after_the_pending_ttl`
+  - `tests/cluster.rs::a_pending_member_change_does_not_expire_when_the_wall_clock_jumps`
+
+---
+
 
 ## FAL: Detecção de falhas, votação de exclusão e saída por falha
 
@@ -7892,6 +7938,17 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ---
 
+### UC-FAL-034
+
+**Caso:** A exclusão forçada de um nó que não responde (D363)  
+**Então:** `POST /cluster/nodes/{nodeId}/exclude` tira da tabela, sem votação, um nó que o nó chamado não alcança: num cluster de dois nós em que um caiu e o outro ficou em `quorum-lost`, o nó morto sai (`tableVersion` sobe um) e um nó novo entra no que sobrou; enquanto o nó ainda é alcançado, ou para o próprio nó, a resposta é `409 cluster.conflict`, e um nó desconhecido é `404 node.not-found`; a exclusão conta em `taba.cluster.vote` com `taba.role="forced"`; na API de clientes, só o token raiz.  
+**Nível:** U, C  
+**Testes:**
+  - `tests/failures.rs::the_forced_exclusion_releases_a_node_left_without_voters_and_a_new_node_joins_it`
+  - `src/http/auth/tests.rs::the_monitoring_routes_split_between_any_token_and_the_root_token`
+
+---
+
 
 ## FRZ: Período de freezing
 
@@ -8162,6 +8219,18 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `src/cluster/members/tests.rs::a_change_that_does_not_fit_the_table_is_dropped_and_the_held_ones_are_bounded`
   - `tests/channel.rs::membership_changes_from_two_peers_arriving_out_of_order_apply_in_version_order`
   - `tests/channel.rs::a_membership_frame_that_removes_the_receiving_node_is_ignored`
+
+---
+
+### UC-CNC-016
+
+**Caso:** Um participante que perdeu uma mudança de membros faz o commit da seguinte sobre a tabela antiga: a mesma versão, outros membros  
+**Então:** o quadro de uma mudança numa versão que a tabela já tem e que o nó nunca aplicou, ou o de uma mudança que não cabe na tabela, mostra a divergência (`taba.members.diverged`); o nó pede a tabela aos membros e instala a de versão mais alta que tenha ao menos a do quadro (`taba.members.repaired`). Os quadros das mudanças anteriores à tabela que o nó recebeu inteira (no ingresso) não são divergência ([D244](30-decisoes.md))  
+**Nível:** U, C  
+**Testes:**
+  - `src/cluster/members/tests.rs::a_participant_that_missed_a_change_commits_the_next_over_its_old_table_and_the_frames_reveal_it`
+  - `src/cluster/members/tests.rs::the_frames_of_changes_older_than_the_installed_table_are_not_a_divergence`
+  - `tests/channel.rs::a_node_whose_table_diverged_takes_the_peers_table_when_a_frame_shows_it`
 
 ---
 
@@ -8490,6 +8559,16 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ---
 
+### UC-SIN-033
+
+**Caso:** Um prune (`DELETE /topics/{topic}/messages`) chega a um nó que está sincronizando  
+**Então:** o nó aceita e esvazia o que tem, guarda o tópico e o `pruneId`, e ao fim da sincronização remove de novo as mensagens de um milissegundo anterior ao do prune, que os blocos e os eventos aplicados teriam trazido de volta; o prune responde `200` e o que foi publicado depois dele fica (evento `taba.sync.prune_applied`, PRB-058)  
+**Nível:** C  
+**Testes:**
+  - `tests/failures.rs::a_prune_during_a_synchronization_succeeds_and_nothing_from_before_it_comes_back`
+
+---
+
 
 ## STR: Streams NDJSON entre nós
 
@@ -8542,17 +8621,6 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `src/cluster/protocol/dto_tests.rs::a_stretch_names_the_last_id_to_resume_from_and_the_resumption_asks_for_it_again`
   - `src/engine/messages/tests/blocks.rs::resuming_from_the_last_id_repeats_that_line_and_the_receiver_ignores_it`
 **Observação:** Só a parte unitária (U) está provada; o nível completo é U, C.
-
----
-
-### UC-STR-009
-
-**Caso:** Limite do tamanho da linha (`cluster.sync.stream.max-line-bytes`)  
-**Então:** precisa caber a maior mensagem possível (hard-limit em base64 mais o envelope).  
-**Nível:** U  
-**Testes:**
-  - `src/config/tests.rs::the_stream_line_limit_is_exactly_the_hard_limit_in_base64_plus_the_envelope`
-**Observação:** Só a regra de configuração da partida está provada; o emissor ainda não impõe o tamanho da linha.
 
 ---
 
@@ -9392,10 +9460,11 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 ### UC-DRN-014
 
 **Caso:** Prazo estourado ou falha  
-**Então:** o `drain.timeout` cobre o drain inteiro (passos 1 a 6); estourado, o nó registra o que sobrou em memória e a etapa em que parou (`error`) e encerra mesmo assim (se foi por sinal), caindo na detecção e votação de sempre. Erro de I/O ou disco cheio no passo 4 não interrompe: o nó segue, conta o erro e o inclui no resultado.  
+**Então:** o `drain.timeout` cobre o drain inteiro (passos 1 a 6); estourado, o nó registra o que sobrou em memória e a etapa em que parou (`error`) e encerra mesmo assim (se foi por sinal); pedido pela API, volta sozinho a `active` (D75), caindo na detecção e votação de sempre. Erro de I/O ou disco cheio no passo 4 não interrompe: o nó segue, conta o erro e o inclui no resultado.  
 **Nível:** C  
 **Testes:**
   - `src/cluster/drain/tests.rs::an_expired_timeout_leaves_the_node_draining`
+  - `src/cluster/drain/tests.rs::an_api_drain_that_runs_out_of_time_goes_back_to_active`
 
 ---
 
@@ -9452,6 +9521,16 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Nível:** C  
 **Testes:**
   - `tests/operations.rs::the_api_drain_takes_the_node_out_of_rotation_and_saves_the_memory`
+
+---
+
+### UC-DRN-029
+
+**Caso:** Um consumidor confirma ou estende uma mensagem que recebeu de um nó que entrou em drain, sem outro nó para repassar  
+**Então:** `503 cluster.node-draining` com `Retry-After`: o nó que saiu já não está na própria tabela e o recibo não sobrevive ao fim do drain; quando o nó volta, a mensagem é entregue de novo com um `receiptToken` novo (PRB-005)  
+**Nível:** I  
+**Testes:**
+  - `tests/operations.rs::a_drained_node_refuses_the_ack_and_the_message_comes_back_when_it_returns`
 
 ---
 
@@ -9545,6 +9624,7 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Testes:**
   - `tests/mtls.rs::three_real_nodes_form_a_cluster_over_mutual_tls_and_replicate`
   - `tests/mtls.rs::without_the_certificates_folder_the_cluster_port_is_plain_http`
+  - `src/config/tests.rs::the_calls_go_out_from_the_advertised_ip_unless_turned_off`
   - `tests/secrets.rs::a_node_mounting_the_folder_from_init_turns_authentication_on_by_itself`
 
 ---
@@ -9698,6 +9778,17 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Testes:**
   - `src/cli/tests.rs::token_generate_takes_nothing_else`
   - `tests/secrets.rs::token_generate_prints_a_fresh_secret_each_time`
+
+---
+
+### UC-SEG-022
+
+**Caso:** O IP anunciado do nó (`cluster.advertise-addresses` ou o descoberto) é um IP desta máquina, com `cluster.outgoing.bind-advertised` no padrão (`true`)  
+**Então:** as chamadas aos pares saem desse IP, então o par o reconhece como membro mesmo numa máquina com várias interfaces ou em loopback, em vez de responder `403 cluster.not-member` (PRB-051); um IP anunciado que não é local (atrás de NAT), ou a chave em `false`, deixa a escolha ao sistema  
+**Nível:** C  
+**Testes:**
+  - `tests/mtls.rs::three_real_nodes_form_a_cluster_over_mutual_tls_and_replicate`
+  - `tests/mtls.rs::without_the_certificates_folder_the_cluster_port_is_plain_http`
 
 ---
 
@@ -9944,6 +10035,7 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `tests/topic_stats.rs::backlog_stalled_and_idle_follow_the_configured_limits_and_the_clock`
   - `tests/topic_stats.rs::memory_pressure_means_most_of_the_topic_is_on_disk`
   - `tests/topic_stats.rs::group_stalled_fires_when_a_fifo_head_is_delivered_too_often_without_ack`
+  - `tests/topic_stats.rs::with_the_defaults_a_fifo_group_stuck_on_its_head_is_reported`
 
 ---
 
@@ -10278,6 +10370,45 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `tests/gateway_sqs.rs::the_gateways_status_says_which_are_on_and_what_they_served`
 
 ---
+
+### UC-OPS-057
+
+**Caso:** `operations.allowed-ips` não inclui o IP do orquestrador ou do balanceador que chama as sondas  
+**Então:** `/health/live` e `/health/ready` da porta de operação respondem mesmo assim; as outras rotas da porta recebem `403 ops.ip-not-allowed` (D76)  
+**Nível:** I  
+**Testes:**
+  - `tests/operations.rs::the_operations_routes_only_accept_the_allowed_ips`
+
+---
+
+### UC-OPS-058
+
+**Caso:** As condições de tópico e de disco sem configuração  
+**Então:** vêm ligadas com padrões (`backlog` 10000 mensagens ou 15 min, `stalled` 5 min, `idle` 1 h, `group-stalled` 5 entregas, `storage-pressure` 1 GB livre), e `0` desliga cada uma (D90)  
+**Nível:** U, I  
+**Testes:**
+  - `src/config/tests.rs::the_conditions_have_thresholds_by_default_and_zero_turns_one_off`
+  - `tests/topic_stats.rs::with_the_defaults_a_fifo_group_stuck_on_its_head_is_reported`
+
+---
+### UC-OPS-059
+
+**Caso:** Os percentis de latência do cluster (D364)  
+**Então:** vêm da soma dos histogramas dos nós (cada nó manda os baldes): um nó lento com poucas mensagens não decide o p50 do tópico inteiro; uma resposta sem os baldes (nó de versão anterior) ainda é lida, e então o percentil é o máximo dos nós.  
+**Nível:** U  
+**Testes:**
+  - `src/http/topic_stats/raw/tests.rs::the_cluster_percentiles_come_from_the_sum_of_the_nodes_histograms`
+
+---
+### UC-OPS-060
+
+**Caso:** `/metrics/topics*` da porta de operação na visão do cluster (D364)  
+**Então:** por qualquer nó, as 12 mensagens publicadas em três nós aparecem como 12, com `partial: false`; `scope=node` é só aquele nó e os três somam o cluster; o detalhe do tópico junta as listas de grupos de todos os nós, então `groups` (3) e `noisyShare` (4/12) são exatos; `/metrics/topics/{topic}/groups` mostra cada grupo uma vez.  
+**Nível:** C  
+**Testes:**
+  - `tests/nodes_api.rs::the_monitoring_routes_consolidate_the_cluster_and_the_detail_counts_the_groups_exactly`
+
+---
 ### UC-CLR-001
 
 **Caso:** Toda rota `/cluster/*` só aceita quem consta na tabela de membros (`403` `cluster.not-member`), salvo as quatro exceções (UC-SEG-018).  
@@ -10383,11 +10514,10 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ### UC-CFG-005
 
-**Caso:** `message.max-bytes` não pode passar de `message.hard-limit`, e `cluster.sync.stream.max-line-bytes` precisa caber o limite rígido em base64 mais o envelope.  
+**Caso:** `message.max-bytes` não pode passar de `message.hard-limit`.  
 **Nível:** U  
 **Testes:**
   - `src/config/tests.rs::default_message_size_cannot_pass_the_hard_limit`
-  - `src/config/tests.rs::stream_line_limit_must_fit_the_hard_limit_in_base64`
 
 ---
 
@@ -10460,6 +10590,17 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Nível:** U
 **Testes:**
   - `src/config/tests.rs::the_one_node_profile_needs_no_entry_address_and_relaxes_only_with_factor_one`
+
+---
+
+### UC-CFG-015
+
+**Caso:** Uma configuração ainda define uma chave removida (`mode`, `development.resume-on-start`, ou uma das três que nunca tiveram efeito: `cluster.sync.stream.max-line-bytes`, `cluster.sync.stream.idle-timeout`, `stats.topics.cache-ttl`)  
+**Então:** o nó sobe, com um aviso no log que nomeia as chaves  
+**Nível:** U  
+**Testes:**
+  - `src/config/tests.rs::the_removed_development_parameters_only_warn`
+  - `src/config/tests.rs::the_keys_that_never_had_an_effect_are_ignored_with_a_warning`
 
 ---
 
@@ -11041,6 +11182,16 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `tests/replication.rs::a_wall_clock_jump_does_not_expire_an_ack_waiting_for_its_commit`
   - `tests/chaos.rs::seed_1_keeps_the_guarantees`
   - `tests/chaos.rs::a_range_of_seeds_keeps_the_guarantees`
+
+---
+
+### UC-CHS-007
+
+**Caso:** O register de um ack expira de verdade no dono (uma parada maior que o `write.pending.ttl` entre o register e o commit: uma partição longa, um processo parado), e o dono move a mensagem para a dead-letter no intervalo  
+**Então:** o commit atrasado do ack registra de novo sem conferir o recibo (a decisão é final, PRB-075), mas o registro é recusado com `message.not-found` porque a mensagem está na dead-letter; o cliente não recebe `204` para uma mensagem que está na dead-letter (I5 de [37-garantias.md](37-garantias.md), PRB-085)  
+**Nível:** C  
+**Testes:**
+  - `tests/replication.rs::an_ack_whose_register_expired_is_not_confirmed_when_the_message_went_to_the_dead_letter`
 
 ---
 

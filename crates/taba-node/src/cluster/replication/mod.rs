@@ -478,6 +478,9 @@ impl Replication {
             Request::Prune { topic, prune_id } => {
                 crate::cluster::protocol::require_guid("pruneId", &prune_id)?;
                 let removed = self.messages.messages().prune(&topic, &prune_id)?;
+                // A node that synchronizes applies it again at the end, to what the blocks and events bring
+                // back from before it (PRB-058).
+                self.syncer.note_prune(&topic, &prune_id);
                 Ok(Response::Json(serde_json::json!({ "removed": removed })))
             }
             Request::MessageLoss(query) => self.recovery.serve_losses(&query),

@@ -3,7 +3,7 @@ título: Operação (runbook)
 resumo: Guia prático para quem roda um cluster Taba — subir, verificar, escalar, atualizar, retirar nós, diagnosticar cada condição de saúde, o que fazer em cada falha e o que não fazer.
 tipo: guia
 status: estável
-verificado-em: 2026-12-01 @ d2876a1
+verificado-em: 2026-12-10
 fontes: [docker-compose.yml, docker/haproxy.cfg, docker/cluster.sh, docker/validate.sh, crates/taba-node/src/cluster/health, crates/taba-node/src/cluster/drain, crates/taba-node/src/http/operations.rs]
 ---
 
@@ -120,7 +120,14 @@ Durante a janela de ~4 s, publicações nos blocos do nó caído **podem** respo
 
 **Sintomas:** `conditions = [write-quorum-at-risk, quorum-lost, member-unreachable, node-frozen]`; publicações e consumos em partes dos blocos falham ou voltam vazios.
 
-**Não há recuperação automática nem comando de exclusão forçada.** O que funciona: **derrubar o cluster inteiro e subir de novo, com os mesmos volumes**. O cluster retoma do disco (veja "Todos os nós caíram"): tópicos, tokens e as mensagens que estavam em disco voltam, e se perde o que estava só em memória. Antes de fazê-lo, se o sobrevivente ainda atende, **consuma e salve o que puder**; sem os volumes o cluster nasce vazio. Prevenção: um nó por vez; considere aumentar o número de nós (5) e `cluster.vote.min-voters` (uma maioria) em clusters grandes.
+**Sem o backup em S3 não há recuperação automática.** A saída é a **exclusão forçada** de cada nó morto, no nó que sobrou ([17-api-operacao.md](17-api-operacao.md#post-clusternodesnodeidexclude-exclusão-forçada-de-um-nó)):
+
+1. Confirme que os processos dos nós mortos estão **de fato parados** (uma máquina isolada da rede, mas viva, seguiria sozinha do outro lado).
+2. Pegue os IDs em `GET /nodes` (os que aparecem com `reachable: false`).
+3. `curl -s -X POST http://sobrevivente:9090/cluster/nodes/<nodeId>/exclude` para cada um (na API de cliente, com o token raiz). Um `409 cluster.conflict` diz por quê: o nó ainda responde, o batimento em S3 está fresco, ou outra mudança de membros está em curso (repita).
+4. Suba os nós de novo: eles entram como nós novos e sincronizam.
+
+Se nem o sobrevivente atende, ou se a exclusão não resolve, **derrube o cluster inteiro e suba de novo, com os mesmos volumes**: o cluster retoma do disco (veja "Todos os nós caíram"): tópicos, tokens e as mensagens que estavam em disco voltam, e se perde o que estava só em memória. Prevenção: um nó por vez; considere aumentar o número de nós (5) e `cluster.vote.min-voters` (uma maioria) em clusters grandes.
 
 ### Todos os nós caíram
 

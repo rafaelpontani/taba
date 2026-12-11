@@ -137,7 +137,10 @@ No nó que lidera cada partição: `taba.stream.partition.end`, `taba.stream.par
 - O fetch entre os nós viaja em JSON com base64 (PRB-137).
 - Os conectores Java, Node.js, Python, Go (registros), PHP e Ruby ainda não têm as operações de stream.
 - A TUI só faz leituras simples de um stream, nunca como grupo de consumidores: ela mostra um grupo só como referência (D345, PRB-160).
-- Problemas abertos: PRB-130 a PRB-139 e PRB-149 a PRB-152 em [31-pendencias.md](31-pendencias.md).
+- Uma chave muito usada concentra a carga numa partição e num nó, como no Kafka.
+- Com `acks=leader` ou `none`, um registro já respondido some se o primário cair antes de uma réplica buscá-lo; nenhum consumidor o leu, porque só registros confirmados são lidos.
+- O cache de páginas do sistema operacional, por onde os segmentos são lidos, fica fora do `memory.limit` ([38-benchmarks.md](38-benchmarks.md)).
+- As tarefas abertas (PRB-130 a PRB-139, PRB-149 a PRB-152, PRB-155 a PRB-157) estão no [roadmap](32-roadmap.md).
 
 ## Fontes e provas
 

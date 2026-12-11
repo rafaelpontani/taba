@@ -108,7 +108,7 @@ curl -s -X PUT "localhost:8080/topics/pedidos/messages/<id>/visibility?receiptTo
 - **O `ttl` conta da publicação**, então um atraso maior que o `ttl` faz a mensagem expirar sem nunca ser entregue (e sem ir para a dead-letter).
 - **Faixa:** 0 (sem atraso) a `delivery.visibility-timeout.max` (sem teto por padrão). **Não numa fila FIFO** (`400 validation.not-applicable`): uma mensagem esperando na cabeça seguraria o grupo inteiro. Num distribuidor o atraso vale para todas as cópias, e a cópia para uma fila FIFO falha sozinha.
 - **Reinício e troca de dono.** Nada de especial: o novo dono lê `invisibleUntil` dos metadados, e uma mensagem com prazo no futuro entra como invisível.
-- **Limite conhecido:** até ser liberada, o dono conta a mensagem como *em processamento*, não como pronta ([PRB-093](31-pendencias.md)).
+- **Limite conhecido:** até ser liberada, o dono conta a mensagem como *em processamento*, não como pronta ([PRB-093](32-roadmap.md)).
 
 ## Confirmar (ack)
 
@@ -149,7 +149,7 @@ Cluster de 3 nós (A, B, C), tópico `pedidos` com 6 mensagens, cada nó primár
 | Cenário | O que acontece |
 |---|---|
 | **1. Lista local com mensagem** | O `GET` chega a A; A é o dono de m1: a entrega (sozinho na fila comum, por quórum na FIFO) e devolve. Nenhum outro nó é consultado. É o caso comum com fila cheia |
-| **2. Lista local vazia, outro nó tem** | A esvaziou e avisou "sem prontas em `pedidos`"; B e C têm a tabela `{A: não, B: sim, C: sim}` em memória. A sorteia um (com peso pela quantidade informada), chama `take` em B (`POST /cluster/topics/{topic}/messages/take`); B, o dono, faz o registro + commit e devolve a mensagem a A, que a repassa. Se B já esvaziou, A tenta C, até `delivery.take.max-attempts` (padrão 3). Só é consultado um dono cujo canal está **de pé e não silencioso**; um canal recém-reaberto conta antes de o par falar nele (D247). Um com o canal caído é pulado, e por isso, enquanto ele está caído, um `GET` sem `waitTime` pode responder com menos mensagens, ou nenhuma ([D247.1](31-pendencias.md#d247)) |
+| **2. Lista local vazia, outro nó tem** | A esvaziou e avisou "sem prontas em `pedidos`"; B e C têm a tabela `{A: não, B: sim, C: sim}` em memória. A sorteia um (com peso pela quantidade informada), chama `take` em B (`POST /cluster/topics/{topic}/messages/take`); B, o dono, faz o registro + commit e devolve a mensagem a A, que a repassa. Se B já esvaziou, A tenta C, até `delivery.take.max-attempts` (padrão 3). Só é consultado um dono cujo canal está **de pé e não silencioso**; um canal recém-reaberto conta antes de o par falar nele (D247). Um com o canal caído é pulado, e por isso, enquanto ele está caído, um `GET` sem `waitTime` pode responder com menos mensagens, ou nenhuma (`200` vazio, sem erro): o cliente só repete a chamada e as recebe quando o canal volta (D247.1). Um `GET` com `waitTime` vira ouvinte |
 | **3. Nenhum nó tem** | A vira **ouvinte local** e avisa os demais, **uma vez**, "`pedidos` tem ouvintes em A". Quando chega mensagem pronta em B, B vê o ouvinte em A e manda "há mensagens novas aqui"; A chama `take` em B e entrega ao ouvinte. Sem mensagem até `waitTime`, responde vazio |
 
 ![Cenário 1: lista local](../diagrams/img/pt-BR/consumption-scenario1-local-list.svg)
@@ -256,7 +256,7 @@ O `take` e o sorteio com peso entre nós **não mudam**: a justiça é aplicada 
 | `delivery.max-messages.default` / `.max` | 10 / sem teto |
 | `delivery.get.max-attempts` | 3 |
 | `delivery.take.max-attempts` | 3 |
-| `delivery.fair.ready-weight` / `max-groups` / `normal-every` | 0,1 / sem teto / 10 |
+| `delivery.fair.ready-weight` / `max-groups` / `normal-every` | 0,1 / 100000 / 10 |
 | `retention.ttl.default` / `retention.max-deliveries.default` | 14 d / 10 |
 | `retention.sweep.interval` | 60 s |
 | `topics.dead-letter.suffix` | `-dead-letter` |
@@ -265,10 +265,11 @@ O `take` e o sorteio com peso entre nós **não mudam**: a justiça é aplicada 
 ## Limites conhecidos
 
 - **PRB-019:** achar a mensagem do meio para rebaixar e conferir as prontas quando `maxDeliveries` muda varrem a memória do tópico; a conferência do `maxDeliveries` e as consultas sob demanda (grupos, grupo parado) leem as mensagens em páginas, e a mensagem mais antiga sai da ordem por idade da memória do tópico e da do banco.
-- **D96:** quem fixa o prazo do `PUT visibility` e do ack, e o prazo do repasse, ainda tem pontos em aberto.
-- **D109:** as constantes do canal (10 s de validade do aviso, 3 `not-member` seguidos) estão no código.
-- **D113:** o recibo da FIFO carrega a posição do grupo (decidido na implementação).
-- A fila FIFO guarda uma entrada por mensagem, a tabela de réplicas do cluster guarda o ID e a idade de cada réplica, e os grupos não têm teto (D88, PRB-020).
+- **D96 (decidido):** o `PUT visibility` e o ack são coordenados pelo nó que recebeu a chamada, com o relógio dele (a diferença entre relógios já é aceita no at-least-once); o repasse a outro nó tem prazo fixo de 60 s.
+- **D109 (decidido):** as constantes do canal (10 s de validade do aviso, 3 `not-member` seguidos) são fixas ([07-cluster.md](07-cluster.md)).
+- **D113 (decidido):** o recibo da FIFO carrega a posição do grupo (`receiptToken = {posição}-{guid}`).
+- **D128 (decidido):** dentro de uma faixa, a entrega justa alterna os grupos por idade (a mensagem mais antiga entre os grupos da faixa, depois a mais nova), e não por rodada: dois grupos pequenos de tamanho próximo se alternam por idade.
+- A fila FIFO guarda uma entrada por mensagem (a lista de cada grupo é completa por desenho) e a tabela de réplicas do cluster guarda o ID e a idade de cada réplica: a memória delas cresce com as mensagens guardadas (D88). Os grupos da fila justa têm teto, `delivery.fair.max-groups` (padrão 100000).
 - A gravação na tabela `expiry` desfaz a entrega se falhar (caminho de um nó); nas mudanças de prazo e no ack a gravação é tentada no mesmo passo e, se falhar, o par fica na fila e é repetido na próxima mudança.
 
 ## Fontes e provas

@@ -3,7 +3,7 @@ title: Observability
 summary: How to monitor Taba — OpenTelemetry (OTLP) and Prometheus, node and topic metrics, cluster and topic conditions, health checks, traces, logs and events.
 type: reference
 status: stable
-verified-on: 2026-12-07 @ ac45aee
+verified-on: 2026-12-10
 sources: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -58,7 +58,7 @@ Point the node at the OTLP endpoint with the **standard `OTEL_*` variables**. Wi
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `grpc` (default) or `http/protobuf` |
 | `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_CERTIFICATE`… | Authentication and TLS of the backend |
 | `OTEL_METRIC_EXPORT_INTERVAL` | Metric send interval, in ms (default 60000) |
-| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | Trace sampling (default `parentbased_traceidratio`, fraction **0.1**, provisional: D117) |
+| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | Trace sampling (default `parentbased_traceidratio`, fraction **0.1**, D117) |
 | `OTEL_RESOURCE_ATTRIBUTES` | `service.namespace=<cluster>,deployment.environment.name=<environment>` |
 
 **Three ways to use it**, from the simplest to the most manual:
@@ -211,7 +211,7 @@ The gateways of the node ([39-gateway.md](39-gateway.md)), labelled by `protocol
 | `taba.cluster.channel.queue.in` | updowncounter | `{batch}` | Messages from the peer read from the channel and not yet processed (input queue). |
 | `taba.cluster.channel.queue.dropped` | counter | `{signal}` | Frames replaced, discarded by age or by output queue overflow. |
 | `taba.cluster.definitions.conflicts` | counter | `{conflict}` | Topic or token definitions received with the same version and content different from what the node has. |
-| `taba.cluster.vote` | counter | `{vote}` | Exclusion votes opened or cast and the result. |
+| `taba.cluster.vote` | counter | `{vote}` | Exclusion votes opened or cast and the result; `taba.role="forced"` counts the exclusions forced by the operator (`POST /cluster/nodes/{nodeId}/exclude`). |
 | `taba.cluster.freezing` | gauge | `{node}` | Nodes currently in a freezing period. |
 | `taba.cluster.tls.expires_in` | gauge | `s` | Time until expiry (notAfter) of the cluster certificate in use. |
 | `taba.cluster.quorum.available` | gauge | `{flag}` | 1 if there are enough healthy nodes to vote (cluster.vote.min-voters). |
@@ -316,13 +316,13 @@ One target per node: Prometheus keeps one series per node. The total comes from 
 | `write-quorum-at-risk` | **critical** | Blocks with healthy replicas **below** `write.quorum`, or with the **primary** down and still in the table: writes may fail until the node is excluded |
 | `quorum-lost` | **critical** | Fewer healthy nodes than `cluster.vote.min-voters`: no exclusion takes effect. It is **not** about message durability |
 | `membership-divergent` | **critical** | Member tables with **different versions** between nodes |
-| `storage-pressure` | warning | Free space of `storage.dir` below `stats.disk.free-min` (without a value, it never fires) |
+| `storage-pressure` | warning | Free space of `storage.dir` below `stats.disk.free-min` (default 1 GB; `0` turns it off) |
 | `upgrade-stalled` | warning | The upgrade that retires earlier versions stopped on a node that did not finish draining within `drain.timeout` plus 30 s |
 | `members-missing` | warning | The time of the probe of the old IPs (`cluster.restore.probe.timeout`) ended and the cluster has fewer active members than the previous life's table. Goes away when the table completes |
 | `reduced-profile` | warning | The node runs the one-node profile with something relaxed (`replication.factor=1`, `cluster.tls.enabled=false` or `auth.dev-token`). Informative: it does not bring `/health/ready` down; `health.single-node-condition=false` hides it |
 | `previous-life-pending` | warning | The cluster is still being restored from the previous lives (the vote has not closed): the FIFO queues receive and do not deliver. Goes away when the vote closes or the operator forces it |
 
-> **How the node computes it (provisional, D102–D104).** *Healthy* is this node plus the peers with a connected channel. `quorum-lost` holds when the healthy ones do not reach `min(cluster.vote.min-voters, members)` (with a single node there is no one to exclude). A replica is *healthy* when the block's owner is `active` in the table and the channel with it is up. `under-replicated` appears when there are more blocks below replication than below the quorum; `syncing` when some block owner is `syncing`. `membership-divergent` compares the table version of each node.
+> **How the node computes it (D102–D104).** *Healthy* is this node plus the peers with a connected channel. `quorum-lost` holds when the healthy ones do not reach `min(cluster.vote.min-voters, members)` (with a single node there is no one to exclude). A replica is *healthy* when the block's owner is `active` in the table and the channel with it is up. `under-replicated` appears when there are more blocks below replication than below the quorum; `syncing` when some block owner is `syncing`. `membership-divergent` compares the table version of each node.
 
 Replication degradation is a property of the **cluster**, not of the topic: since the blocks come from the message ID, the messages of a topic spread over all the blocks.
 
@@ -371,7 +371,7 @@ curl -s localhost:9090/metrics/topics/pedidos
 
 **Only the primary counts**: otherwise the sum would be multiplied by the replication factor. The default is the **cluster** view; `scope=node` gives the node's. A node that does not answer is left out and the result is marked `partial` (the sums become a **floor**). The values are an **approximate snapshot**, not a transactional value. With **a single node**, `scope=cluster` and `scope=node` coincide and the result is never `partial`.
 
-> ⚠️ **Current limit (verified on a 3-node cluster):** the **aggregation between nodes is not implemented yet**. `scope=cluster` returns **the view of the node that serves** (and `partial` is always `false`), the same as `scope=node`. On a topic with 12 published messages, each node answered `depth: 4` (those of which it is primary), and the cluster response also gave 4, not 12. To get the total, **add in the backend** from the `/metrics` of each node (with `telemetry.topics.mode` on) or query **each node** with `scope=node` and add the quantities. The counters (`published`, `consumed`, `acked`) are **per node, since the process started**. The internal route `GET /cluster/metrics/topics` and the parameter `stats.topics.cache-ttl` (no effect today) are the missing part. Recorded in [31-pending-items.md](31-pending-items.md).
+The operations port (`/metrics/topics*`) and the client API (`/stats/topics*`) answer the same: the node that receives asks every member (`GET /cluster/stats/topics`) and joins the numbers as the table of [16-client-api.md](16-client-api.md#consolidated-reads-partial-and-missingnodes) says; the latency percentiles come from the **sum of the nodes' histograms**. The counters (`published`, `consumed`, `acked`) are **per node, since the process started**, so the cluster sum partly restarts when a node restarts. **Limit:** in the **list**, `groups` and `noisyShare` are a **lower bound** (the maximum of the nodes': a group has messages on several nodes, and joining the group lists of every topic would be too heavy, up to `delivery.fair.max-groups` groups per topic); the **detail** of one topic joins the group lists of every node and gives both exactly, with the `noisy-group` condition evaluated on them. With a node of an older version in the cluster (a rolling upgrade), the percentiles go back to the maximum of the nodes'.
 
 ### Topic conditions
 
@@ -439,7 +439,7 @@ The probes `GET /health/live` and `GET /health/ready` need no token on either po
 - The IP evaluated is the **client IP resolved** by the same rule as the rate limit: the connection's or, with `client-ip.headers.enabled`, the header's (`X-Forwarded-For`), accepted only from `client-ip.trusted-proxies`. **With an empty proxy list, any client forges the header** and bypasses the IP list (PRB-015).
 - OTLP sending is an **outgoing** connection and does not go through these restrictions. The `/cluster/*` routes stay on the cluster port and are not affected.
 - The node **does not start** if one of the three ports is in use or repeated, or if the list has an invalid entry.
-- Pending item **D76:** `kubelet` and the load balancer call `/health/*` from IPs that may not be in the list; today the list filters the health checks too.
+- **D76:** `/health/live` and `/health/ready` stay outside the list, because `kubelet` and the load balancer call them from IPs that are rarely in it.
 
 ## Traces
 
@@ -529,6 +529,8 @@ An event enters the table below together with the test that waits for it; none i
 | `taba.gateway.connection.opened` | A long-lived gateway accepted a connection (before its handshake) | `node`, `protocol`, `peer` |
 | `taba.gateway.connection.refused` | A long-lived gateway refused a connection: `max-connections` or `accept-rate` (also an `info` line) | `node`, `protocol`, `peer`, `reason` |
 | `taba.members.changed` | The node applied a change to its member table (its commit, or the change told by the channel) | `node`, `version`, `change` (`add`, `remove`, `exclude`), `member`, `members` (the IDs after the change, separated by commas) |
+| `taba.members.diverged` | A `membership` frame showed that the node's table diverged from the peers': a change at a version the table has that the node never applied, or one that does not fit the table (D244) | `node`, `operation_id`, `version`, `reason` (`unknown-change`, `does-not-fit`) |
+| `taba.members.repaired` | The node replaced its diverged table with a peer's | `node`, `from_version`, `version` |
 | `taba.members.commit_handled` | The node handled the commit of a member change; `pending=false` when it had already applied it through the channel | `node`, `operation_id`, `pending`, `outcome` (`ok`, `failed`) |
 | `taba.members.join_waiting` | The coordinator of a join holds the request: a node is syncing or an exclusion vote is open (one member change at a time); it says so once per request | `node`, `member` (the node that asked to join) |
 | `taba.notify.cycle_ended` | An owner's cycle of new-message notices ended: no ready message left (`empty`) or no node left to notify (`no_listener`) | `node`, `messaging.destination.name`, `notices`, `reason` |
@@ -539,13 +541,14 @@ An event enters the table below together with the test that waits for it; none i
 | `taba.restore.scan_started` | The scan of S3 at the start began, the last step of the restoration pass with a backup ([doc 33](33-s3-backup.md)): until it ends the node has not finished the pass and the vote does not close | `node`, `topics` (how many topics it goes through) |
 | `taba.retention.swept` | A pass of the sweep (`ttl`, invisibility that expired, dead-letter) ended; `now` is the instant of the node's clock read before the pass, which the pass saw or passed | `node`, `now` (milliseconds since the epoch) |
 | `taba.sync.cleanup` | The cleanup of the copies of the blocks the node stopped owning: `wait` while a member is not active or a member change is pending (it says so on every check), `cleaned` once per table version | `node`, `version` (of the member table), `outcome`, `removed` |
+| `taba.sync.prune_applied` | At the end of the synchronization, the node applied again a prune that arrived while it synchronized, to what is from before it (PRB-058) | `node`, `messaging.destination.name`, `prune_id`, `removed` |
 | `taba.tls.reloaded` | The periodic reload of the cluster certificates folder (`cluster.tls.reload-interval`) ended: `applied` (the new set is in force) or `refused` (the folder is not entirely valid and the previous set applies) | `node`, `outcome`; `pairs` (complete pairs in the new set) when applied |
 | `taba.upgrade.decided` | A round of the version upgrade decided: `idle` (nothing to retire), `wait` (`detail` says why: `not-ready`, `syncing`, `unknown-version`, `not-actor`, `draining`, `min-active`), `drain` or `stalled` (`detail` is the member) | `node`, `outcome`, `detail` |
 | `taba.volatile.swept` | A round of the manager of the volatile queues ended, together with the checks it started: what was due at `now` was deleted or kept by then | `node`, `now` (milliseconds since the epoch), `checked` (how many checks the round started) |
 
-## Pending items in this area
+## Tasks in this area
 
-D90 (defaults of the condition thresholds), D91 (ceiling and tags of topic metrics), D102 (`quorumAvailable`), PRB-026 (process metrics only on Linux), PRB-050 (OTLP and `stdout`): [31-pending-items.md](31-pending-items.md).
+In the [roadmap](32-roadmap.md): reading the missing `OTEL_*` variables, with the trace ids in the JSON log (PRB-050).
 
 ## Sources and evidence
 

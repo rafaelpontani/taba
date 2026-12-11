@@ -208,6 +208,36 @@ async fn on_the_client_port_the_probes_are_open_and_the_metrics_take_any_valid_t
     node.shutdown().await;
 }
 
+/// UC: UC-AUT-040
+#[tokio::test]
+async fn a_node_in_drain_still_shows_its_metrics_to_any_valid_token() {
+    // PRB-069: in drain the node validates only the root token for the rest of the API, but `/metrics` describes this
+    // node and is not forwarded, so the tokens it knows still read it.
+    let node = start().await;
+    let (_, secret) = token(&node, &["consume"], &[]).await;
+    let drain = node
+        .client
+        .post(node.operations_url("/node/drain"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(drain.status(), 202);
+    let response = get(&node, "/metrics", Some(&secret)).await;
+    assert_eq!(response.status(), 200);
+    assert!(
+        response
+            .text()
+            .await
+            .unwrap()
+            .contains("taba_node_drain_state")
+    );
+    assert_eq!(
+        error_code(get(&node, "/metrics", Some("invalid")).await, 401).await,
+        "auth.unauthorized"
+    );
+    node.shutdown().await;
+}
+
 /// UC: UC-AUT-022, UC-AUT-026, UC-AUT-027, UC-AUT-021, UC-AUT-017
 #[tokio::test]
 async fn creating_a_token_returns_the_secret_once_and_reading_never_does() {

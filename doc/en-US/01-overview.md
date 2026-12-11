@@ -3,7 +3,7 @@ title: Overview
 summary: What Taba is, who it is for, what it is not, and the list of goals and requirements with the state of each one.
 type: explanation
 status: stable
-verified-on: 2026-12-05
+verified-on: 2026-12-10
 sources: [README.md, Cargo.toml, crates/taba-node/src/lib.rs, docker-compose.yml, connectors/]
 ---
 
@@ -23,7 +23,7 @@ The name comes from **T**ópicos **A**ssíncronos **B**alanceados e **A**utogeri
 
 Each node is **the same program** (the `taba` binary, written in Rust), packaged in a single Docker image. A cluster is three or more identical nodes, with no coordinator, no external database and no separate broker. For testing, one node is enough (the one-node profile).
 
-**The goal is efficiency.** Taba is a suite of messaging solutions (queues, FIFO queues, distribution) that does the work of a message broker with few resources: little CPU and memory per message, no external dependency, and a cluster that manages itself (scaling, maintenance, failures) so that operating it costs little time. It belongs to the class of **message brokers** (RabbitMQ, NATS JetStream, SQS), which ack, redeliver, dead-letter and expire each message in the broker. Its streams are the other pattern, the append-only log of a **streaming platform** (Kafka, Redpanda, Pulsar), which leaves the work around each record to the application; they came after the queues and do not change what a queue does. That is why the benchmark sets Taba's goal against brokers of the same class and keeps the streaming platforms as the reference of a pure log ([38-benchmarks.md](38-benchmarks.md#what-the-comparison-measures), D195).
+**The goal is efficiency.** Taba is a suite of messaging solutions (queues, FIFO queues, distribution and Kafka-style streams) that does the work of a message broker with few resources: little CPU and memory per message, no external dependency, and a cluster that manages itself (scaling, maintenance, failures) so that operating it costs little time. It belongs to the class of **message brokers** (RabbitMQ, NATS JetStream, SQS), which ack, redeliver, dead-letter and expire each message in the broker. Its streams are the other pattern, the append-only log of a **streaming platform** (Kafka, Redpanda), which leaves the work around each record to the application (the share groups of Kafka 4 and the shared subscriptions of Pulsar add a per-message ack on top of the log); they came after the queues and do not change what a queue does. That is why the benchmark sets Taba's goal against brokers of the same class and keeps the streaming platforms as the reference of a pure log ([38-benchmarks.md](38-benchmarks.md#what-the-comparison-measures), D195).
 
 ![Context: who uses Taba](../diagrams/img/en-US/c4-level0-context.svg)
 

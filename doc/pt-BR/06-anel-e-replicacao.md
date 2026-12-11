@@ -74,8 +74,8 @@ Com um nó só, o anel tem um nó, que é primário de todos os blocos. `ring.vi
 
 ## Limites conhecidos
 
-- **PRB-039:** a listagem de IDs de um bloco lê as linhas por faixa de posição, mas varre o mapa em memória do tópico inteiro a cada trecho — custo proporcional ao tópico, não ao bloco ([31-pendencias.md](31-pendencias.md)).
-- **D93:** o cálculo de posição e o formato do `BlockId` foram fixados na implementação; a decisão formal ainda não foi registrada.
+- **PRB-039:** a listagem de IDs de um bloco lê as linhas por faixa de posição, mas varre o mapa em memória do tópico inteiro a cada trecho — custo proporcional ao tópico, não ao bloco ([roadmap](32-roadmap.md)).
+- **D93 (decidido):** posição = os 8 primeiros bytes do SHA-256 da chave; nó virtual `<nodeId>#<i>`; bloco = o arco que termina num nó virtual, com `{id}` a posição dele em 16 dígitos hexadecimais. Os blocos mudam quando o cluster muda (não são faixas fixas do espaço de hash).
 
 ## Fontes e provas
 

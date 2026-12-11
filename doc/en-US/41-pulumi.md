@@ -13,7 +13,7 @@ sources: [connectors/pulumi/provider/resources.go, connectors/pulumi/provider/do
 
 The provider manages as code, in a Pulumi program, what the [Terraform and OpenTofu provider](40-terraform.md) manages: **queues, distributors and access tokens**, with `preview`, drift detection, `import` and a controlled removal. It is **the same provider**, bridged to Pulumi with the [pulumi-terraform-bridge](https://github.com/pulumi/pulumi-terraform-bridge): `connectors/pulumi` embeds the Terraform provider (`connectors/terraform/shim`), maps its resources to Pulumi tokens and generates the SDKs of **TypeScript/JavaScript, Python, .NET and Go**. There is one body of code for the behaviour and one set of tests for it; a behaviour that is wrong in Pulumi is wrong in Terraform, and is fixed and tested there (D212).
 
-**Status.** The provider is done and tested locally: units, the generated SDKs up to date, acceptance scenarios in TypeScript and Python against a real node, and the release files installed as a user gets them. Every version is published by the pipeline ([Publication](#publication)): `pulumi-taba` on npm (since 0.3.17) and on PyPI (since 0.3.18), `Taba.Pulumi` on nuget.org (since 0.3.11), the Go SDK `github.com/rafaelpontani/pulumi-taba/sdk` and the plugin in the mirror repository `rafaelpontani/pulumi-taba` (since v0.3.9). Java is not generated yet ([31-pending-items.md](31-pending-items.md)).
+**Status.** The provider is done and tested locally: units, the generated SDKs up to date, acceptance scenarios in TypeScript and Python against a real node, and the release files installed as a user gets them. Every version is published by the pipeline ([Publication](#publication)): `pulumi-taba` on npm (since 0.3.17) and on PyPI (since 0.3.18), `Taba.Pulumi` on nuget.org (since 0.3.11), the Go SDK `github.com/rafaelpontani/pulumi-taba/sdk` and the plugin in the mirror repository `rafaelpontani/pulumi-taba` (since v0.3.9). Java is not generated yet ([roadmap](32-roadmap.md)).
 
 The same program in each language: a queue, a distributor that copies each publication to the queues starting with `orders` or `billing`, and a token that publishes and consumes only the topics whose name starts with `orders`.
 
@@ -248,7 +248,7 @@ Options of Pulumi that complement `forceDestroy`:
 | Acceptance | `scripts/test.sh acc` | Builds the plugin and the SDKs (.NET and Go are compiled) and runs `examples/scenarios.sh` with TypeScript and Python against one node, with the file backend (no Pulumi account). After each step, `pulumi preview --expect-no-changes` |
 | Release files | `scripts/verify-release.sh <folder> <version>` | Installs the plugin, the npm package and the wheel **from the files** that `package.sh` made and runs `up` (three resources), an empty `preview` and `destroy` against the image of the version |
 
-The scenarios of `acc`: the first `up` (queue, distributor, token and functions); an in-place update; a change of an immutable field on a queue with messages, refused and then made after `forceDestroy`; drift made through the API, seen by `refresh` and corrected; `createOrUpdate` over a queue that exists; the rotation of the token; `import` of a queue and a token; `destroy` with nothing left on the node. Everything runs in containers (`TABA_IMAGE` chooses the node, `taba:local` by default); CI job `connector-pulumi` runs the units and the SDK check, and the acceptance runs in `connector-contract` against the image built from the commit. A program in .NET or Go with `preview` is not run yet ([31-pending-items.md](31-pending-items.md)).
+The scenarios of `acc`: the first `up` (queue, distributor, token and functions); an in-place update; a change of an immutable field on a queue with messages, refused and then made after `forceDestroy`; drift made through the API, seen by `refresh` and corrected; `createOrUpdate` over a queue that exists; the rotation of the token; `import` of a queue and a token; `destroy` with nothing left on the node. Everything runs in containers (`TABA_IMAGE` chooses the node, `taba:local` by default); CI job `connector-pulumi` runs the units and the SDK check, and the acceptance runs in `connector-contract` against the image built from the commit. A program in .NET or Go with `preview` is not run yet ([roadmap](32-roadmap.md)).
 
 Use cases `UC-IAC-024` to `UC-IAC-034` ([26a](26a-implemented-use-cases.md), [26b](26b-planned-use-cases.md)).
 
@@ -267,8 +267,8 @@ The mirror exists because the Go module path and the Pulumi plugin download need
 
 ## Limits
 
-- **Java** (Maven Central) is not generated: it needs a Central Portal account, a verified namespace and a GPG key of its own ([31-pending-items.md](31-pending-items.md)).
-- **The Pulumi Registry** does not list the provider yet: the listing is a pull request to `pulumi/registry`, reviewed by Pulumi, and waits for the first final version ([31-pending-items.md](31-pending-items.md)).
+- **Java** (Maven Central) is not generated: it needs a Central Portal account, a verified namespace and a GPG key of its own ([roadmap](32-roadmap.md)).
+- **The Pulumi Registry** does not list the provider yet: the listing is a pull request to `pulumi/registry`, reviewed by Pulumi, and waits for the first final version ([roadmap](32-roadmap.md)).
 - `forceDestroy` is read from the state (apply it before), and an imported resource is `protect`ed.
 - The limits of the Terraform provider apply: PRB-103, PRB-104, PRB-106, PRB-107 ([40-terraform.md](40-terraform.md#limits)).
 

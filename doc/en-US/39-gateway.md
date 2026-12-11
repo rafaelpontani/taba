@@ -85,7 +85,7 @@ A queue is a Taba queue with the **same name**, so a native client reaches the s
 
 **The group and the deduplication id.** SQS accepts more punctuation than Taba in `MessageGroupId` and `MessageDeduplicationId`. One made of `A-Za-z0-9_-.:` goes as it is; another goes as `h.` and 40 hexadecimal digits of its SHA-256, and the message is stored as an envelope that keeps the original, which the receive gives back. With `ContentBasedDeduplication` and no `MessageDeduplicationId`, the deduplication id is the SHA-256 of the body.
 
-The defaults of a queue (visibility, delay, wait) are remembered by the gateway for 2 seconds: a change through the gateway is seen at once, one through the native API or another node within that time.
+The defaults of a queue (visibility, delay, wait) are remembered by the gateway for 2 seconds: a change through the gateway is seen at once, one through the native API or another node within that time. `SetQueueAttributes`, `TagQueue` and `UntagQueue` read the tags, change them and write the whole map back (`PATCH /topics/{topic}` replaces `tags`), so two of these calls on the same queue at the same time may lose one of the changes.
 
 **The message.** The body of a message sent without attributes is stored **as it is**, as `text/plain`: a native consumer reads exactly what the application sent, and what a native client publishes is received through SQS. With attributes the message is stored as JSON, `{"tabaSqs":1,"body":"...","attributes":{"name":{"type":"String","value":"..."}}}`, which a native consumer can read and recognise by `tabaSqs`. The server and the formats on disk do not change. The `ReceiptHandle` is `base64url("<id>:<receiptToken>")`, so deleting or hiding a message needs no state.
 
@@ -295,7 +295,7 @@ Taba sends a message to `{queue}-dead-letter` when it passes `maxDeliveries`, an
 
 ### Known limits of the AMQP gateway
 
-Each one is open in the pending items ([31-pending-items.md](31-pending-items.md#amqp-0-9-1-gateway-new-problems-and-limits)):
+The ones with a task are in the [roadmap](32-roadmap.md#gateways); the others are accepted limits ([30-decisions.md](30-decisions.md#resolved-problems-prb)):
 
 - The deliveries of a consumer do not count for the rate limit (PRB-115), nor as use of a volatile queue (PRB-120): declare a queue consumed for a long time without `x-expires`.
 - A revoked token keeps its connection for up to 30 seconds (PRB-116); a renewed AMQPS certificate needs a restart of the node (PRB-117).
@@ -405,7 +405,7 @@ The batch the client wrote is checked (CRC-32C, sizes) and stored as it came. **
 
 ### Known limits of the Kafka gateway
 
-Each one is open in the pending items ([31-pending-items.md](31-pending-items.md#kafka-gateway-new-problems-and-limits)):
+The ones with a task are in the [roadmap](32-roadmap.md#gateways); the others are in milestone 8 of the roadmap:
 
 - A heartbeat through another node is a rebalance (PRB-144), and a commit from a Kafka member ends the leases of the native members of the same group on that partition (PRB-146).
 - The administration and monitoring APIs of the groups and the configurations are not served (PRB-145), and there are no fetch sessions or flexible versions (PRB-143).

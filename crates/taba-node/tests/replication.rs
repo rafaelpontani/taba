@@ -1583,3 +1583,164 @@ async fn a_wall_clock_jump_does_not_expire_an_ack_waiting_for_its_commit() {
     }
     cluster.shutdown().await;
 }
+
+/// A `GET` without `waitTime` on a node with nothing ready, while the owners that the signals say have ready
+/// messages are behind a channel that dropped, answers `200` with no messages, not an error: the client just
+/// repeats the call, and gets them when the channel is back (D247.1).
+/// UC: UC-ENT-034
+#[tokio::test]
+async fn a_get_without_wait_answers_empty_while_the_owners_with_ready_messages_are_out_of_reach() {
+    let cluster = TestCluster::start_with(3, NO_VOTE).await;
+    create_queue(cluster.node(1), "orders").await;
+    let mut published = Vec::new();
+    for n in 0..12 {
+        published.push(publish(cluster.node(1), "orders", json!({"n": n})).await);
+    }
+    let ring = cluster.node(1).node.cluster().unwrap().membership().ring();
+    let me = cluster.node_id(1);
+    let mine = published
+        .iter()
+        .filter(|id| ring.primary(message_position(id)) == Some(me.as_str()))
+        .count();
+    assert!(mine < published.len(), "nodes 2 and 3 own some");
+    // Node 1 delivers what it owns (it takes its own first), so nothing of its own is left ready.
+    if mine > 0 {
+        let got = consume(
+            cluster.node(1),
+            "orders",
+            &format!("maxMessages={mine}&visibilityTimeout=3600"),
+        )
+        .await;
+        assert_eq!(got.len(), mine);
+    }
+    let signals = common::cluster::signals_of(&cluster, 1);
+    eventually("node 1 to know who has ready messages", || {
+        !signals.ready_peers("orders").is_empty()
+    })
+    .await;
+
+    let channels = common::cluster::channels_of(&cluster, 1);
+    let peers = [cluster.node_id(2), cluster.node_id(3)];
+    cluster.network.isolate(&host(1));
+    eventually("node 1's channels to drop", || {
+        peers.iter().all(|p| !channels.is_up(p))
+    })
+    .await;
+
+    let response = cluster
+        .node(1)
+        .client
+        .get(
+            cluster
+                .node(1)
+                .client_url("/topics/orders/messages?maxMessages=10&visibilityTimeout=60"),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200, "{response:?}");
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["messages"], json!([]), "nothing, and no error");
+
+    // The channel comes back and the repeated call gets the messages of the other owners.
+    cluster.network.restore(&host(1));
+    let got = common::cluster::eventually_collect("the messages of the other owners", 1, || {
+        consume(
+            cluster.node(1),
+            "orders",
+            "maxMessages=10&visibilityTimeout=60",
+        )
+    })
+    .await;
+    assert!(!got.is_empty());
+    cluster.shutdown().await;
+}
+
+/// The register of an ack expires on the owner (a real pause longer than `write.pending.ttl` between the
+/// register and the commit: a long partition, a stopped process): the owner moves the message to the dead-letter in
+/// the gap, and the late commit of the ack must not be confirmed for a message that is in the dead-letter (I5 of
+/// doc 37, PRB-085).
+/// UC: UC-CHS-007
+#[tokio::test]
+async fn an_ack_whose_register_expired_is_not_confirmed_when_the_message_went_to_the_dead_letter() {
+    let cluster = TestCluster::start_with(3, NO_VOTE).await;
+    let created = cluster
+        .node(1)
+        .client
+        .post(cluster.node(1).client_url("/topics"))
+        .json(&json!({"name": "orders", "type": "queue", "maxDeliveries": 1}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let id = publish(cluster.node(1), "orders", json!({"x": 1})).await;
+    let got = common::cluster::eventually_collect("a delivery", 1, || {
+        consume(
+            cluster.node(1),
+            "orders",
+            "maxMessages=1&visibilityTimeout=5",
+        )
+    })
+    .await;
+    assert_eq!(got.len(), 1, "the only delivery");
+    let token = got[0]["receiptToken"].as_str().unwrap().to_owned();
+
+    // The commits of the ack are held: the registers land at once, and the commits are on the way.
+    cluster.network.hold_kind("ack-commit");
+    let log = common::events::events();
+    let mark = log.cursor();
+    // The ack goes through a node that is not the owner: the owner then sees only the registers of the ack, and its
+    // own sweep tries the move to the dead-letter. (When the owner coordinates the ack itself, it never takes the
+    // message for expired, and there is no race to check.)
+    let owner_id = cluster
+        .node(1)
+        .node
+        .cluster()
+        .unwrap()
+        .membership()
+        .ring()
+        .primary(message_position(&id))
+        .unwrap()
+        .to_owned();
+    let via = (1..=3).find(|n| cluster.node_id(*n) != owner_id).unwrap();
+    let client = cluster.node(via);
+    let url = client.client_url(&format!(
+        "/topics/orders/messages/{id}?receiptToken={token}"
+    ));
+    let http = client.client.clone();
+    let ack = tokio::spawn(async move { http.delete(url).send().await.unwrap().status() });
+
+    // The commits of the ack are on the way.
+    eventually("the commits of the ack to be on the way", || {
+        cluster.network.count("ack-commit") > 0
+    })
+    .await;
+    // Real time passes past `write.pending.ttl`: the registers of the ack expire, and the owner sees the invisibility
+    // over with the only delivery spent and moves the message to the dead-letter.
+    cluster.clock.advance(Duration::from_secs(31));
+    let moved = log
+        .wait_after(mark, "taba.dead_letter.move_ended", &[("message.id", &id)])
+        .await;
+    assert_eq!(moved.field("outcome"), "moved", "{moved}");
+    cluster.network.release_kind("ack-commit");
+
+    let status = ack.await.unwrap();
+    let in_dead_letter: Vec<usize> = (1..=3)
+        .filter(|n| {
+            messages_of(cluster.node(*n))
+                .message_info("orders-dead-letter", &id)
+                .unwrap()
+                .is_some()
+        })
+        .collect();
+    assert!(
+        !(status == 204 && !in_dead_letter.is_empty()),
+        "the ack was confirmed ({status}) and the message is also in the dead-letter on nodes {in_dead_letter:?}"
+    );
+    assert!(
+        !in_dead_letter.is_empty(),
+        "the message went to the dead-letter"
+    );
+    assert_ne!(status, 204, "the late ack is not confirmed");
+    cluster.shutdown().await;
+}

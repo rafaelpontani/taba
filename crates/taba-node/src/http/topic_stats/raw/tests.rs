@@ -81,3 +81,66 @@ fn the_cluster_view_adds_what_each_primary_counts_and_takes_the_oldest_date() {
     super::super::oldest_fields(&mut empty, None, 11_000);
     assert!(empty.is_empty(), "no message, no oldest date and no age");
 }
+
+fn buckets(values: &[(f64, u64)]) -> Vec<u64> {
+    let mut h = Histogram::new(LATENCY_BOUNDS);
+    for (value, times) in values {
+        for _ in 0..*times {
+            h.record(*value);
+        }
+    }
+    h.buckets().to_vec()
+}
+
+/// The percentiles of the cluster come from the sum of the nodes' histograms, not from the largest node's: a
+/// slow node with few messages no longer sets the p50 of the whole topic. A node of an older version, which sends
+/// only its percentiles, makes the join go back to the maximum.
+///
+/// UC: UC-OPS-059
+#[test]
+fn the_cluster_percentiles_come_from_the_sum_of_the_nodes_histograms() {
+    // Node a: 98 fast publications (1 ms). Node b: 2 slow ones (1 s).
+    let mut a = queue(0, 0, None);
+    a.publish_buckets = Some(buckets(&[(0.001, 98)]));
+    a.publish_latency = RawPercentiles {
+        p50: Some(0.001),
+        p95: Some(0.001),
+        p99: Some(0.001),
+    };
+    let mut b = queue(0, 0, None);
+    b.publish_buckets = Some(buckets(&[(1.0, 2)]));
+    b.publish_latency = RawPercentiles {
+        p50: Some(1.0),
+        p95: Some(1.0),
+        p99: Some(1.0),
+    };
+
+    let mut joined = a.clone();
+    joined.join(&b);
+    let p = joined.snapshot().publish_latency;
+    assert_eq!(p.p50, Some(0.001), "half of the 100 took 1 ms");
+    assert_eq!(p.p95, Some(0.001), "95 of the 100 took 1 ms");
+    assert_eq!(p.p99, Some(1.0), "the 99th is one of the slow ones");
+    assert_eq!(
+        joined.snapshot().consume_latency.p50,
+        None,
+        "no consumption, no percentile"
+    );
+
+    // What crosses the wire carries the buckets, and an answer without them still reads.
+    let wire = serde_json::to_value(&joined).unwrap();
+    assert!(wire.get("publishBuckets").is_some(), "{wire}");
+    let mut old = wire.clone();
+    old.as_object_mut().unwrap().remove("publishBuckets");
+    old.as_object_mut().unwrap().remove("consumeBuckets");
+    let old: RawQueue = serde_json::from_value(old).unwrap();
+    assert!(old.publish_buckets.is_none());
+
+    // An older node in the cluster: the join falls back to the maximum of the percentiles.
+    let mut mixed = a.clone();
+    let mut older = b.clone();
+    older.publish_buckets = None;
+    mixed.join(&older);
+    assert!(mixed.publish_buckets.is_none());
+    assert_eq!(mixed.snapshot().publish_latency.p50, Some(1.0));
+}

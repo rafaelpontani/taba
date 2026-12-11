@@ -29,8 +29,24 @@ impl ClientIpRules {
     /// trusted proxy (empty list: from any origin). The **first header present** applies and,
     /// in it, the first address; absent or invalid, it falls back to the connection's address.
     pub fn resolve(&self, peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
+        self.resolve_with(peer, headers, true)
+    }
+
+    /// The client IP for a filter of access (`operations.allowed-ips`): the headers only apply when the connection comes
+    /// from a proxy of `client-ip.trusted-proxies`; with the list empty, it is always the connection's address, because
+    /// anyone could write the header (PRB-015).
+    pub fn resolve_for_access(&self, peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
+        self.resolve_with(peer, headers, false)
+    }
+
+    fn resolve_with(
+        &self,
+        peer: SocketAddr,
+        headers: &HeaderMap,
+        empty_trusts_all: bool,
+    ) -> IpAddr {
         let peer_ip = peer.ip().to_canonical();
-        let trusted = self.trusted_proxies.is_empty()
+        let trusted = (empty_trusts_all && self.trusted_proxies.is_empty())
             || self
                 .trusted_proxies
                 .iter()

@@ -79,7 +79,7 @@ const TABS: TabDef[] = [
       { label: { root: 'Inside Taba', 'pt-BR': 'Por dentro' }, items: ['04', '05', '06', '08', '18'], collapsed: true },
       {
         label: { root: 'The project', 'pt-BR': 'O projeto' },
-        items: ['24', '25', '26', '26a', '26b', '27', '30', '31', '32', '36', '36a', '36f'],
+        items: ['24', '25', '26', '26a', '26b', '27', '30', '32', '36', '36a', '36f'],
         collapsed: true,
       },
     ],

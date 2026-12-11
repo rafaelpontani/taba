@@ -3,7 +3,7 @@ title: Operations API
 summary: Manual of the routes for the operator, Prometheus and orchestrator — health, node and topic metrics, drain and S3 backup — with parameters, DTOs and examples.
 type: reference
 status: stable
-verified-on: 2026-12-07
+verified-on: 2026-12-10
 sources: [crates/taba-node/src/http/backup.rs, crates/taba-node/src/http/operations.rs, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/cluster/drain, crates/taba-node/src/cluster/health, crates/taba-node/src/cluster/state]
 ---
 
@@ -11,7 +11,7 @@ sources: [crates/taba-node/src/http/backup.rs, crates/taba-node/src/http/operati
 
 > Common conventions: [15-api-overview.md](15-api-overview.md). The meaning of the metrics and conditions: [13-observability.md](13-observability.md). What to do about them: [23-operations.md](23-operations.md).
 
-**Port:** `operations.port` (default **9090**, always open). **Authentication: none**; protection is by network (own port, `operations.allowed-ips`). IP outside the list: `403 ops.ip-not-allowed`. These routes exist **only** on this port, with two exceptions that the client port also serves: `/health/live` and `/health/ready` (no token) and `/metrics` (any valid token, [16-client-api.md](16-client-api.md)).
+**Port:** `operations.port` (default **9090**, always open). **Authentication: none**; protection is by network (own port, `operations.allowed-ips`). IP outside the list: `403 ops.ip-not-allowed`, except on `/health/live` and `/health/ready`, which stay out of the filter (D76). These routes exist **only** on this port, with two exceptions that the client port also serves: `/health/live` and `/health/ready` (no token) and `/metrics` (any valid token, [16-client-api.md](16-client-api.md)).
 
 > **Who uses this API.** The collectors and the orchestrator **inside** the infrastructure: Prometheus, Telegraf, the probes of Kubernetes, the load balancer. `taba-cli` and any client that lives outside it never call it: they use the client API, which has the same information behind a token (`/stats/topics*`, `/cluster/status`, `/nodes/{nodeId}/…`).
 
@@ -37,6 +37,7 @@ sources: [crates/taba-node/src/http/backup.rs, crates/taba-node/src/http/operati
 | `POST` | `/cluster/backup/flush` | admin | `200` `ClusterFlushReport` (or `422 backup.not-configured`) |
 | `POST` | `/cluster/stop` | admin | `200` `StopReport` |
 | `POST` | `/cluster/restore/force` | admin (root token on the client API) | `200` `RestoreForce` |
+| `POST` | `/cluster/nodes/{nodeId}/exclude` | admin (root token on the client API) | `200` `ForcedExclusion` |
 
 "Exempt" = never answers `429`: they are light and called by machines; a `429` on `/health/ready` would make the load balancer remove the node from rotation by mistake.
 
@@ -118,7 +119,7 @@ The metrics of **this node**, in Prometheus text (`text/plain; version=0.0.4`; `
 | Parameter | Description |
 |---|---|
 | `limit`, `cursor` | Pagination |
-| `scope` | `cluster` (default) or `node`. ⚠️ **Today `cluster` does not aggregate across nodes**: it returns the view of the node that serves ([13-observability.md](13-observability.md)) |
+| `scope` | `cluster` (default: the node asks every member and joins the numbers, with `partial` and `missingNodes`) or `node` (only the node that serves). How each field joins: [16-client-api.md](16-client-api.md#consolidated-reads-partial-and-missingnodes) |
 | `tag.<key>` | Filters by tag |
 | `condition` | Filters by topic condition (`backlog`, `stalled`…): "which topics have a problem?" |
 | `fields` | Restricts the fields (`fields=name,depth,oldestAge`); `name` and `id` always come |
@@ -126,7 +127,7 @@ The metrics of **this node**, in Prometheus text (`text/plain; version=0.0.4`; `
 
 ### `GET /metrics/topics/{topic}`
 
-One topic, in detail: `TopicStats` plus `topGroups` (up to `stats.topics.top-groups`, default 10). Parameter `scope`. `404 topic.not-found`. On a distributor, only its metrics (`distributor`: `received`, `copies`, `copyErrors`).
+One topic, in detail: `TopicStats` plus `topGroups` (up to `stats.topics.top-groups`, default 10). Parameter `scope`. With `scope=cluster` it also joins the group lists of every node: `groups`, `noisyShare` and the `noisy-group` condition are exact (in the list they are a lower bound). `404 topic.not-found`. On a distributor, only its metrics (`distributor`: `received`, `copies`, `copyErrors`).
 
 ### `GET /metrics/topics/{topic}/groups`
 
@@ -217,7 +218,7 @@ taba-cli drain status -o json     # or GET http://node:9090/node/drain
 
 Verified on a 3-node cluster: `drain start` took the node to `drained` in ~4 s and `/health/ready` became `503`; `drain cancel` returned it as a new node, and in ~20 s the cluster went back to **3 active, no conditions**.
 
-> While in drain, the node **refuses every client call** (including ack): it forwards to another node or, with no other, `503 cluster.node-draining` (PRB-005). Pending item **D75:** a drain requested through the API that exceeds `drain.timeout` stays `draining` until someone calls `DELETE`. **D77:** the `Retry-After` of the drain `503` is fixed at 5 s.
+> While in drain, the node **refuses every client call** (including ack): it forwards to another node or, with no other, `503 cluster.node-draining` (D75.1). A drain requested through the API that exceeds `drain.timeout` goes back to `active` by itself (D75). The `Retry-After` of the drain `503` is fixed at 5 s (D77).
 
 ## S3 backup
 
@@ -295,9 +296,27 @@ curl -s -X POST http://node:9090/cluster/restore/force
 
 `wasRestoring: false` when the cluster was not restoring (nothing changes); `silentNodes` lists the nodes that did not answer the spread (they learn it on their next poll).
 
+### `POST /cluster/nodes/{nodeId}/exclude`: forced exclusion of a node
+
+Takes a node that **does not answer** out of the member table, **without a vote**. It is what releases a cluster that lost two nodes in a row: with fewer healthy nodes than `cluster.vote.min-voters`, the vote closes as `quorum-lost`, no exclusion takes effect and the restarted nodes cannot join, because the join needs the registration on every member of the table ([07-cluster.md](07-cluster.md#losing-two-nodes-in-a-row-verified)). Call it on a node **that is up**, once for each dead node. The unregistration is the same as an exclusion by vote (two phases among the members the node sees up, `reason: vote`): the excluded node enters freezing and its blocks pass to the next nodes of the ring. On the client API it needs the **root token**; on the operations port it uses no token.
+
+```bash
+curl -s -X POST http://node:9090/cluster/nodes/01JD…/exclude
+# {"nodeId":"01JD…","excluded":true,"tableVersion":7}
+```
+
+| Response | When |
+|---|---|
+| `200` `ForcedExclusion` (`nodeId`, `excluded`, `tableVersion`) | The node left the table |
+| `404 node.not-found` | The node is not in the table (it already left) |
+| `409 cluster.conflict` | The node that received the call **still reaches** the candidate (the channel is up: it is alive, use the drain), the candidate is the node itself, with the S3 backup the candidate's **heartbeat** is fresh (alive in another partition; wait for `backup.dead-after`), or another member change is under way (repeat) |
+| `503 cluster.node-syncing`, `cluster.registration-failed`, `cluster.commit-timeout` | The node is not active yet, a member it sees up did not confirm phase 1, or the commit goes on in the background |
+
+**Risk:** if the node is alive on the other side of a partition this node does not see, both sides go on alone until they meet again (the reunion, D101). The S3 backup closes that door with the heartbeat; without it, check that the process is really stopped before forcing.
+
 ## Sources and evidence
 
-- `http/backup.rs` (the backup routes), `http/operations.rs` (the routes and `HealthResponse`), `http/metrics`, `http/topic_stats`, `cluster/drain` (states and transitions), `cluster/health` (conditions), `cluster/state`.
+- `http/exclusion.rs` and `cluster/vote` (the forced exclusion), `http/backup.rs` (the backup routes), `http/operations.rs` (the routes and `HealthResponse`), `http/metrics`, `http/topic_stats`, `cluster/drain` (states and transitions), `cluster/health` (conditions), `cluster/state`.
 - Responses copied from a real node (a single node and a 3-node cluster through Compose).
 - Use cases: UC-OPS (health, metrics and statistics; 056: the gateways of the node), UC-DRN (drain), UC-LIM (limits of the operations routes); see [26a](26a-implemented-use-cases.md). Tests: `tests/operations.rs`, `metrics.rs`, `topic_stats.rs`, `drain_cluster.rs`, `gateway_sqs.rs`.
 - History: `06b-api-operacao.md`, `11-observabilidade.md`.

@@ -11,7 +11,7 @@ sources: [README.md, AGENTS.md, crates/taba-node/src/lib.rs]
 
 Taba is an open-source messaging system, shipped as a single Docker image, that combines **queue** (each message goes to one consumer) and **distribution** (each publication is copied to several queues) in the same HTTP API. This documentation describes **how it is today**, for someone who has never seen the project.
 
-> **How to read the status badges.** Every feature described here carries a mark: ✅ implemented (code **and** test exist), 🟡 partial (the text says what is missing), ⬜ planned (does not exist yet), ⚠️ known limit (points to a `PRB-…` pending item in [31-pending-items.md](31-pending-items.md)).
+> **How to read the status badges.** Every feature described here carries a mark: ✅ implemented (code **and** test exist), 🟡 partial (the text says what is missing), ⬜ planned (does not exist yet), ⚠️ known limit (described in the document itself; one with a task carries a `PRB-…` code of the [roadmap](32-roadmap.md)).
 
 > **Where this documentation comes from.** The original design documents were written before the code, to guide it, and were removed from the tree (they live in the git history). This folder was written **after** the code, by reading it. When the two disagree, the code wins.
 
@@ -125,7 +125,6 @@ Task-oriented pages, the same that open the tabs of the [site](https://rafaelpon
 | [28-glossary.md](28-glossary.md) | Project terms |
 | [29-mind-map.md](29-mind-map.md) | The project on one map |
 | [30-decisions.md](30-decisions.md) | Why each thing is the way it is |
-| [31-pending-items.md](31-pending-items.md) | What is still open |
 | [32-roadmap.md](32-roadmap.md) | What comes next |
 
 ## Conventions of this documentation
