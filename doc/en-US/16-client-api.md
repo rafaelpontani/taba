@@ -3,7 +3,7 @@ title: Client API
 summary: Route-by-route manual of the API that applications use — topics, messages (publish, consume, invisibility, ack, prune), tokens, who the token is, the nodes and the statistics, and the cluster and node operations for the root token — with parameters, DTOs, statuses and examples.
 type: reference
 status: stable
-verified-on: 2026-12-07
+verified-on: 2026-12-10
 sources: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, crates/taba-node/src/http/tokens, crates/taba-node/src/http/auth, crates/taba-node/src/http/nodes, crates/taba-node/src/http/topic_stats, crates/taba-node/src/core/topic, crates/taba-node/src/core/validation, crates/taba-node/src/core/content]
 ---
 
@@ -41,6 +41,7 @@ sources: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, 
 | `GET` `POST` `DELETE` | `/nodes/{nodeId}/drain` | `admin` | admin | `200` / `202` `DrainStatus` |
 | `POST` | `/nodes/{nodeId}/backup/flush`, `/cluster/backup/flush` | `admin` | admin | `200` |
 | `POST` | `/cluster/stop` | root only | admin | `200` |
+| `POST` | `/cluster/restore/force`, `/cluster/nodes/{nodeId}/exclude` | root only | admin | `200` |
 
 The examples use `localhost:8080` without authentication (a node without a root token or `auth.dev-token`). With authentication, add `-H "Authorization: Bearer $TOKEN"`.
 
@@ -475,15 +476,15 @@ Routes for **any valid token** (with authentication off, everyone). They show wh
 |---|---|
 | counts and rates (`published`, `consumed`, `acked`, `visibleMessages`, `invisibleMessages`, `depth`, `bytes`, memory and disk...) | sum |
 | `oldestMessageAt` | the oldest |
-| `publishLatency`, `consumeLatency` (p50, p95, p99) | the **maximum** of the nodes': percentiles do not add up, and the maximum errs on the cautious side |
-| `groups`, `noisyShare` | `groups` and the largest group are the maximum of the nodes' (a group can have messages on several nodes, so adding would count it twice): a **lower bound** |
+| `publishLatency`, `consumeLatency` (p50, p95, p99) | read from the **sum of the nodes' histograms** (each node sends its buckets; a node of an older version sends only its percentiles, and then the **maximum** of the nodes' applies, the cautious side) |
+| `groups`, `noisyShare` | in the **list**, `groups` and the largest group are the maximum of the nodes' (a group can have messages on several nodes, so adding would count it twice): a **lower bound**; in the **detail** of one topic, exact, counted on the group lists of every node joined |
 | `conditions`, `worstCondition` | evaluated again on the joined numbers |
 | `memoryShare` | the topic's memory over the memory of the nodes that answered |
 | `/stats/topics/{topic}/groups` | each group once, with its messages from every node |
 
 ## Cluster and nodes (`admin` permission)
 
-The operations API ([17-operations-api.md](17-operations-api.md)) has no token and is for continuous monitoring. These routes are its copies in the client API, for a client that has one URL and one token, and they need the **`admin` permission** (or the root token): the `manage` permission is per topic, and these routes show the topology and the inside of the nodes. A token without it gets `403 auth.forbidden` with `"required": "admin"` in the body, so that the client can say what is missing. Only `POST /cluster/stop` asks for the root token itself (`"required": "root"`).
+The operations API ([17-operations-api.md](17-operations-api.md)) has no token and is for continuous monitoring. These routes are its copies in the client API, for a client that has one URL and one token, and they need the **`admin` permission** (or the root token): the `manage` permission is per topic, and these routes show the topology and the inside of the nodes. A token without it gets `403 auth.forbidden` with `"required": "admin"` in the body, so that the client can say what is missing. Only `POST /cluster/stop`, `POST /cluster/restore/force` and `POST /cluster/nodes/{nodeId}/exclude` ask for the root token itself (`"required": "root"`).
 
 **The node rule** (the same as for a message). The node that receives `/nodes/{nodeId}/…` compares the `nodeId` with its own. If it **is** that node, it answers from its own data; if it is **not**, it calls the node that has the data **once**, on the cluster port (`/cluster/node-call/{path}`, members only, [18-cluster-api.md](18-cluster-api.md)), and returns the answer as it came. It never forwards a call that was already forwarded. An unknown `nodeId` is `404 node.not-found`; a node that does not answer is `502 forward.bad-gateway` (or `504 forward.timeout`) naming it, with no retry. A node that left by drain is still addressable, to return it.
 
@@ -496,6 +497,7 @@ The operations API ([17-operations-api.md](17-operations-api.md)) has no token a
 | `GET`, `POST`, `DELETE /nodes/{nodeId}/drain` | Status, start and return from the drain of that node: what `/node/drain` does |
 | `GET /nodes/{nodeId}/backup`, `POST /nodes/{nodeId}/backup/flush` | The S3 backup of that node (`422 backup.not-configured` without it) |
 | `POST /cluster/backup/flush`, `POST /cluster/stop` | The whole cluster: the same as the operations API's, here behind a token (`POST /cluster/restore/force` and `POST /cluster/stop` ask for the root token) |
+| `POST /cluster/nodes/{nodeId}/exclude` | The **forced exclusion** of a node that does not answer, without a vote: what releases a cluster that lost two nodes in a row ([17-operations-api.md](17-operations-api.md#post-clusternodesnodeidexclude-forced-exclusion-of-a-node)). Root token only |
 
 Starting or killing **processes** is not offered: it is the orchestrator's job (`drain` stops the node from receiving, and the return brings it back as a new node).
 

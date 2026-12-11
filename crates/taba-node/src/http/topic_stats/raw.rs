@@ -3,16 +3,19 @@
 //! the client API builds its JSON from the joined numbers, with the conditions evaluated again on them.
 //!
 //! How each field joins (a message is counted by the node that **owns** it, so the counts add up):
-//! the counts and rates **add**; `oldestMessageAt` is the **minimum**; the latency percentiles are the
-//! **maximum** of the nodes' (percentiles do not add up, and the maximum errs on the cautious side);
+//! the counts and rates **add**; `oldestMessageAt` is the **minimum**; the latency percentiles are read from
+//! the **sum of the nodes' histograms** (each node sends its buckets, PRB-059); a node of an older version sends
+//! only its percentiles, and then the joined percentile is the **maximum** of the nodes' (the cautious side);
 //! `groups` and the largest group are the **maximum** (the same group can have messages on several nodes,
-//! so adding would count it twice: it is a lower bound).
+//! so adding would count it twice: it is a lower bound). The detail of one topic and its groups replace both with
+//! the exact numbers of the joined group lists (`super::gather_groups`).
 
 use serde::{Deserialize, Serialize};
 
 use crate::engine::messages::stats::{
     DistributorCounters, GroupSnapshot, Percentiles, TopicCounters, TopicSnapshot,
 };
+use crate::telemetry::histogram::{Histogram, LATENCY_BOUNDS};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -79,6 +82,12 @@ pub struct RawQueue {
     pub stalled_group: Option<String>,
     pub publish_latency: RawPercentiles,
     pub consume_latency: RawPercentiles,
+    /// The buckets of the latency histograms (not cumulative, `+Inf` last, the limits of `LATENCY_BOUNDS`).
+    /// `None` from a node of an older version, or once joined with one: the percentiles above are then used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publish_buckets: Option<Vec<u64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consume_buckets: Option<Vec<u64>>,
 }
 
 fn pct(p: Percentiles) -> RawPercentiles {
@@ -94,6 +103,30 @@ fn unpct(p: RawPercentiles) -> Percentiles {
         p50: p.p50,
         p95: p.p95,
         p99: p.p99,
+    }
+}
+
+/// The buckets of a latency histogram, if it has the limits every node uses.
+fn buckets_of(h: &Histogram) -> Option<Vec<u64>> {
+    (h.bounds() == LATENCY_BOUNDS).then(|| h.buckets().to_vec())
+}
+
+/// The histogram of buckets that crossed the wire, if they fit the limits.
+fn histogram_of(buckets: Option<&Vec<u64>>) -> Option<Histogram> {
+    buckets
+        .filter(|b| b.len() == LATENCY_BOUNDS.len() + 1)
+        .map(|b| Histogram::from_parts(LATENCY_BOUNDS, b.clone(), 0.0))
+}
+
+/// Adds the buckets of another node; one side without them (an older node) leaves none.
+fn join_buckets(mine: &mut Option<Vec<u64>>, theirs: Option<&Vec<u64>>) {
+    match (mine.as_mut(), theirs) {
+        (Some(a), Some(b)) if a.len() == b.len() => {
+            for (x, y) in a.iter_mut().zip(b) {
+                *x += y;
+            }
+        }
+        _ => *mine = None,
     }
 }
 
@@ -137,11 +170,18 @@ impl RawQueue {
             stalled_group: s.stalled_group.clone(),
             publish_latency: pct(s.publish_latency),
             consume_latency: pct(s.consume_latency),
+            publish_buckets: buckets_of(&s.counters.publish_latency),
+            consume_buckets: buckets_of(&s.counters.consume_latency),
         }
     }
 
-    /// The snapshot the conditions are evaluated on. The latency histograms stay empty: the percentiles
-    /// were already read by whoever measured.
+    /// The percentiles of the joined histogram, or the ones that came (the maximum of the nodes) without it.
+    fn latency(buckets: Option<&Vec<u64>>, fallback: RawPercentiles) -> Percentiles {
+        histogram_of(buckets).map_or_else(|| unpct(fallback), |h| Percentiles::of(&h))
+    }
+
+    /// The snapshot the conditions are evaluated on. The latency histograms of `counters` stay empty: the
+    /// percentiles are read from the joined buckets.
     pub fn snapshot(&self) -> TopicSnapshot {
         let mut counters = TopicCounters::new();
         counters.published = self.published;
@@ -167,8 +207,8 @@ impl RawQueue {
             largest_group: self.largest_group,
             busy_groups: self.busy_groups,
             stalled_group: self.stalled_group.clone(),
-            publish_latency: unpct(self.publish_latency),
-            consume_latency: unpct(self.consume_latency),
+            publish_latency: Self::latency(self.publish_buckets.as_ref(), self.publish_latency),
+            consume_latency: Self::latency(self.consume_buckets.as_ref(), self.consume_latency),
         }
     }
 
@@ -205,6 +245,8 @@ impl RawQueue {
             mine.p95 = max_opt(mine.p95, theirs.p95);
             mine.p99 = max_opt(mine.p99, theirs.p99);
         }
+        join_buckets(&mut self.publish_buckets, other.publish_buckets.as_ref());
+        join_buckets(&mut self.consume_buckets, other.consume_buckets.as_ref());
     }
 }
 

@@ -3,7 +3,7 @@ título: Casos de uso implementados
 resumo: O catálogo dos casos de uso do Taba que têm ao menos um teste que os cita, por área, com o caso, o nível e os testes que o provam.
 tipo: referência
 status: estável
-verificado-em: 2026-12-07
+verificado-em: 2026-12-10
 fontes: [crates/taba-node/tests, crates/taba-node/src, connectors/rust, connectors/csharp, connectors/terraform]
 ---
 
@@ -7938,6 +7938,17 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ---
 
+### UC-FAL-034
+
+**Caso:** A exclusão forçada de um nó que não responde (D363)  
+**Então:** `POST /cluster/nodes/{nodeId}/exclude` tira da tabela, sem votação, um nó que o nó chamado não alcança: num cluster de dois nós em que um caiu e o outro ficou em `quorum-lost`, o nó morto sai (`tableVersion` sobe um) e um nó novo entra no que sobrou; enquanto o nó ainda é alcançado, ou para o próprio nó, a resposta é `409 cluster.conflict`, e um nó desconhecido é `404 node.not-found`; a exclusão conta em `taba.cluster.vote` com `taba.role="forced"`; na API de clientes, só o token raiz.  
+**Nível:** U, C  
+**Testes:**
+  - `tests/failures.rs::the_forced_exclusion_releases_a_node_left_without_voters_and_a_new_node_joins_it`
+  - `src/http/auth/tests.rs::the_monitoring_routes_split_between_any_token_and_the_root_token`
+
+---
+
 
 ## FRZ: Período de freezing
 
@@ -10378,6 +10389,24 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Testes:**
   - `src/config/tests.rs::the_conditions_have_thresholds_by_default_and_zero_turns_one_off`
   - `tests/topic_stats.rs::with_the_defaults_a_fifo_group_stuck_on_its_head_is_reported`
+
+---
+### UC-OPS-059
+
+**Caso:** Os percentis de latência do cluster (D364)  
+**Então:** vêm da soma dos histogramas dos nós (cada nó manda os baldes): um nó lento com poucas mensagens não decide o p50 do tópico inteiro; uma resposta sem os baldes (nó de versão anterior) ainda é lida, e então o percentil é o máximo dos nós.  
+**Nível:** U  
+**Testes:**
+  - `src/http/topic_stats/raw/tests.rs::the_cluster_percentiles_come_from_the_sum_of_the_nodes_histograms`
+
+---
+### UC-OPS-060
+
+**Caso:** `/metrics/topics*` da porta de operação na visão do cluster (D364)  
+**Então:** por qualquer nó, as 12 mensagens publicadas em três nós aparecem como 12, com `partial: false`; `scope=node` é só aquele nó e os três somam o cluster; o detalhe do tópico junta as listas de grupos de todos os nós, então `groups` (3) e `noisyShare` (4/12) são exatos; `/metrics/topics/{topic}/groups` mostra cada grupo uma vez.  
+**Nível:** C  
+**Testes:**
+  - `tests/nodes_api.rs::the_monitoring_routes_consolidate_the_cluster_and_the_detail_counts_the_groups_exactly`
 
 ---
 ### UC-CLR-001

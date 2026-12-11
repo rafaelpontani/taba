@@ -634,6 +634,16 @@ pub struct RestoreForce {
     pub silent_nodes: Option<Vec<String>>,
 }
 
+/// `POST /cluster/nodes/{nodeId}/exclude`: the node that left and the version of the new member table.
+#[derive(ToSchema, Serialize)]
+#[schema(rename_all = "camelCase")]
+#[allow(dead_code)]
+pub struct ForcedExclusion {
+    pub node_id: String,
+    pub excluded: bool,
+    pub table_version: u64,
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Statistics
 // ---------------------------------------------------------------------------------------------------------------

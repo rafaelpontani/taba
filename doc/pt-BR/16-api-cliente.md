@@ -3,7 +3,7 @@ título: API de cliente
 resumo: Manual rota a rota da API que as aplicações usam — tópicos, mensagens (publicar, consumir, invisibilidade, ack, prune), tokens, quem é o token, os nós e as estatísticas, e as operações de cluster e de nó para o token raiz — com parâmetros, DTOs, status e exemplos.
 tipo: referência
 status: estável
-verificado-em: 2026-12-07
+verificado-em: 2026-12-10
 fontes: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, crates/taba-node/src/http/tokens, crates/taba-node/src/http/auth, crates/taba-node/src/http/nodes, crates/taba-node/src/http/topic_stats, crates/taba-node/src/core/topic, crates/taba-node/src/core/validation, crates/taba-node/src/core/content]
 ---
 
@@ -41,6 +41,7 @@ fontes: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, c
 | `GET` `POST` `DELETE` | `/nodes/{nodeId}/drain` | `admin` | admin | `200` / `202` `DrainStatus` |
 | `POST` | `/nodes/{nodeId}/backup/flush`, `/cluster/backup/flush` | `admin` | admin | `200` |
 | `POST` | `/cluster/stop` | só o raiz | admin | `200` |
+| `POST` | `/cluster/restore/force`, `/cluster/nodes/{nodeId}/exclude` | só o raiz | admin | `200` |
 
 Os exemplos usam `localhost:8080` sem autenticação (nó sem token raiz nem `auth.dev-token`). Com autenticação, acrescente `-H "Authorization: Bearer $TOKEN"`.
 
@@ -475,15 +476,15 @@ Rotas para **qualquer token válido** (com a autenticação desligada, para todo
 |---|---|
 | contagens e taxas (`published`, `consumed`, `acked`, `visibleMessages`, `invisibleMessages`, `depth`, `bytes`, memória e disco...) | soma |
 | `oldestMessageAt` | a mais antiga |
-| `publishLatency`, `consumeLatency` (p50, p95, p99) | o **máximo** dos nós: percentis não se somam, e o máximo erra para o lado cauteloso |
-| `groups`, `noisyShare` | `groups` e o maior grupo são o máximo dos nós (um grupo pode ter mensagens em vários nós, então somar o contaria duas vezes): um **limite inferior** |
+| `publishLatency`, `consumeLatency` (p50, p95, p99) | lidos da **soma dos histogramas** dos nós (cada nó manda os baldes; um nó de versão anterior manda só os percentis, e então vale o **máximo** dos nós, o lado cauteloso) |
+| `groups`, `noisyShare` | na **lista**, `groups` e o maior grupo são o máximo dos nós (um grupo pode ter mensagens em vários nós, então somar o contaria duas vezes): um **limite inferior**; no **detalhe** de um tópico, exatos, contados sobre as listas de grupos de todos os nós juntas |
 | `conditions`, `worstCondition` | avaliadas de novo sobre os números juntos |
 | `memoryShare` | a memória do tópico sobre a memória dos nós que responderam |
 | `/stats/topics/{topic}/groups` | cada grupo uma vez, com suas mensagens de todos os nós |
 
 ## Cluster e nós (permissão `admin`)
 
-A API de operação ([17-api-operacao.md](17-api-operacao.md)) não tem token e serve ao monitoramento contínuo. Estas rotas são as cópias dela na API de cliente, para um cliente que tem uma URL e um token, e exigem a **permissão `admin`** (ou o token raiz): a permissão `manage` é por tópico, e estas rotas mostram a topologia e o interior dos nós. Um token sem ela recebe `403 auth.forbidden` com `"required": "admin"` no corpo, para o cliente poder dizer o que falta. Só `POST /cluster/stop` pede o próprio token raiz (`"required": "root"`).
+A API de operação ([17-api-operacao.md](17-api-operacao.md)) não tem token e serve ao monitoramento contínuo. Estas rotas são as cópias dela na API de cliente, para um cliente que tem uma URL e um token, e exigem a **permissão `admin`** (ou o token raiz): a permissão `manage` é por tópico, e estas rotas mostram a topologia e o interior dos nós. Um token sem ela recebe `403 auth.forbidden` com `"required": "admin"` no corpo, para o cliente poder dizer o que falta. Só `POST /cluster/stop`, `POST /cluster/restore/force` e `POST /cluster/nodes/{nodeId}/exclude` pedem o próprio token raiz (`"required": "root"`).
 
 **A regra do nó** (a mesma de uma mensagem). O nó que recebe `/nodes/{nodeId}/…` compara o `nodeId` com o seu. Se **é** esse nó, responde com os próprios dados; se **não é**, chama **uma vez** o nó que tem o dado, pela porta do cluster (`/cluster/node-call/{caminho}`, só membros, [18-api-cluster.md](18-api-cluster.md)), e devolve a resposta como veio. Nunca repassa uma chamada que já foi repassada. Um `nodeId` desconhecido é `404 node.not-found`; um nó que não responde é `502 forward.bad-gateway` (ou `504 forward.timeout`) que o nomeia, sem nova tentativa. Um nó que saiu por drain continua endereçável, para devolvê-lo.
 
@@ -496,6 +497,7 @@ A API de operação ([17-api-operacao.md](17-api-operacao.md)) não tem token e 
 | `GET`, `POST`, `DELETE /nodes/{nodeId}/drain` | Estado, início e retorno do drain daquele nó: o que o `/node/drain` faz |
 | `GET /nodes/{nodeId}/backup`, `POST /nodes/{nodeId}/backup/flush` | O backup em S3 daquele nó (`422 backup.not-configured` sem ele) |
 | `POST /cluster/backup/flush`, `POST /cluster/stop` | O cluster inteiro: o mesmo da API de operação, aqui atrás de token (`POST /cluster/restore/force` e `POST /cluster/stop` pedem o token raiz) |
+| `POST /cluster/nodes/{nodeId}/exclude` | A **exclusão forçada** de um nó que não responde, sem votação: o que destrava um cluster que perdeu dois nós seguidos ([17-api-operacao.md](17-api-operacao.md#post-clusternodesnodeidexclude-exclusão-forçada-de-um-nó)). Só o token raiz |
 
 Ligar ou matar **processos** não é oferecido: é tarefa do orquestrador (o `drain` faz o nó parar de receber, e o retorno o traz de volta como um nó novo).
 

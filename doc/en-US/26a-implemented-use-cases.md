@@ -3,7 +3,7 @@ title: Implemented use cases
 summary: The catalogue of Taba use cases that have at least one test citing them, by area, with the case, the level and the tests that prove it.
 type: reference
 status: stable
-verified-on: 2026-12-07
+verified-on: 2026-12-10
 sources: [crates/taba-node/tests, crates/taba-node/src, connectors/rust, connectors/csharp, connectors/terraform]
 ---
 
@@ -7938,6 +7938,17 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ---
 
+### UC-FAL-034
+
+**Case:** The forced exclusion of a node that does not answer (D363)  
+**Then:** `POST /cluster/nodes/{nodeId}/exclude` takes out of the table, without a vote, a node the called node does not reach: on a two-node cluster where one fell and the other was left in `quorum-lost`, the dead node leaves (`tableVersion` goes up by one) and a new node joins the one that remained; while the node is still reached, or for the node itself, the answer is `409 cluster.conflict`, and an unknown node is `404 node.not-found`; the exclusion is counted in `taba.cluster.vote` with `taba.role="forced"`; on the client API, only the root token.  
+**Level:** U, C  
+**Tests:**
+  - `tests/failures.rs::the_forced_exclusion_releases_a_node_left_without_voters_and_a_new_node_joins_it`
+  - `src/http/auth/tests.rs::the_monitoring_routes_split_between_any_token_and_the_root_token`
+
+---
+
 
 ## FRZ: Freezing period
 
@@ -10378,6 +10389,24 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Tests:**
   - `src/config/tests.rs::the_conditions_have_thresholds_by_default_and_zero_turns_one_off`
   - `tests/topic_stats.rs::with_the_defaults_a_fifo_group_stuck_on_its_head_is_reported`
+
+---
+### UC-OPS-059
+
+**Case:** The cluster's latency percentiles (D364)  
+**Then:** they come from the sum of the nodes' histograms (each node sends its buckets): a slow node with few messages does not set the p50 of the whole topic; an answer without the buckets (a node of an older version) still reads, and then the percentile is the maximum of the nodes'.  
+**Level:** U  
+**Tests:**
+  - `src/http/topic_stats/raw/tests.rs::the_cluster_percentiles_come_from_the_sum_of_the_nodes_histograms`
+
+---
+### UC-OPS-060
+
+**Case:** The operations port's `/metrics/topics*` in the cluster view (D364)  
+**Then:** through any node, the 12 messages published on three nodes show as 12, with `partial: false`; `scope=node` is that node alone and the three add up to the cluster; the topic's detail joins the group lists of every node, so `groups` (3) and `noisyShare` (4/12) are exact; `/metrics/topics/{topic}/groups` shows each group once.  
+**Level:** C  
+**Tests:**
+  - `tests/nodes_api.rs::the_monitoring_routes_consolidate_the_cluster_and_the_detail_counts_the_groups_exactly`
 
 ---
 ### UC-CLR-001

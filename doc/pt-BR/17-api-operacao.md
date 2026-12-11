@@ -3,7 +3,7 @@ título: API de operação
 resumo: Manual das rotas para operador, Prometheus e orquestrador — saúde, métricas do nó e de tópicos, drain e backup em S3 — com parâmetros, DTOs e exemplos.
 tipo: referência
 status: estável
-verificado-em: 2026-12-07
+verificado-em: 2026-12-10
 fontes: [crates/taba-node/src/http/backup.rs, crates/taba-node/src/http/operations.rs, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/cluster/drain, crates/taba-node/src/cluster/health, crates/taba-node/src/cluster/state]
 ---
 
@@ -37,6 +37,7 @@ fontes: [crates/taba-node/src/http/backup.rs, crates/taba-node/src/http/operatio
 | `POST` | `/cluster/backup/flush` | admin | `200` `ClusterFlushReport` (ou `422 backup.not-configured`) |
 | `POST` | `/cluster/stop` | admin | `200` `StopReport` |
 | `POST` | `/cluster/restore/force` | admin (token root na API de clientes) | `200` `RestoreForce` |
+| `POST` | `/cluster/nodes/{nodeId}/exclude` | admin (token root na API de clientes) | `200` `ForcedExclusion` |
 
 "Isenta" = nunca responde `429`: são leves e chamadas por máquina; um `429` no `/health/ready` faria o balanceador tirar o nó da rotação por engano.
 
@@ -118,7 +119,7 @@ Lista **paginada** de métricas por tópico, **sempre por nome** (não há `sort
 | Parâmetro | Descrição |
 |---|---|
 | `limit`, `cursor` | Paginação |
-| `scope` | `cluster` (padrão) ou `node`. ⚠️ **Hoje `cluster` não agrega entre nós**: devolve a visão do nó que atende ([13-observabilidade.md](13-observabilidade.md)) |
+| `scope` | `cluster` (padrão: o nó pergunta a todos os membros e junta os números, com `partial` e `missingNodes`) ou `node` (só o nó que atende). Como cada campo se junta: [16-api-cliente.md](16-api-cliente.md#leituras-consolidadas-partial-e-missingnodes) |
 | `tag.<chave>` | Filtra por tag |
 | `condition` | Filtra por condição do tópico (`backlog`, `stalled`…): "quais tópicos estão com problema?" |
 | `fields` | Restringe os campos (`fields=name,depth,oldestAge`); `name` e `id` vêm sempre |
@@ -126,7 +127,7 @@ Lista **paginada** de métricas por tópico, **sempre por nome** (não há `sort
 
 ### `GET /metrics/topics/{topic}`
 
-Um tópico, em detalhe: `TopicStats` mais `topGroups` (até `stats.topics.top-groups`, padrão 10). Parâmetro `scope`. `404 topic.not-found`. Num distribuidor, só as métricas dele (`distributor`: `received`, `copies`, `copyErrors`).
+Um tópico, em detalhe: `TopicStats` mais `topGroups` (até `stats.topics.top-groups`, padrão 10). Parâmetro `scope`. Com `scope=cluster`, junta também as listas de grupos de todos os nós: `groups`, `noisyShare` e a condição `noisy-group` são exatos (na lista são um limite inferior). `404 topic.not-found`. Num distribuidor, só as métricas dele (`distributor`: `received`, `copies`, `copyErrors`).
 
 ### `GET /metrics/topics/{topic}/groups`
 
@@ -295,9 +296,27 @@ curl -s -X POST http://nó:9090/cluster/restore/force
 
 `wasRestoring: false` quando o cluster não estava em restauração (nada muda); `silentNodes` lista os nós que não responderam ao espalhamento (eles aprendem na próxima consulta).
 
+### `POST /cluster/nodes/{nodeId}/exclude`: exclusão forçada de um nó
+
+Tira da tabela de membros um nó que **não responde**, **sem votação**. É o que destrava um cluster que perdeu dois nós seguidos: com menos nós saudáveis que `cluster.vote.min-voters`, a votação fecha em `quorum-lost`, nenhuma exclusão se efetiva e os nós reiniciados não conseguem entrar, porque o ingresso exige o registro em todos os membros da tabela ([07-cluster.md](07-cluster.md#perder-dois-nós-seguidos-verificado)). Chame num nó **que está de pé**, uma vez para cada nó morto. O desregistro é o mesmo de uma exclusão por voto (duas fases entre os membros que o nó vê de pé, `reason: vote`): o nó excluído entra em congelamento e os blocos dele passam aos próximos nós do anel. Na API de clientes exige o **token root**; na porta de operações não usa token.
+
+```bash
+curl -s -X POST http://nó:9090/cluster/nodes/01JD…/exclude
+# {"nodeId":"01JD…","excluded":true,"tableVersion":7}
+```
+
+| Resposta | Quando |
+|---|---|
+| `200` `ForcedExclusion` (`nodeId`, `excluded`, `tableVersion`) | O nó saiu da tabela |
+| `404 node.not-found` | O nó não está na tabela (já saiu) |
+| `409 cluster.conflict` | O nó que recebeu a chamada **ainda alcança** o candidato (o canal está de pé: ele está vivo, use o drain), o candidato é o próprio nó, com o backup em S3 o **batimento** do candidato está fresco (vivo em outra partição; espere `backup.dead-after`), ou outra mudança de membros está em curso (repita) |
+| `503 cluster.node-syncing`, `cluster.registration-failed`, `cluster.commit-timeout` | O nó ainda não está ativo, um membro que ele vê de pé não confirmou a fase 1, ou o commit segue em segundo plano |
+
+**Risco:** se o nó estiver vivo do outro lado de uma partição que este nó não vê, os dois lados seguem sozinhos até se reencontrarem (a reunião, D101). O backup em S3 fecha essa porta pelo batimento; sem ele, confira que o processo está de fato parado antes de forçar.
+
 ## Fontes e provas
 
-- `http/backup.rs` (as rotas do backup), `http/operations.rs` (as rotas e `HealthResponse`), `http/metrics`, `http/topic_stats`, `cluster/drain` (estados e transições), `cluster/health` (condições), `cluster/state`.
+- `http/exclusion.rs` e `cluster/vote` (a exclusão forçada), `http/backup.rs` (as rotas do backup), `http/operations.rs` (as rotas e `HealthResponse`), `http/metrics`, `http/topic_stats`, `cluster/drain` (estados e transições), `cluster/health` (condições), `cluster/state`.
 - Respostas copiadas de um nó real (um nó só e um cluster de 3 nós pelo Compose).
 - Casos de uso: UC-OPS (saúde, métricas e estatísticas; 056: os gateways do nó), UC-DRN (drain), UC-LIM (limites das rotas de operação); veja [26a](26a-casos-de-uso-implementados.md). Testes: `tests/operations.rs`, `metrics.rs`, `topic_stats.rs`, `drain_cluster.rs`, `gateway_sqs.rs`.
 - Histórico: `06b-api-operacao.md`, `11-observabilidade.md`.

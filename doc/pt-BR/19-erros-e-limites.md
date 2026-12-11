@@ -3,7 +3,7 @@ título: Erros e limites
 resumo: O catálogo completo de códigos de erro (cada um com o status HTTP fixo), os limites fixos de validação, os limites configuráveis e os rate limits.
 tipo: referência
 status: estável
-verificado-em: 2026-12-05 @ ac45aee
+verificado-em: 2026-12-10
 fontes: [crates/taba-node/src/core/error/mod.rs, crates/taba-node/src/core/validation/mod.rs, crates/taba-node/src/http/ratelimit, crates/taba-node/src/config/params/mod.rs]
 ---
 
@@ -67,7 +67,7 @@ Todo erro de API é um **`ErrorCode`** do catálogo (`core/error`), com **status
 | `message.stale-receipt` | O `receiptToken` não é o da última entrega (a mensagem foi reentregue); num stream, o empréstimo da partição ao grupo de consumidores acabou ([53](53-streams.md#grupos-de-consumidores)) |
 | `stream.out-of-order-sequence` | O lote de um produtor idempotente pula uma sequência na partição (a mensagem diz a próxima esperada) |
 | `drain.conflict` | `DELETE /node/drain` durante o desregistro, ou com o processo já parando por sinal |
-| `cluster.conflict` | Entre nós: outra operação pendente no mesmo recurso, ou a mensagem já está invisível; num `PUT` que recria, o tópico mudou durante a chamada (`Retry-After: 1`, repetir) |
+| `cluster.conflict` | Entre nós: outra operação pendente no mesmo recurso, ou a mensagem já está invisível; num `PUT` que recria, o tópico mudou durante a chamada (`Retry-After: 1`, repetir); na exclusão forçada (`POST /cluster/nodes/{nodeId}/exclude`), o nó ainda é alcançado, é o próprio nó ou tem batimento fresco em S3 |
 
 ## Limites e configuração — `413`, `415`, `421`, `422`, `429`
 

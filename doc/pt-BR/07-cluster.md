@@ -3,7 +3,7 @@ título: Cluster
 resumo: O ciclo de vida do cluster — como um nó entra, como a falha é detectada e votada, freezing, retorno, repasse de chamadas, sincronização, drain, perfil de um nó e a retomada do disco depois de uma queda total.
 tipo: explicação
 status: estável
-verificado-em: 2026-11-10 @ d6e1d66
+verificado-em: 2026-12-10
 fontes: [crates/taba-node/src/cluster/members, cluster/service, cluster/channel, cluster/vote, cluster/health, cluster/sync, cluster/recovery, cluster/drain, cluster/state, cluster/restore, cluster/upgrade, cluster/replication/definitions.rs, http/forward]
 ---
 
@@ -91,7 +91,7 @@ O nó em `failed` (**disco cheio** ou **banco corrompido**, tanto nos bancos de 
 
 ### Perder dois nós seguidos (verificado)
 
-Com 3 nós, `docker compose kill taba-2` leva em ~8 s à exclusão do nó (tabela na versão seguinte, condição `node-frozen`). Se **antes de ele voltar** um segundo nó cai, sobra **um** nó, menos que `cluster.vote.min-voters` (2): a condição `quorum-lost` aparece e a exclusão **não se efetiva**. Os dois nós reiniciados **não conseguem reentrar**: o ingresso exige o registro em **todos** os nós da tabela, e a tabela ainda lista o nó morto (`cluster.registration-failed` e `cluster.node-syncing` em laço no log). **Não há recuperação automática nem rota manual** (decisão adiada: "exclusão forçada"). O que funcionou foi **reiniciar o cluster inteiro**, ao custo de **perder mensagens e tópicos** ([11-durabilidade.md](11-durabilidade.md)). Por isso: reinicie e atualize **um nó por vez**, esperando `healthy` entre eles.
+Com 3 nós, `docker compose kill taba-2` leva em ~8 s à exclusão do nó (tabela na versão seguinte, condição `node-frozen`). Se **antes de ele voltar** um segundo nó cai, sobra **um** nó, menos que `cluster.vote.min-voters` (2): a condição `quorum-lost` aparece e a exclusão **não se efetiva**. Os dois nós reiniciados **não conseguem reentrar**: o ingresso exige o registro em **todos** os nós da tabela, e a tabela ainda lista o nó morto (`cluster.registration-failed` e `cluster.node-syncing` em laço no log). Sem o backup em S3 não há recuperação automática; a saída é a **exclusão forçada** (D363): `POST /cluster/nodes/{nodeId}/exclude` no nó que sobrou, uma vez para cada nó morto, tira-o da tabela sem votação, pelo mesmo desregistro de duas fases de uma exclusão por voto, e os reiniciados entram como nós novos ([17-api-operacao.md](17-api-operacao.md#post-clusternodesnodeidexclude-exclusão-forçada-de-um-nó)). Ela é recusada enquanto o nó que a recebe ainda alcança o candidato e, com o backup em S3, enquanto o batimento dele está fresco. Por isso: reinicie e atualize **um nó por vez**, esperando `healthy` entre eles.
 
 ### Com o backup em S3: vivo não é alcançável
 

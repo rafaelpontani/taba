@@ -3,7 +3,7 @@ title: Full-screen interface of taba-cli (TUI)
 summary: How to use the full-screen interface of `taba-cli` as it is today — how to open it, the options and configuration, the screens (Cluster, Topics with charts and messages, streams with partitions and the lag of the groups, Tokens, Profiles, Gateways), every key, what each action asks of the token and what does not exist yet.
 type: guide
 status: partial
-verified-on: 2026-12-07
+verified-on: 2026-12-10
 sources: [connectors/rust/cli/src/tui, doc/diagrams/scripts/capture-tui.sh, connectors/rust/cli/src/commands/tui.rs, connectors/rust/cli/src/settings, connectors/rust/cli/locales, connectors/rust/cli/tests, doc/en-US/20-cli.md, doc/en-US/14-security.md]
 ---
 
@@ -304,7 +304,7 @@ They apply to the charts of the node, of the cluster, of the topic and of the ga
 | `e` | Exports the visible series as CSV: opens a popup with the file name (`taba-<node>-<series>.csv`, `taba-<topic>-charts.csv` or `taba-<node>-gateways.csv`) and **never writes over an existing file** |
 | `Enter` · `Esc` | Full screen · leave it |
 
-Each line has a name in the legend **and** its own marker, not just color. The title shows the current value. Rates come from counters: a counter that goes down (a restarted node) is a restart, never a negative rate. A partial reading (`partial`) is kept marked as such. The history is only what was sampled since the interface opened, and topic numbers come from the reading **of one node** when the server returns only that (PRB-059), so cluster totals may be below the real ones.
+Each line has a name in the legend **and** its own marker, not just color. The title shows the current value. Rates come from counters: a counter that goes down (a restarted node) is a restart, never a negative rate. A partial reading (`partial`) is kept marked as such. The history is only what was sampled since the interface opened.
 
 ## Not built yet
 

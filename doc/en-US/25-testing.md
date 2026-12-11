@@ -3,7 +3,7 @@ title: Testing
 summary: How Taba is tested — the levels (unit, one node, simulated cluster, connectors, end to end), the test tools (TestNode, TestCluster, in-memory network, manual clock, fake OTLP collector) and how to write and run a test.
 type: guide
 status: stable
-verified-on: 2026-12-01 @ d2876a1
+verified-on: 2026-12-10
 sources: [crates/taba-node/tests, crates/taba-node/tests/common, crates/taba-node/src/cluster/transport/memory, crates/taba-node/src/core/clock, connectors/rust, connectors/csharp/Taba.Client.Tests, connectors/contract, docker/validate.sh, docker/cluster.sh, docker/seed-demo.sh, docker/hang-hunt.sh]
 ---
 
@@ -210,7 +210,7 @@ So the three queues end up with 100,000 messages each (plus their `-dead-letter`
 
 - **`demo-payments-fifo` (FIFO):** each account is a group (`groupId`) and the queue keeps the order *within* the group: consuming it returns `seq` 1, 2, 3… of each account (`taba-cli consume demo-payments-fifo --max 10`). Every message has a `deduplicationId` (`account-NN-seq`), because FIFO drops a repeated body in the same group.
 - **`demo-orders-*` (balanced):** 100 groups (`customer-001` … `customer-100`) with 1,000 messages each.
-- **`demo-events-audit` (noisy):** 95% of the messages (95,000) belong to a single group, `noisy-integration`, and the other 5% are spread over 50 groups (`service-01` … `service-50`, 100 each). It is the noisy-neighbor example: delivery favors the groups with fewer messages, so a consumer of this queue receives the `service-NN` messages first. To see it: `taba-cli stats groups demo-events-audit` (or `/stats/topics/demo-events-audit/groups`) shows `noisy-integration` with `share` 0.95, and `/stats/topics/demo-events-audit?scope=node` shows `noisyShare` ≈ 0.95 and the `noisy-group` condition ([13-observability.md](13-observability.md)). The cluster-wide view (without `scope=node`) gives a **lower bound** of `noisyShare` (≈ 0.33 with three nodes, because each node holds a third of the messages) and does **not** raise the condition: measured with `--messages 2000`.
+- **`demo-events-audit` (noisy):** 95% of the messages (95,000) belong to a single group, `noisy-integration`, and the other 5% are spread over 50 groups (`service-01` … `service-50`, 100 each). It is the noisy-neighbor example: delivery favors the groups with fewer messages, so a consumer of this queue receives the `service-NN` messages first. To see it: `taba-cli stats groups demo-events-audit` (or `/stats/topics/demo-events-audit/groups`) shows `noisy-integration` with `share` 0.95, and `/stats/topics/demo-events-audit?scope=node` shows `noisyShare` ≈ 0.95 and the `noisy-group` condition ([13-observability.md](13-observability.md)). The topic's detail in the cluster view (without `scope=node`) joins the group lists of every node and also gives `noisyShare` ≈ 0.95 with the condition; the **list** (`/stats/topics`) gives a **lower bound** (≈ 0.33 with three nodes, because each node holds a third of the messages) and does **not** raise the condition.
 
 At the end the script prints the depth of each queue and leaves the cluster up: explore it (`docker compose run --rm taba-cli tui`, `stats topics`, `consume`) and delete everything with `docker/cluster.sh down`. With `--messages N`, the amounts scale (N per distributor, 95% noisy); the 100,000 above are the default.
 

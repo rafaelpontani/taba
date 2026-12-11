@@ -3,7 +3,7 @@ título: API do cluster
 resumo: As rotas que os nós usam entre si — membros e canal, definições, mensagens, sincronização, recuperação, observabilidade e repasse — com o protocolo de duas fases, os streams NDJSON e os DTOs.
 tipo: referência
 status: estável
-verificado-em: 2026-11-09 @ edcf155
+verificado-em: 2026-12-10
 fontes: [crates/taba-node/src/cluster/protocol/backup.rs, crates/taba-node/src/cluster/protocol/http.rs, crates/taba-node/src/cluster/protocol, crates/taba-node/src/http/cluster_api, crates/taba-node/src/cluster/service, crates/taba-node/src/cluster/channel, crates/taba-node/src/cluster/recovery/finish.rs]
 ---
 
@@ -182,7 +182,7 @@ Só existem com o backup configurado ([33-backup-s3.md](33-backup-s3.md)); sem e
 | Rota | Faz |
 |---|---|
 | `GET /cluster/status` | O `NodeStatus` local ([17-api-operacao.md](17-api-operacao.md)), para o `GET /health/cluster?scope=cluster` agregar |
-| `GET /cluster/stats/topics` | O que **este nó** vê de cada tópico: os números (contagens, taxas, profundidade, mensagem mais antiga, percentis de latência, memória e disco, grupos acompanhados) e a memória do nó em uso, não a apresentação. O `/stats/topics` da API de cliente pergunta a todos os membros e os junta ([16-api-cliente.md](16-api-cliente.md)). Responde `{ "nodeId", "memoryTotalBytes", "topics": [{ "name", "kind": "queue" \| "distributor", … }] }` |
+| `GET /cluster/stats/topics` | O que **este nó** vê de cada tópico: os números (contagens, taxas, profundidade, mensagem mais antiga, percentis de latência, memória e disco, grupos acompanhados) e a memória do nó em uso, não a apresentação. Cada fila traz também os baldes dos histogramas de latência (`publishBuckets`, `consumeBuckets`, opcionais: um nó de versão anterior não os manda). O `/stats/topics` da API de cliente e o `/metrics/topics` da porta de operação perguntam a todos os membros e os juntam ([16-api-cliente.md](16-api-cliente.md)). Responde `{ "nodeId", "memoryTotalBytes", "topics": [{ "name", "kind": "queue" \| "distributor", … }] }` |
 | `GET /cluster/stats/topics/{topic}/groups` | Os grupos de uma fila como este nó os vê (`groupId`, `overflow`, `visible`, `invisible`, `band`, `oldestMs`). `404 topic.not-found`, `409 topic.wrong-type` |
 | `GET /cluster/backup/status` | O estado do backup em S3 **deste** nó (o mesmo corpo do `GET /node/backup`). `422 backup.not-configured` |
 | `GET /cluster/departed` | Os nÃ³s que saÃ­ram por drain, como **este** nÃ³ os lembra: uma lista de `{ nodeId, addresses, port }` (sÃ³ em memÃ³ria, atÃ© 64). O `GET /nodes` une as listas de todos os membros, entÃ£o a resposta nÃ£o depende de qual nÃ³ recebeu a chamada |

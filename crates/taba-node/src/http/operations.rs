@@ -187,7 +187,7 @@ pub fn monitoring_api(prometheus_enabled: bool) -> OpenApiRouter<AppState> {
 }
 
 /// What the operations port serves and the contract does not publish: the node's drain, its gateways, the S3 backup
-/// and the forced restoration.
+/// the forced restoration and the forced exclusion.
 fn unpublished_routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -197,6 +197,7 @@ fn unpublished_routes() -> Router<AppState> {
         .route("/node/gateways", get(gateways))
         .merge(super::backup::routes())
         .merge(super::restore::routes())
+        .merge(super::exclusion::routes())
 }
 
 /// The operations routes without the IP filter and the rate limit: what a node serves to itself and to

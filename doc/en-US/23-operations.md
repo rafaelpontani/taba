@@ -3,7 +3,7 @@ title: Operations (runbook)
 summary: Practical guide for whoever runs a Taba cluster — start, verify, scale, upgrade, retire nodes, diagnose each health condition, what to do on each failure and what not to do.
 type: guide
 status: stable
-verified-on: 2026-12-01 @ d2876a1
+verified-on: 2026-12-10
 sources: [docker-compose.yml, docker/haproxy.cfg, docker/cluster.sh, docker/validate.sh, crates/taba-node/src/cluster/health, crates/taba-node/src/cluster/drain, crates/taba-node/src/http/operations.rs]
 ---
 
@@ -120,7 +120,14 @@ During the ~4 s window, publications to the blocks of the downed node **may** an
 
 **Symptoms:** `conditions = [write-quorum-at-risk, quorum-lost, member-unreachable, node-frozen]`; publications and consumptions on parts of the blocks fail or come back empty.
 
-**There is no automatic recovery or forced-exclusion command.** What works: **take the whole cluster down and start it again, with the same volumes**. The cluster resumes from disk (see "All nodes went down"): topics, tokens and the messages that were on disk come back, and what was only in memory is lost. Before doing it, if the survivor still serves, **consume and save what you can**; without the volumes the cluster is born empty. Prevention: one node at a time; consider increasing the number of nodes (5) and `cluster.vote.min-voters` (a majority) on large clusters.
+**Without the S3 backup there is no automatic recovery.** The way out is the **forced exclusion** of each dead node, on the node that is left ([17-operations-api.md](17-operations-api.md#post-clusternodesnodeidexclude-forced-exclusion-of-a-node)):
+
+1. Make sure the processes of the dead nodes are **really stopped** (a machine cut from the network but alive would go on alone on the other side).
+2. Take their IDs from `GET /nodes` (the ones with `reachable: false`).
+3. `curl -s -X POST http://survivor:9090/cluster/nodes/<nodeId>/exclude` for each (on the client API, with the root token). A `409 cluster.conflict` says why: the node still answers, its S3 heartbeat is fresh, or another member change is under way (repeat).
+4. Start the nodes again: they join as new nodes and synchronize.
+
+If not even the survivor serves, or the exclusion does not solve it, **take the whole cluster down and start it again, with the same volumes**: the cluster resumes from disk (see "All nodes went down"): topics, tokens and the messages that were on disk come back, and what was only in memory is lost. Prevention: one node at a time; consider increasing the number of nodes (5) and `cluster.vote.min-voters` (a majority) on large clusters.
 
 ### All nodes went down
 
