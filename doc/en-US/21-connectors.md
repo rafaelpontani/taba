@@ -288,7 +288,7 @@ Tests: `cd connectors/php && php tests/run.php` (a small runner of its own, no P
 
 - **Ruby 2.1 or later**, **standard library only** (`net/http`, `json`); the same code runs on 2.1 and on 3.x. `Taba::Client` is safe for concurrent use (one connection per thread). The 2.0 of the first plan could not be tested (its Docker image is gone), so the base is 2.1 (D68.3).
 - `snake_case`; options are keyword arguments, handlers are blocks (`consume_with`, `consume_json`, `subscribe`); `each_topic` is an `Enumerator` over the pages. In a `PATCH`, a key left out is not sent and `nil` sends `null`. The error is a `Taba::Error` (`status`, `code`, `reason`, `request_id`, `retry_after`, `details`, `body`).
-- **Cancelling:** a `Taba::CancelToken` cancelled from another thread ends the call in flight at once (the exchange runs in a helper thread when a token is given, because closing a socket does not wake a blocked read on every Ruby version) and raises `Taba::Cancelled`. `Net::HTTP` repeats an idempotent request by itself after a timeout; the connector switches that off, so only the retries of the contract happen.
+- **Cancelling:** a `Taba::CancelToken` cancelled from another thread ends the call in flight at once (the exchange runs in a helper thread when a token is given, because closing a socket does not wake a blocked read on every Ruby version) and raises `Taba::Cancelled`. `Net::HTTP` repeats an idempotent request by itself after a timeout; the connector switches that off, so only the retries of the contract happen. The request timeout limits each wait for the response, not the whole call (`Net::HTTP` has a timeout per read and, before Ruby 2.6, none for writes), so a server that answers one byte at a time can hold a call for longer (PRB-102); a cancelled call returns at once, but its helper thread only ends when the socket closes or the read times out.
 
 ```ruby
 client = Taba::Client.new('http://localhost:8080', token: ENV['TABA_TOKEN'])
@@ -346,9 +346,9 @@ The same scenario runs against a real Taba through **every connector** (C#, Java
 - **`scenarios/cross-*.scn`**, the eight together: each connector publishes to a distributor and each one reads its own queue, finding what the eight sent, exactly.
 - **Not covered**: `503` and the retries with a node going down, and the cluster behavior (one node cannot show them): they stay with `docker/validate.sh` and the unit tests of each connector. The job `connector-contract` of `ci.yml` runs it on every pull request to `release`.
 
-## Pending items in this area
+## Tasks in this area
 
-D68 (confirm the base versions of the languages still to do: C and C++), D70.1 (organization and package identifiers in each registry), D70.2 (PHP mirror; versions independent of the server's): [31-pending-items.md](31-pending-items.md).
+The base versions of C and C++ are confirmed when they are resumed, and publishing PHP on Packagist is in the [roadmap](32-roadmap.md) (milestone 3); what has already been decided (D68, D70.1, D70.2) is in [30-decisions.md](30-decisions.md).
 
 ## Sources and evidence
 

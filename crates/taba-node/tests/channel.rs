@@ -6,15 +6,16 @@
 
 mod common;
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use common::cluster::{
     MANY_RETRIES, QUIET, TestCluster, address_of, channels_of, create_queue, eventually,
     eventually_async, host_of, settled, signals_of, total,
 };
 use common::error_code;
+use common::events::events;
 use taba_node::cluster::channel::Channels;
-use taba_node::cluster::members::Change;
+use taba_node::cluster::members::{Change, Member, MemberState};
 use taba_node::cluster::protocol::{ChannelBatch, ChannelFrame, Keepalive, ReadyCount, Signal};
 use taba_node::cluster::transport::{CallError, ChannelOpen, Transport};
 use taba_node::core::error::ErrorCode;
@@ -834,5 +835,84 @@ async fn a_channel_from_a_node_the_peers_do_not_know_yet_is_refused_without_bloc
     // The node still works: its peers answer and the channels are up.
     assert_eq!(channels.peers().len(), 1);
     assert!(channels.peers().iter().all(|p| p.up));
+    cluster.shutdown().await;
+}
+
+/// A member that is not running: its address answers nothing.
+fn ghost(node_id: &str) -> Member {
+    Member {
+        node_id: node_id.to_owned(),
+        addresses: vec!["10.0.0.250".to_owned()],
+        port: 1,
+        state: MemberState::Active,
+    }
+}
+
+/// A node that missed a member change and committed the next one over its old table has the same
+/// number of changes as nothing would say otherwise: the frame of the change it missed shows the
+/// divergence, and the node takes the table of the peers (D244).
+/// UC: UC-CNC-016
+#[tokio::test]
+async fn a_node_whose_table_diverged_takes_the_peers_table_when_a_frame_shows_it() {
+    let cluster = TestCluster::start(3).await;
+    settled(&cluster).await;
+    let start = cluster.table(1).unwrap().version;
+    let membership = |number: usize| {
+        cluster
+            .node(number)
+            .node
+            .cluster()
+            .expect("cluster node")
+            .membership()
+    };
+    let now = SystemTime::now();
+    // Change 1 reaches nodes 2 and 3; node 1 misses it.
+    let missed = guid();
+    for number in [2, 3] {
+        membership(number)
+            .register(&missed, Change::Add(ghost("ghost-a")))
+            .unwrap();
+        membership(number).commit(&missed, now).unwrap();
+    }
+    // Change 2 reaches all three: on node 1 it fits the old table.
+    let next = guid();
+    for number in [1, 2, 3] {
+        membership(number)
+            .register(&next, Change::Add(ghost("ghost-b")))
+            .unwrap();
+        membership(number).commit(&next, now).unwrap();
+    }
+    assert_eq!(cluster.table(1).unwrap().version, start + 1);
+    assert_eq!(cluster.table(2).unwrap().version, start + 2);
+    assert_ne!(
+        cluster.member_ids(1),
+        cluster.member_ids(2),
+        "the tables differ"
+    );
+
+    let cursor = events().cursor();
+    let told = ChannelBatch {
+        from: cluster.node_id(2),
+        to: String::new(),
+        keepalive: None,
+        frames: vec![frame(
+            1_000_000,
+            Signal::Membership {
+                operation_id: missed,
+                version: start + 1,
+                change: Change::Add(ghost("ghost-a")),
+            },
+        )],
+    };
+    assert_eq!(deliver(&cluster, told), [1_000_000]);
+    events()
+        .wait_after(
+            cursor,
+            "taba.members.repaired",
+            &[("node", &cluster.node_id(1))],
+        )
+        .await;
+    assert!(cluster.member_ids(1).contains(&"ghost-a".to_owned()));
+    assert!(cluster.table(1).unwrap().version >= start + 2);
     cluster.shutdown().await;
 }

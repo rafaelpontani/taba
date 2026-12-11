@@ -15,6 +15,6 @@
 - [ ] Documentation updated in **both** `doc/pt-BR/` and `doc/en-US/`; `node doc/pt-BR/scripts/verificar.mjs` and `node doc/pt-BR/scripts/verificar-idiomas.mjs` pass
 - [ ] `cargo test`, `cargo clippy --all-targets -- -D warnings` and `cargo fmt --all` pass (or the equivalent for the connector changed)
 - [ ] `docker/validate.sh` run, if the change touches the cluster, the channel, Compose or the connectors
-- [ ] Decisions and pending items recorded, if the change found any
+- [ ] Decisions, limits and roadmap tasks recorded, if the change found any
 - [ ] No file left in `doc/plans/`
 - [ ] I have signed the [CLA](../CLA.md) (first contribution only)

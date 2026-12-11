@@ -424,10 +424,12 @@ impl Messages {
             return Ok(Loaded::Existing);
         }
         if let (Some(group), Some(key)) = (&meta.group_id, &meta.deduplication_id) {
-            state
-                .dedup
-                .entry((group.clone(), key.clone()))
-                .or_insert((meta.id.clone(), meta.published_ms));
+            state.dedup.insert_first(
+                (group.clone(), key.clone()),
+                (meta.id.clone(), meta.published_ms),
+                self.rules.fifo_dedup_max_entries,
+                self.rules.fifo_dedup_window_ms,
+            );
         }
         if let Some(group) = &meta.group_id {
             let last = state.group_ms.entry(group.clone()).or_default();

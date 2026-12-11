@@ -58,7 +58,7 @@ Aponte o nó para o endpoint OTLP com as **variáveis padrão `OTEL_*`**. Sem `O
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `grpc` (padrão) ou `http/protobuf` |
 | `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_CERTIFICATE`… | Autenticação e TLS do backend |
 | `OTEL_METRIC_EXPORT_INTERVAL` | Intervalo de envio das métricas, em ms (padrão 60000) |
-| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | Amostragem de traces (padrão `parentbased_traceidratio`, fração **0,1**, provisório: D117) |
+| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | Amostragem de traces (padrão `parentbased_traceidratio`, fração **0,1**, D117) |
 | `OTEL_RESOURCE_ATTRIBUTES` | `service.namespace=<cluster>,deployment.environment.name=<ambiente>` |
 
 **Três formas de usar**, da mais simples à mais manual:
@@ -316,13 +316,13 @@ Um alvo por nó: o Prometheus guarda uma série por nó. O total sai por agrega�
 | `write-quorum-at-risk` | **crítica** | Blocos com réplicas íntegras **abaixo de** `write.quorum`, ou com o **primário** fora do ar e ainda na tabela: escritas podem falhar até a exclusão do nó |
 | `quorum-lost` | **crítica** | Menos nós saudáveis que `cluster.vote.min-voters`: nenhuma exclusão se efetiva. **Não** é sobre durabilidade de mensagens |
 | `membership-divergent` | **crítica** | Tabelas de membros com **versões diferentes** entre nós |
-| `storage-pressure` | aviso | Espaço livre de `storage.dir` abaixo de `stats.disk.free-min` (sem valor, nunca dispara) |
+| `storage-pressure` | aviso | Espaço livre de `storage.dir` abaixo de `stats.disk.free-min` (padrão 1 GB; `0` desliga) |
 | `upgrade-stalled` | aviso | A atualização que retira versões anteriores parou num nó que não terminou o drain em `drain.timeout` mais 30 s |
 | `members-missing` | aviso | O tempo da sondagem dos IPs antigos (`cluster.restore.probe.timeout`) acabou e o cluster tem menos membros ativos que a tabela da vida anterior. Some quando a tabela completa |
 | `reduced-profile` | aviso | O nó roda o perfil de um nó com algo relaxado (`replication.factor=1`, `cluster.tls.enabled=false` ou `auth.dev-token`). Informativa: não derruba o `/health/ready`; `health.single-node-condition=false` a esconde |
 | `previous-life-pending` | aviso | O cluster ainda está sendo restaurado das vidas anteriores (a votação não fechou): as filas FIFO recebem e não entregam. Some quando a votação fecha ou o operador força |
 
-> **Como o nó calcula (provisório, D102–D104).** *Saudável* é este nó mais os pares com canal conectado. `quorum-lost` vale quando os saudáveis não alcançam `min(cluster.vote.min-voters, membros)` (com um nó só não há quem excluir). Uma réplica é *íntegra* quando o dono do bloco está `active` na tabela e o canal com ele está de pé. `under-replicated` aparece quando há mais blocos abaixo da replicação que abaixo do quórum; `syncing` quando algum dono de bloco está `syncing`. `membership-divergent` compara a versão da tabela de cada nó.
+> **Como o nó calcula (D102–D104).** *Saudável* é este nó mais os pares com canal conectado. `quorum-lost` vale quando os saudáveis não alcançam `min(cluster.vote.min-voters, membros)` (com um nó só não há quem excluir). Uma réplica é *íntegra* quando o dono do bloco está `active` na tabela e o canal com ele está de pé. `under-replicated` aparece quando há mais blocos abaixo da replicação que abaixo do quórum; `syncing` quando algum dono de bloco está `syncing`. `membership-divergent` compara a versão da tabela de cada nó.
 
 A degradação de replicação é propriedade do **cluster**, não do tópico: como os blocos vêm do ID da mensagem, as mensagens de um tópico se espalham por todos os blocos.
 
@@ -371,7 +371,7 @@ curl -s localhost:9090/metrics/topics/pedidos
 
 **Só o primário conta**: senão a soma seria multiplicada pelo fator de replicação. O padrão é a visão do **cluster**; `scope=node` dá a do nó. Nó que não responde fica de fora e o resultado é marcado `partial` (as somas viram **piso**). Os valores são uma **fotografia aproximada**, não um valor transacional. Com **um nó só**, `scope=cluster` e `scope=node` coincidem e o resultado nunca é `partial`.
 
-> ⚠️ **Limite atual (verificado num cluster de 3 nós):** a **agregação entre nós ainda não está implementada**. `scope=cluster` devolve **a visão do nó que atende** (e `partial` é sempre `false`), igual a `scope=node`. Num tópico com 12 mensagens publicadas, cada nó respondeu `depth: 4` (as de que ele é primário), e a resposta de cluster também deu 4, não 12. Para ter o total, **some no backend** a partir do `/metrics` de cada nó (com `telemetry.topics.mode` ligado) ou consulte **cada nó** com `scope=node` e some as quantidades. Os contadores (`published`, `consumed`, `acked`) são **por nó, desde a partida do processo**. A rota interna `GET /cluster/metrics/topics` e o parâmetro `stats.topics.cache-ttl` (sem efeito hoje) são a parte que falta. Registrado em [31-pendencias.md](31-pendencias.md).
+> ⚠️ **Limite atual (verificado num cluster de 3 nós):** a **agregação entre nós ainda não está implementada**. `scope=cluster` devolve **a visão do nó que atende** (e `partial` é sempre `false`), igual a `scope=node`. Num tópico com 12 mensagens publicadas, cada nó respondeu `depth: 4` (as de que ele é primário), e a resposta de cluster também deu 4, não 12. Para ter o total, **some no backend** a partir do `/metrics` de cada nó (com `telemetry.topics.mode` ligado) ou consulte **cada nó** com `scope=node` e some as quantidades. Os contadores (`published`, `consumed`, `acked`) são **por nó, desde a partida do processo**. A rota interna `GET /cluster/metrics/topics` é a parte que falta. É uma tarefa do [roadmap](32-roadmap.md) (marco 4).
 
 ### Condições do tópico
 
@@ -439,7 +439,7 @@ As sondas `GET /health/live` e `GET /health/ready` não pedem token em nenhuma d
 - O IP avaliado é o **IP do cliente resolvido** pela mesma regra do rate limit: o da conexão ou, com `client-ip.headers.enabled`, o do cabeçalho (`X-Forwarded-For`), aceito só de `client-ip.trusted-proxies`. **Com a lista de proxies vazia, qualquer cliente forja o cabeçalho** e burla a lista de IPs (PRB-015).
 - O envio OTLP é uma conexão **de saída** e não passa por essas restrições. As rotas `/cluster/*` ficam na porta do cluster e não são afetadas.
 - O nó **não sobe** se uma das três portas estiver ocupada ou repetida, ou se a lista tiver uma entrada inválida.
-- Pendência **D76:** o `kubelet` e o balanceador chamam `/health/*` de IPs que talvez não estejam na lista; hoje a lista filtra os health checks também.
+- **D76:** `/health/live` e `/health/ready` ficam fora da lista, porque o `kubelet` e o balanceador as chamam de IPs que raramente estão nela.
 
 ## Traces
 
@@ -529,6 +529,8 @@ Um evento entra na tabela abaixo junto com o teste que espera por ele; nenhum é
 | `taba.gateway.connection.opened` | Um gateway de conexão longa aceitou uma conexão (antes do handshake) | `node`, `protocol`, `peer` |
 | `taba.gateway.connection.refused` | Um gateway de conexão longa recusou uma conexão: `max-connections` ou `accept-rate` (também uma linha `info`) | `node`, `protocol`, `peer`, `reason` |
 | `taba.members.changed` | O nó aplicou uma mudança à sua tabela de membros (seu commit, ou a mudança contada pelo canal) | `node`, `version`, `change` (`add`, `remove`, `exclude`), `member`, `members` (os IDs depois da mudança, separados por vírgula) |
+| `taba.members.diverged` | Um quadro `membership` mostrou que a tabela do nó divergiu da dos pares: uma mudança numa versão que a tabela tem e que o nó nunca aplicou, ou uma que não cabe na tabela (D244) | `node`, `operation_id`, `version`, `reason` (`unknown-change`, `does-not-fit`) |
+| `taba.members.repaired` | O nó trocou a tabela divergente pela de um par | `node`, `from_version`, `version` |
 | `taba.members.commit_handled` | O nó tratou o commit de uma mudança de membros; `pending=false` quando já a tinha aplicado pelo canal | `node`, `operation_id`, `pending`, `outcome` (`ok`, `failed`) |
 | `taba.members.join_waiting` | O coordenador de um ingresso segura o pedido: há um nó sincronizando ou uma votação de exclusão aberta (uma mudança de membros por vez); diz isso uma vez por pedido | `node`, `member` (o nó que pediu para entrar) |
 | `taba.notify.cycle_ended` | Terminou o ciclo de avisos de mensagem nova de um dono: não sobrou mensagem pronta (`empty`) ou nó a avisar (`no_listener`) | `node`, `messaging.destination.name`, `notices`, `reason` |
@@ -539,13 +541,14 @@ Um evento entra na tabela abaixo junto com o teste que espera por ele; nenhum é
 | `taba.restore.scan_started` | Começou a varredura do S3 no início, o último passo da passagem da restauração com backup ([doc 33](33-backup-s3.md)): enquanto ela não termina, o nó não terminou a passagem e a votação não fecha | `node`, `topics` (quantos tópicos ela percorre) |
 | `taba.retention.swept` | Uma passada da varredura (`ttl`, invisibilidade vencida, dead-letter) terminou; `now` é o instante do relógio do nó lido antes da passada, que a passada viu ou ultrapassou | `node`, `now` (milissegundos desde a época) |
 | `taba.sync.cleanup` | A limpeza das cópias dos blocos que deixaram de ser do nó: `wait` enquanto um membro não está ativo ou há mudança de membros pendente (diz isso a cada verificação), `cleaned` uma vez por versão da tabela | `node`, `version` (da tabela de membros), `outcome`, `removed` |
+| `taba.sync.prune_applied` | Ao fim da sincronização, o nó aplicou de novo um prune que chegou enquanto ele sincronizava, ao que é de antes dele (PRB-058) | `node`, `messaging.destination.name`, `prune_id`, `removed` |
 | `taba.tls.reloaded` | A releitura periódica da pasta de certificados do cluster (`cluster.tls.reload-interval`) terminou: `applied` (o novo conjunto vale) ou `refused` (a pasta não está toda válida e o conjunto anterior continua) | `node`, `outcome`; `pairs` (pares completos do novo conjunto) quando aplicada |
 | `taba.upgrade.decided` | Uma rodada da atualização de versão decidiu: `idle` (nada a aposentar), `wait` (`detail` diz por quê: `not-ready`, `syncing`, `unknown-version`, `not-actor`, `draining`, `min-active`), `drain` ou `stalled` (`detail` é o membro) | `node`, `outcome`, `detail` |
 | `taba.volatile.swept` | Uma rodada do gestor das filas voláteis terminou, junto com as verificações que ela iniciou: o que vencia em `now` já foi excluído ou mantido | `node`, `now` (milissegundos desde a época), `checked` (quantas verificações a rodada iniciou) |
 
-## Pendências desta área
+## Tarefas desta área
 
-D90 (padrões dos limiares das condições), D91 (teto e tags das métricas de tópico), D102 (`quorumAvailable`), PRB-026 (métricas de processo só no Linux), PRB-050 (OTLP e `stdout`): [31-pendencias.md](31-pendencias.md).
+No [roadmap](32-roadmap.md): a agregação entre nós das métricas de tópico da API de operação (A, PRB-059) e a leitura das variáveis `OTEL_*` que faltam, com os ids do trace no log JSON (PRB-050).
 
 ## Fontes e provas
 

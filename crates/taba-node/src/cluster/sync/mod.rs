@@ -314,6 +314,9 @@ pub struct Syncer {
     excluded_sources: Mutex<HashMap<String, u64>>,
     /// A source did not send its log or its date: the node does not inherit the date.
     excluded_incomplete: AtomicBool,
+    /// The prunes (topic, `pruneId`) that arrived while the node synchronizes: the blocks it still copies and the
+    /// events it still replays would bring back what they removed, so they apply again at the end (PRB-058).
+    prunes: Mutex<Vec<(String, String)>>,
     /// Test hook: waits on the semaphore on entering the phase.
     pause: Mutex<Option<(&'static str, Arc<tokio::sync::Semaphore>)>>,
 }
@@ -342,6 +345,7 @@ impl Syncer {
             refreshed_at: Mutex::new(None),
             excluded_sources: Mutex::new(HashMap::new()),
             excluded_incomplete: AtomicBool::new(false),
+            prunes: Mutex::new(Vec::new()),
             pause: Mutex::new(None),
         })
     }
@@ -362,8 +366,17 @@ impl Syncer {
         self.overflow.store(false, Ordering::SeqCst);
         self.excluded_incomplete.store(false, Ordering::SeqCst);
         lock(&self.excluded_sources).clear();
+        lock(&self.prunes).clear();
         *lock(&self.recording) = Some(Arc::new(log));
         Ok(())
+    }
+
+    /// A prune reached this node while it synchronizes: it applies again at the end of the synchronization, to
+    /// what is older than it (PRB-058).
+    pub fn note_prune(&self, topic: &str, prune_id: &str) {
+        if self.is_recording() {
+            lock(&self.prunes).push((topic.to_owned(), prune_id.to_owned()));
+        }
     }
 
     /// Drops the event database without processing it (the node goes back to being new).
@@ -494,6 +507,32 @@ impl Syncer {
 
         self.phase("ready").await;
         self.replay(&log, true).await?;
+        let prunes = std::mem::take(&mut *lock(&self.prunes));
+        for (topic, prune_id) in prunes {
+            let messages = self.messages.clone();
+            let removed = tokio::task::spawn_blocking(move || {
+                messages
+                    .prune_before(&topic, &prune_id)
+                    .map(|n| (topic, prune_id, n))
+            })
+            .await;
+            match removed {
+                Ok(Ok((topic, prune_id, removed))) => {
+                    tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
+                    "event.name" = "taba.sync.prune_applied",
+                    node = %self.service.node_id(),
+                    "messaging.destination.name" = %topic,
+                    prune_id = %prune_id,
+                    removed,
+                }, "a prune that arrived during the synchronization applied again")
+                }
+                // The topic was deleted in the meantime: nothing to empty.
+                Ok(Err(e)) => {
+                    tracing::warn!(error = %e, "a prune of the synchronization could not apply again")
+                }
+                Err(_) => return Err(SyncError::Disk("the prune task failed".into())),
+            }
+        }
         log.discard().map_err(|e| disk(&e))?;
         self.service
             .telemetry()
@@ -1215,7 +1254,7 @@ impl Syncer {
             return;
         }
         if table.members.iter().any(|m| m.state != MemberState::Active)
-            || self.service.membership().has_pending(self.service.now())
+            || self.service.membership().has_pending()
         {
             tracing::debug!(target: crate::telemetry::EVENT_TARGET, {
                 "event.name" = "taba.sync.cleanup",

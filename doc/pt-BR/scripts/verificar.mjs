@@ -16,7 +16,7 @@ const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e
 
 const files = fs.readdirSync(docDir).filter((f) => f.endsWith('.md') || f === 'llms.txt').sort();
 const texts = Object.fromEntries(files.map((f) => [f, read(path.join(docDir, f))]));
-const generated = new Set(['26a-casos-de-uso-implementados.md', '26b-casos-de-uso-planejados.md', '30-decisoes.md', '31-pendencias.md']);
+const generated = new Set(['26a-casos-de-uso-implementados.md', '26b-casos-de-uso-planejados.md', '30-decisoes.md']);
 
 let failures = 0;
 const report = [];

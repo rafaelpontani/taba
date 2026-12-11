@@ -85,7 +85,7 @@ Uma fila é uma fila do Taba com o **mesmo nome**, então um client nativo alcan
 
 **O grupo e o id de deduplicação.** O SQS aceita mais pontuação que o Taba em `MessageGroupId` e `MessageDeduplicationId`. Um feito de `A-Za-z0-9_-.:` vai como está; outro vai como `h.` e 40 dígitos hexadecimais do seu SHA-256, e a mensagem é guardada num envelope que mantém o original, que o recebimento devolve. Com `ContentBasedDeduplication` e sem `MessageDeduplicationId`, o id de deduplicação é o SHA-256 do corpo.
 
-Os padrões de uma fila (visibilidade, atraso, espera) ficam na memória do gateway por 2 segundos: uma mudança pelo gateway é vista na hora, uma pela API nativa ou por outro nó, dentro desse tempo.
+Os padrões de uma fila (visibilidade, atraso, espera) ficam na memória do gateway por 2 segundos: uma mudança pelo gateway é vista na hora, uma pela API nativa ou por outro nó, dentro desse tempo. `SetQueueAttributes`, `TagQueue` e `UntagQueue` leem as tags, alteram e gravam o mapa inteiro de volta (o `PATCH /topics/{topic}` substitui `tags`), então duas dessas chamadas na mesma fila ao mesmo tempo podem perder uma das mudanças.
 
 **A mensagem.** O corpo de uma mensagem enviada sem atributos é guardado **como veio**, como `text/plain`: um consumidor nativo lê exatamente o que a aplicação enviou, e o que um client nativo publica é recebido pelo SQS. Com atributos, a mensagem é guardada como JSON, `{"tabaSqs":1,"body":"...","attributes":{"nome":{"type":"String","value":"..."}}}`, que um consumidor nativo consegue ler e reconhecer por `tabaSqs`. O servidor e os formatos em disco não mudam. O `ReceiptHandle` é `base64url("<id>:<receiptToken>")`, então apagar ou esconder uma mensagem não exige estado.
 
@@ -295,7 +295,7 @@ O Taba manda uma mensagem para `{fila}-dead-letter` quando ela passa de `maxDeli
 
 ### Limites conhecidos do gateway AMQP
 
-Cada um está aberto nas pendências ([31-pendencias.md](31-pendencias.md#gateway-amqp-0-9-1-problemas-e-limites-novos)):
+Os que têm tarefa estão no [roadmap](32-roadmap.md#gateways); os outros são limites aceitos ([30-decisoes.md](30-decisoes.md#problemas-resolvidos-prb)):
 
 - As entregas de um consumidor não contam no limite de taxa (PRB-115), nem como uso de uma fila volátil (PRB-120): declare sem `x-expires` uma fila consumida por muito tempo.
 - Um token revogado mantém a conexão por até 30 segundos (PRB-116); um certificado AMQPS renovado precisa reiniciar o nó (PRB-117).
@@ -405,7 +405,7 @@ O lote que o client escreveu é conferido (CRC-32C, tamanhos) e guardado como ch
 
 ### Limites conhecidos do gateway Kafka
 
-Cada um está aberto nas pendências ([31-pendencias.md](31-pendencias.md#gateway-kafka-problemas-e-limites-novos)):
+Os que têm tarefa estão no [roadmap](32-roadmap.md#gateways); os outros estão no marco 8 do roadmap:
 
 - Um heartbeat por outro nó é um rebalanceamento (PRB-144), e um commit de um membro Kafka encerra as concessões dos membros nativos do mesmo grupo naquela partição (PRB-146).
 - As APIs de administração e de monitoramento dos grupos e das configurações não são atendidas (PRB-145), e não há sessões de fetch nem versões flexíveis (PRB-143).

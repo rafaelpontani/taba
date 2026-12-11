@@ -338,12 +338,19 @@ async fn a_restart_keeps_the_busy_groups_and_the_rows_that_deduplicate() {
     );
     assert_eq!(ack(&node, "orders", &back[0]).await.status(), 204);
     assert_eq!(get(&node, "orders", 10).await[0]["body"], 2);
-    // The key of a message that was alive still deduplicates (the short row of an acked one is not carried: PRB-067).
+    // The key of a message that was alive still deduplicates, and so does the key of the acked one inside its window:
+    // the restoration carries its short row (PRB-067).
     let repeat = publish(&node, "orders", "?groupId=g1&deduplicationId=b", "2").await;
     assert_eq!(
         repeat.status(),
         200,
         "the key of the message that came back deduplicates"
+    );
+    let acked = publish(&node, "orders", "?groupId=g2&deduplicationId=c", "3").await;
+    assert_eq!(
+        acked.status(),
+        200,
+        "the key of the message acked before the restart deduplicates inside its window"
     );
     node.shutdown().await;
 }

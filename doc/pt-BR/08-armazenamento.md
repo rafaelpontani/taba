@@ -137,7 +137,7 @@ Numa partida em produção o banco é **zerado**: o nó é novo, e o que o anter
 
 - **PRB-025:** `diskBytes` e `bytes` somam os tamanhos dos corpos do tópico com uma consulta por tópico, que lê todas as linhas dele, a cada leitura de `/metrics/topics*`.
 - **PRB-019:** achar a mensagem do meio para rebaixar e conferir as prontas quando `maxDeliveries` muda varrem a memória do tópico; a conferência do `maxDeliveries` e as consultas sob demanda leem as mensagens em páginas.
-- **D80:** o nome do tópico vira nome de pasta; nomes reservados do Windows (`con`, `nul`, `aux`, `com1`…) ainda não são tratados.
+- **Nomes reservados do Windows:** no Windows, o tópico cujo nome é um dispositivo reservado (`con`, `prn`, `aux`, `nul`, `com0`–`com9`, `lpt0`–`lpt9`) tem a pasta com a marca `~_` (`nul` → `~_nul/`), que nenhum nome de tópico produz. Nos outros sistemas a pasta continua como sempre foi (D80).
 
 ## Fontes e provas
 

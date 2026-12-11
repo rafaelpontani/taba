@@ -82,7 +82,6 @@
 - [28 Glossary](28-glossary.md)
 - [29 Mind map](29-mind-map.md)
 - [30 Decisions](30-decisions.md): the why, with the D… and PRB-… codes (generated)
-- [31 Pending items](31-pending-items.md): what is open and the findings of this documentation (generated + manual)
 - [32 Roadmap](32-roadmap.md): what comes next, in milestones
 
 ## Optional

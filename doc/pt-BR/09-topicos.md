@@ -229,6 +229,8 @@ A fila FIFO não duplica publicações repetidas dentro de uma **janela** (`fifo
 - **Escopo: o grupo.** Quem confere é o primário do grupo. A mesma chave em grupos diferentes **não** é duplicata.
 - **Duplicata:** não cria mensagem; responde sucesso com o `id` da original e `duplicate: true`. A janela conta a partir do instante do ID da original. Duas publicações simultâneas com a mesma chave são serializadas.
 - **Ack é exclusão lógica:** para a deduplicação valer pela janela **inteira**, o ack **não apaga a linha**: grava `deleteAt` (`instante do ID + janela`) e apaga só o **corpo** e os metadados de entrega. A linha curta é replicada pelos mesmos caminhos e **varrida** quando `deleteAt` passa (`retention.sweep.interval`). Essas linhas ficam fora de todas as listas e contagens.
+- **Memória das chaves:** o primário guarda em memória até `fifo.dedup.index.max-entries` chaves da janela por tópico (padrão 1.000.000). Acima disso a chave nova não entra na memória e, até a janela dela passar, uma chave que a memória não tem é procurada nas mensagens do tópico (as da memória e o banco, pelo índice de grupo e chave, onde também estão as linhas curtas). Nada é recusado e nenhuma chave é esquecida: só a consulta fica mais cara (D89).
+- **Reinício completo:** a restauração das vidas leva também as linhas curtas que ainda não passaram do `deleteAt`, então a chave de uma mensagem confirmada antes do reinício continua deduplicando ([07-cluster.md](07-cluster.md), seção 10.6).
 
 > ⚠️ **Cuidado com a chave padrão:** duas mensagens legítimas e **idênticas** no mesmo grupo, dentro da janela, viram uma só, em silêncio. Quem precisa de mensagens iguais em sequência deve enviar um `deduplicationId` próprio.
 

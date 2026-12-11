@@ -11,7 +11,7 @@ fontes: [crates/taba-node/src/http/backup.rs, crates/taba-node/src/http/operatio
 
 > Convenções comuns: [15-api-visao-geral.md](15-api-visao-geral.md). O significado das métricas e condições: [13-observabilidade.md](13-observabilidade.md). O que fazer diante delas: [23-operacao.md](23-operacao.md).
 
-**Porta:** `operations.port` (padrão **9090**, sempre aberta). **Autenticação: nenhuma**; a proteção é de rede (porta própria, `operations.allowed-ips`). IP fora da lista: `403 ops.ip-not-allowed`. Essas rotas existem **só** nesta porta, com duas exceções que a porta de cliente também serve: `/health/live` e `/health/ready` (sem token) e `/metrics` (qualquer token válido, [16-api-cliente.md](16-api-cliente.md)).
+**Porta:** `operations.port` (padrão **9090**, sempre aberta). **Autenticação: nenhuma**; a proteção é de rede (porta própria, `operations.allowed-ips`). IP fora da lista: `403 ops.ip-not-allowed`, menos em `/health/live` e `/health/ready`, que ficam fora do filtro (D76). Essas rotas existem **só** nesta porta, com duas exceções que a porta de cliente também serve: `/health/live` e `/health/ready` (sem token) e `/metrics` (qualquer token válido, [16-api-cliente.md](16-api-cliente.md)).
 
 > **Quem usa esta API.** Os coletores e o orquestrador **dentro** da infraestrutura: Prometheus, Telegraf, as sondas do Kubernetes, o balanceador. O `taba-cli` e qualquer cliente que viva fora dela nunca a chamam: usam a API de cliente, que traz a mesma informação atrás de um token (`/stats/topics*`, `/cluster/status`, `/nodes/{nodeId}/…`).
 
@@ -217,7 +217,7 @@ taba-cli drain status -o json     # ou GET http://nó:9090/node/drain
 
 Verificado num cluster de 3 nós: `drain start` levou o nó a `drained` em ~4 s e `/health/ready` passou a `503`; `drain cancel` o devolveu como nó novo, e em ~20 s o cluster voltou a **3 ativos, sem condições**.
 
-> Enquanto em drain, o nó **recusa toda chamada de cliente** (inclusive ack): repassa a outro nó ou, sem outro, `503 cluster.node-draining` (PRB-005). Pendência **D75:** drain pedido pela API que estoura `drain.timeout` fica `draining` até alguém chamar `DELETE`. **D77:** o `Retry-After` do `503` do drain é fixo em 5 s.
+> Enquanto em drain, o nó **recusa toda chamada de cliente** (inclusive ack): repassa a outro nó ou, sem outro, `503 cluster.node-draining` (D75.1). Um drain pedido pela API que estoura `drain.timeout` volta sozinho a `active` (D75). O `Retry-After` do `503` do drain é fixo em 5 s (D77).
 
 ## Backup em S3
 

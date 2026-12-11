@@ -791,3 +791,41 @@ async fn asking_whether_a_message_is_in_memory_does_not_hold_the_map_of_topics_w
     asking.join().unwrap();
     dropping.join().unwrap();
 }
+
+/// UC: UC-ACK-006, UC-VIS-007
+#[tokio::test]
+async fn the_registration_of_an_ack_or_a_visibility_refuses_a_message_past_its_ttl_before_the_sweep()
+ {
+    // PRB-068: the cluster path checks the message on the owner without settling the queue first; a message past its
+    // `ttl` is gone for the client even if the sweep has not deleted it yet.
+    let c = clustered();
+    c.h.topics
+        .create(CreateTopic {
+            stream: Default::default(),
+            ttl: Some(60),
+            ..queue("orders")
+        })
+        .await
+        .unwrap();
+    let id = c.publish("orders", "1", true);
+    c.h.messages
+        .apply_visibility(
+            "orders",
+            &id,
+            c.h.clock.now_millis() + 600_000,
+            Some((1, "tok")),
+        )
+        .unwrap();
+    let check = |kind, token: &str| c.h.messages.check_visibility("orders", &id, kind, token);
+    assert!(check(VisibilityCheck::Receipt, "tok").is_ok());
+
+    c.h.clock.advance(Duration::from_secs(61));
+    assert_eq!(
+        check(VisibilityCheck::Receipt, "tok").unwrap_err().code,
+        ErrorCode::MessageNotFound
+    );
+    assert_eq!(
+        check(VisibilityCheck::Delivery, "x").unwrap_err().code,
+        ErrorCode::MessageNotFound
+    );
+}

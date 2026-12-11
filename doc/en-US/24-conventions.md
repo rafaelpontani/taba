@@ -24,7 +24,7 @@ sources: [AGENTS.md, Cargo.toml, crates/taba-node/src, crates/taba-node/tests, .
 ## Documentation in several languages
 
 - Each language lives in its own folder, `doc/<language>/` (today `pt-BR` and `en-US`), with the **same files**: the number prefix (`NN-`) is the identity of the document, and the rest of the name is in the language of the folder (`22-configuracao.md` in `pt-BR`, `22-configuration.md` in `en-US`). `README.md`, `llms.txt` and the `scripts/` follow the same rule.
-- **Every change to the documentation must be applied to all the language folders** in the same change: the content, the metadata (`verified-on` / `verificado-em`), the "Sources and evidence" section and the links. A folder that falls behind makes the documentation contradict itself. If you do not speak a language, change the others anyway and mark the gap in [31-pending-items.md](31-pending-items.md) (a `PRB-NNN` naming the file) instead of leaving it silent.
+- **Every change to the documentation must be applied to all the language folders** in the same change: the content, the metadata (`verified-on` / `verificado-em`), the "Sources and evidence" section and the links. A folder that falls behind makes the documentation contradict itself. If you do not speak a language, change the others anyway and mark the gap in the [roadmap](32-roadmap.md) (a `PRB-NNN` naming the file) instead of leaving it silent.
 - What is **identifier or example output** stays as it is in all languages: routes, keys, error codes, JSON fields, `UC-…` codes and what the server returns today (the `message` of an error and the log text, in English).
 - The generated files (`26a`, `26b`, `30`, `31`) are produced per language by the scripts of each folder; edit the source, not the output.
 - To add a language: copy a complete folder to `doc/<language>/`, translate it, add it to the table of [`doc/README.md`](../README.md) and to the diagram translation tables ([Diagram index](#diagram-index)).
@@ -127,18 +127,19 @@ docker/validate.sh                                    # end-to-end validation (�
 In the **same change** as the code:
 
 1. **Fix the technical `.md`** when the code decided something the document did not say or contradicts it. The design lives in the documents, and the code is checked against them. **In all the language folders.**
-2. **Firm decision** → [30-decisions.md](30-decisions.md) (in the original design documents: `08a`); **question** or **problem** → [31-pending-items.md](31-pending-items.md) (`08b`).
+2. **Firm decision** → [30-decisions.md](30-decisions.md) (in the original design documents: `08a`); **limit** → the technical `.md` itself, in its limits section; **future work** or a **design choice** still to make → [roadmap](32-roadmap.md) (below).
 3. New or changed **use cases** go in as a card (`### UC-XXX-NNN`) in [26a](26a-implemented-use-cases.md) (with a test) or [26b](26b-planned-use-cases.md) (without one), in both languages, and each test cites them with `/// UC:`. A case without a test stays in 26b, with the reason in the card itself. `cargo test --test uc_coverage` checks the cited codes.
 4. A **new module** goes in the map of [04-architecture.md](04-architecture.md), and its `mod.rs` starts with `//!`.
 5. **New parameter**: table, `Config`, [22-configuration.md](22-configuration.md). **New error**: catalogue, [19-errors-and-limits.md](19-errors-and-limits.md), test.
 
-### Pending items and problems found
+### What stays open
 
-Every implementation that finds something open records it **in the same change**:
+Every implementation that finds something open records it **in the same change**, with no loose notes:
 
-- **Design question** (the document does not define it, or there are two ways out): next free `D` question, with a proposal. When decided, it goes to the decisions.
-- **Logic problem, risk or limit** (a behavior that is incomplete, risky or has a known limit): next `PRB-NNN`, stating the **effect** and the **proposal**; if a `D` question resolves it, it goes inside it ("Linked problem"). When resolved, it goes to the "resolved problems" with the date.
-- In [31-pending-items.md](31-pending-items.md): what **does not depend on anything** in section 1; what depends on another question, problem or step, in section 2 with "Depends on".
+- **Bug** (a wrong behaviour a test can show): an event-driven test that reproduces it, and the fix; what it decided goes to the decisions. If the test passes, it was not a bug: the test stays as proof.
+- **Limit** of a feature (a behaviour that stays as it is): written in its technical document, in the limits section.
+- **Future work** (improvement, measurement, calibration) or a **design choice** still to make: a task in the [roadmap](32-roadmap.md), with the next free code (`PRB-NNN` for a problem or limit with a proposal, `D…` for a design choice), the effect and the proposal. When done, it leaves the roadmap: the decision goes to [30-decisions.md](30-decisions.md) (a `PRB` to the "resolved problems") and to the technical document.
+- The next free codes follow the highest already used in 30 and in the roadmap; `D217` and `PRB-108` are taken by plans still in development.
 - **The codes (`D…`, `PRB-…`, `UC-…`) are never reused.**
 
 ## Use cases
@@ -256,5 +257,5 @@ The documentation is also published as a site, **[rafaelpontani.github.io/taba](
 
 ## Sources and evidence
 
-- `AGENTS.md` (the rules for code, language, end of implementation, pending items, use cases and diagrams), `Cargo.toml` (`dev` profile), `.releaserc.json`, `18-estrutura-codigo.md` (17.3 to 17.7), `doc/diagrams/scripts/`, `site/` (`.vitepress/sections.mts`, `.vitepress/markdown.mts`, `scripts/check-examples.mjs`), `connectors/examples/run.sh`.
+- `AGENTS.md` (the rules for code, language, end of implementation, what stays open, use cases and diagrams), `Cargo.toml` (`dev` profile), `.releaserc.json`, `18-estrutura-codigo.md` (17.3 to 17.7), `doc/diagrams/scripts/`, `site/` (`.vitepress/sections.mts`, `.vitepress/markdown.mts`, `scripts/check-examples.mjs`), `connectors/examples/run.sh`.
 - Use cases: UC-CFG (parameter table read), UC-CNV (errors and statuses); see [26a](26a-implemented-use-cases.md).

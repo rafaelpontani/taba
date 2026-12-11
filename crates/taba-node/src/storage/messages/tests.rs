@@ -802,3 +802,41 @@ fn the_end_of_a_group_is_read_by_an_index_in_id_order() {
     assert!(plan.contains("messages_group"), "plan: {plan}");
     assert!(!plan.contains("TEMP B-TREE"), "plan: {plan}");
 }
+
+/// UC: UC-TOP-059
+#[test]
+fn a_topic_named_like_a_reserved_windows_device_has_a_folder() {
+    // D80: `con`, `nul`, `com1`... cannot be folders on Windows; there the folder gets the mark `~_`, which no topic
+    // name can produce, and the name comes back from it.
+    let tmp = tempfile::tempdir().unwrap();
+    let store = store(tmp.path());
+    let names = ["con", "nul", "com1", "lpt9", "aux", "prn"];
+    for name in names {
+        store.put(name, &meta("a"), name.as_bytes()).unwrap();
+        store.flush_writes();
+        assert_eq!(store.body(name, "a").unwrap(), name.as_bytes(), "{name}");
+        assert!(
+            tmp.path()
+                .join(dir_name(name))
+                .join(TOPIC_DB_FILE)
+                .is_file(),
+            "{name}: the database is in the topic's own folder"
+        );
+    }
+    let mut on_disk = store.topics_on_disk().unwrap();
+    on_disk.sort();
+    let mut expected = names.to_vec();
+    expected.sort();
+    assert_eq!(on_disk, expected);
+    assert_eq!(dir_name("Con"), "~con", "a capital already avoids the name");
+    if cfg!(windows) {
+        assert_eq!(dir_name("con"), "~_con");
+    } else {
+        assert_eq!(
+            dir_name("con"),
+            "con",
+            "the folders of other systems do not change"
+        );
+    }
+    assert_eq!(topic_of_dir("~_con").as_deref(), Some("con"));
+}

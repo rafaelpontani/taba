@@ -1250,3 +1250,62 @@ async fn only_the_lowest_node_id_among_the_healthy_coordinates_the_exclusion() {
     );
     cluster.shutdown().await;
 }
+
+async fn prune(node: &TestNode, topic: &str) -> reqwest::Response {
+    node.client
+        .delete(node.client_url(&format!("/topics/{topic}/messages")))
+        .send()
+        .await
+        .expect("request")
+}
+
+/// A prune with a node synchronizing answers success and leaves no message of before it on any node: the
+/// synchronizing node empties what it has and, at the end of the synchronization, removes again what the blocks
+/// and the events it replays bring back from before the prune. A message published after the prune stays (PRB-058).
+/// UC: UC-SIN-033
+#[tokio::test]
+async fn a_prune_during_a_synchronization_succeeds_and_nothing_from_before_it_comes_back() {
+    let mut cluster = TestCluster::start(2).await;
+    let mut before = queue_with_messages(&cluster, 4).await;
+    let third = start_isolated(&mut cluster, &[]).await;
+    let gate = pause_sync(&cluster, third, "replay");
+    wait_phase(cluster.node(third), "replay").await;
+    // Published while node 3 synchronizes: it records them as events, to replay.
+    for n in 0..4 {
+        before.push(publish(cluster.node(1 + n % 2), "orders", json!({"late": n})).await);
+    }
+
+    // Time passes between the publications, the prune and the next publication.
+    cluster.clock.advance(Duration::from_millis(1));
+    let pruned = prune(cluster.node(1), "orders").await;
+    assert_eq!(pruned.status(), 200, "{:?}", pruned.text().await);
+    cluster.clock.advance(Duration::from_millis(1));
+    let after = publish(cluster.node(1), "orders", json!({"after": true})).await;
+    let log = events();
+    let mark = log.cursor();
+    gate.add_permits(1);
+    log.wait_after(
+        mark,
+        "taba.sync.prune_applied",
+        &[("node", &cluster.node_id(third))],
+    )
+    .await;
+    wait_joined(cluster.node(third)).await;
+    for number in 1..=third {
+        let messages = messages_of(cluster.node(number));
+        let left: Vec<&String> = before
+            .iter()
+            .filter(|id| messages.message_info("orders", id).unwrap().is_some())
+            .collect();
+        assert!(
+            left.is_empty(),
+            "node {number} still has {left:?} after the prune"
+        );
+    }
+    let messages = messages_of(cluster.node(third));
+    assert!(
+        messages.message_info("orders", &after).unwrap().is_some(),
+        "the message published after the prune stays"
+    );
+    cluster.shutdown().await;
+}

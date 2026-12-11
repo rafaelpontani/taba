@@ -92,6 +92,10 @@ impl Recovery {
             self.count(&RECOVER_MESSAGES, ("taba.outcome", "discarded"), total);
             return Ok(Response::Recovered(RecoverResult::new(total as u64)));
         }
+        // The FIFO's short rows are the deduplication window of messages already acknowledged: they are not checked
+        // against the dead (an acknowledged message is dead by definition) and go to the owners as they are (PRB-067).
+        let (short_rows, records): (Vec<_>, Vec<_>) =
+            records.into_iter().partition(|r| r.delete_at_ms.is_some());
         // First source: this node's own log.
         let messages = self.messages.clone();
         let name = topic.clone();
@@ -106,11 +110,12 @@ impl Recovery {
         // The other sources: the other nodes and S3.
         let ids: Vec<String> = alive.iter().map(|r| r.id.clone()).collect();
         let dead = self.dead_elsewhere(&topic, &ids).await;
-        let survivors: Vec<MessageRecord> = alive
+        let mut survivors: Vec<MessageRecord> = alive
             .into_iter()
             .filter(|r| !dead.contains(&r.id))
             .collect();
-        let discarded = total - survivors.len();
+        let discarded = total - short_rows.len() - survivors.len();
+        survivors.extend(short_rows);
         self.count(&RECOVER_MESSAGES, ("taba.outcome", "discarded"), discarded);
         if survivors.is_empty() {
             return Ok(Response::Recovered(RecoverResult::new(total as u64)));
@@ -419,24 +424,26 @@ impl Recovery {
         let Ok(Ok((topic_id, rows))) = rows else {
             return;
         };
-        // The FIFO's short rows only serve deduplication: they have no body and are not messages to restore.
-        let ids: Vec<String> = rows
+        // The FIFO's short rows go too: they have no body and are not messages to restore, but they carry the
+        // deduplication window of the acknowledged ones (PRB-067). One whose `deleteAt` passed is dropped by the primary.
+        let ids: Vec<(String, Option<u64>)> = rows
             .into_iter()
-            .filter(|row| row.delete_at_ms.is_none())
-            .map(|row| row.id)
+            .map(|row| (row.id, row.delete_at_ms))
             .collect();
         for window in ids.chunks(self.max_items) {
             let mut by_owner: BTreeMap<String, (Member, Vec<MessageRecord>)> = BTreeMap::new();
-            for id in window {
-                let (messages, life, name, id) = (
+            for (id, delete_at_ms) in window {
+                let (messages, life, name, id, delete_at_ms) = (
                     self.messages.clone(),
                     store.clone(),
                     topic.to_owned(),
                     id.clone(),
+                    *delete_at_ms,
                 );
-                let found =
-                    tokio::task::spawn_blocking(move || messages.life_message(&life, &name, &id))
-                        .await;
+                let found = tokio::task::spawn_blocking(move || {
+                    messages.life_message(&life, &name, &id, delete_at_ms)
+                })
+                .await;
                 let Ok(Ok(Some(found))) = found else {
                     continue;
                 };
@@ -459,7 +466,10 @@ impl Recovery {
                     .entry(primary.node_id.clone())
                     .or_insert_with(|| (primary, Vec::new()))
                     .1
-                    .push(MessageRecord::from_stored(topic, found.meta, found.body));
+                    .push(MessageRecord {
+                        delete_at_ms: found.delete_at_ms,
+                        ..MessageRecord::from_stored(topic, found.meta, found.body)
+                    });
             }
             for (owner, records) in by_owner.into_values() {
                 let sent = records.len();

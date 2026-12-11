@@ -11,7 +11,7 @@ sources: [crates/taba-node/src/http/backup.rs, crates/taba-node/src/http/operati
 
 > Common conventions: [15-api-overview.md](15-api-overview.md). The meaning of the metrics and conditions: [13-observability.md](13-observability.md). What to do about them: [23-operations.md](23-operations.md).
 
-**Port:** `operations.port` (default **9090**, always open). **Authentication: none**; protection is by network (own port, `operations.allowed-ips`). IP outside the list: `403 ops.ip-not-allowed`. These routes exist **only** on this port, with two exceptions that the client port also serves: `/health/live` and `/health/ready` (no token) and `/metrics` (any valid token, [16-client-api.md](16-client-api.md)).
+**Port:** `operations.port` (default **9090**, always open). **Authentication: none**; protection is by network (own port, `operations.allowed-ips`). IP outside the list: `403 ops.ip-not-allowed`, except on `/health/live` and `/health/ready`, which stay out of the filter (D76). These routes exist **only** on this port, with two exceptions that the client port also serves: `/health/live` and `/health/ready` (no token) and `/metrics` (any valid token, [16-client-api.md](16-client-api.md)).
 
 > **Who uses this API.** The collectors and the orchestrator **inside** the infrastructure: Prometheus, Telegraf, the probes of Kubernetes, the load balancer. `taba-cli` and any client that lives outside it never call it: they use the client API, which has the same information behind a token (`/stats/topics*`, `/cluster/status`, `/nodes/{nodeId}/…`).
 
@@ -217,7 +217,7 @@ taba-cli drain status -o json     # or GET http://node:9090/node/drain
 
 Verified on a 3-node cluster: `drain start` took the node to `drained` in ~4 s and `/health/ready` became `503`; `drain cancel` returned it as a new node, and in ~20 s the cluster went back to **3 active, no conditions**.
 
-> While in drain, the node **refuses every client call** (including ack): it forwards to another node or, with no other, `503 cluster.node-draining` (PRB-005). Pending item **D75:** a drain requested through the API that exceeds `drain.timeout` stays `draining` until someone calls `DELETE`. **D77:** the `Retry-After` of the drain `503` is fixed at 5 s.
+> While in drain, the node **refuses every client call** (including ack): it forwards to another node or, with no other, `503 cluster.node-draining` (D75.1). A drain requested through the API that exceeds `drain.timeout` goes back to `active` by itself (D75). The `Retry-After` of the drain `503` is fixed at 5 s (D77).
 
 ## S3 backup
 

@@ -1,6 +1,7 @@
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::*;
+use crate::core::clock::ManualClock;
 
 const TTL: Duration = Duration::from_secs(30);
 
@@ -18,7 +19,11 @@ fn member(id: &str) -> Member {
 }
 
 fn alone(id: &str) -> Membership {
-    let membership = Membership::new(TTL, 16);
+    alone_with(id, Arc::new(ManualClock::at_doc_epoch()))
+}
+
+fn alone_with(id: &str, clock: Arc<ManualClock>) -> Membership {
+    let membership = Membership::new(TTL, 16).with_clock(clock);
     membership.install(MemberTable {
         version: 1,
         members: vec![member(id)],
@@ -33,7 +38,7 @@ fn a_node_without_the_table_cannot_register_anything() {
     assert_eq!(membership.table(), None);
     assert!(membership.ring().is_empty());
     assert_eq!(
-        membership.register("op1", Change::Add(member("b")), at(0)),
+        membership.register("op1", Change::Add(member("b"))),
         Err(MembershipError::NoTable)
     );
 }
@@ -43,7 +48,7 @@ fn a_node_without_the_table_cannot_register_anything() {
 fn register_leaves_the_change_pending_and_commit_makes_it_effective() {
     let membership = alone("a");
     membership
-        .register("op1", Change::Add(member("bb")), at(0))
+        .register("op1", Change::Add(member("bb")))
         .unwrap();
     let table = membership.table().unwrap();
     assert_eq!(
@@ -64,7 +69,7 @@ fn register_leaves_the_change_pending_and_commit_makes_it_effective() {
         ["a", "bb"]
     );
     assert!(membership.is_member("bb"));
-    assert!(!membership.has_pending(at(1)));
+    assert!(!membership.has_pending());
 }
 
 /// UC: UC-ING-014
@@ -72,10 +77,10 @@ fn register_leaves_the_change_pending_and_commit_makes_it_effective() {
 fn all_three_phases_are_idempotent_by_operation_id() {
     let membership = alone("a");
     membership
-        .register("op1", Change::Add(member("bb")), at(0))
+        .register("op1", Change::Add(member("bb")))
         .unwrap();
     membership
-        .register("op1", Change::Add(member("bb")), at(1))
+        .register("op1", Change::Add(member("bb")))
         .unwrap();
     membership.commit("op1", at(2)).unwrap();
     let again = membership.commit("op1", at(3)).unwrap();
@@ -85,15 +90,15 @@ fn all_three_phases_are_idempotent_by_operation_id() {
     );
     // A register repeated after the commit also does nothing.
     membership
-        .register("op1", Change::Add(member("bb")), at(4))
+        .register("op1", Change::Add(member("bb")))
         .unwrap();
     assert_eq!(membership.version(), Some(2));
 
     membership
-        .register("op2", Change::Add(member("ccc")), at(5))
+        .register("op2", Change::Add(member("ccc")))
         .unwrap();
-    membership.rollback("op2", at(6)).unwrap();
-    membership.rollback("op2", at(7)).unwrap();
+    membership.rollback("op2").unwrap();
+    membership.rollback("op2").unwrap();
     assert!(!membership.is_member("ccc"));
 }
 
@@ -102,15 +107,15 @@ fn all_three_phases_are_idempotent_by_operation_id() {
 fn a_second_change_while_one_is_pending_is_a_conflict() {
     let membership = alone("a");
     membership
-        .register("op1", Change::Add(member("bb")), at(0))
+        .register("op1", Change::Add(member("bb")))
         .unwrap();
     assert!(matches!(
-        membership.register("op2", Change::Add(member("ccc")), at(1)),
+        membership.register("op2", Change::Add(member("ccc"))),
         Err(MembershipError::Conflict(_))
     ));
     membership.commit("op1", at(2)).unwrap();
     membership
-        .register("op2", Change::Add(member("ccc")), at(3))
+        .register("op2", Change::Add(member("ccc")))
         .unwrap();
 }
 
@@ -123,19 +128,22 @@ fn commit_and_rollback_of_an_unknown_operation_are_unknown() {
         Err(MembershipError::UnknownOperation)
     );
     assert_eq!(
-        membership.rollback("never-arrived", at(0)),
+        membership.rollback("never-arrived"),
         Err(MembershipError::UnknownOperation)
     );
 }
 
 #[test]
 fn a_pending_change_expires_after_the_pending_ttl() {
-    let membership = alone("a");
+    let clock = Arc::new(ManualClock::at_doc_epoch());
+    let membership = alone_with("a", clock.clone());
     membership
-        .register("op1", Change::Add(member("bb")), at(0))
+        .register("op1", Change::Add(member("bb")))
         .unwrap();
-    assert!(membership.has_pending(at(29)));
-    assert!(!membership.has_pending(at(30)));
+    clock.advance(TTL - Duration::from_secs(1));
+    assert!(membership.has_pending());
+    clock.advance(Duration::from_secs(1));
+    assert!(!membership.has_pending());
     assert_eq!(
         membership.commit("op1", at(31)),
         Err(MembershipError::UnknownOperation),
@@ -143,7 +151,7 @@ fn a_pending_change_expires_after_the_pending_ttl() {
     );
     // The place is free for another change.
     membership
-        .register("op2", Change::Add(member("ccc")), at(31))
+        .register("op2", Change::Add(member("ccc")))
         .unwrap();
 }
 
@@ -151,18 +159,18 @@ fn a_pending_change_expires_after_the_pending_ttl() {
 fn there_is_no_rollback_after_commit_and_no_commit_after_rollback() {
     let membership = alone("a");
     membership
-        .register("op1", Change::Add(member("bb")), at(0))
+        .register("op1", Change::Add(member("bb")))
         .unwrap();
     membership.commit("op1", at(1)).unwrap();
     assert!(matches!(
-        membership.rollback("op1", at(2)),
+        membership.rollback("op1"),
         Err(MembershipError::Conflict(_))
     ));
 
     membership
-        .register("op2", Change::Add(member("ccc")), at(3))
+        .register("op2", Change::Add(member("ccc")))
         .unwrap();
-    membership.rollback("op2", at(4)).unwrap();
+    membership.rollback("op2").unwrap();
     assert!(matches!(
         membership.commit("op2", at(5)),
         Err(MembershipError::Conflict(_))
@@ -173,7 +181,7 @@ fn there_is_no_rollback_after_commit_and_no_commit_after_rollback() {
 fn adding_a_member_twice_or_removing_a_stranger_is_a_conflict() {
     let membership = alone("a");
     assert!(matches!(
-        membership.register("op1", Change::Add(member("a")), at(0)),
+        membership.register("op1", Change::Add(member("a"))),
         Err(MembershipError::Conflict(_))
     ));
     assert!(matches!(
@@ -181,13 +189,12 @@ fn adding_a_member_twice_or_removing_a_stranger_is_a_conflict() {
             "op2",
             Change::Remove {
                 node_id: "x".into()
-            },
-            at(0)
+            }
         ),
         Err(MembershipError::Conflict(_))
     ));
     assert!(
-        !membership.has_pending(at(0)),
+        !membership.has_pending(),
         "the refused one leaves nothing pending"
     );
 }
@@ -198,7 +205,7 @@ fn the_ring_follows_the_table() {
     let membership = alone("a");
     assert_eq!(membership.ring().node_count(), 1);
     membership
-        .register("op1", Change::Add(member("bb")), at(0))
+        .register("op1", Change::Add(member("bb")))
         .unwrap();
     assert_eq!(
         membership.ring().node_count(),
@@ -214,7 +221,6 @@ fn the_ring_follows_the_table() {
             Change::Remove {
                 node_id: "bb".into(),
             },
-            at(2),
         )
         .unwrap();
     membership.commit("op2", at(3)).unwrap();
@@ -237,17 +243,17 @@ fn the_memory_of_finished_operations_is_bounded() {
     for n in 0..(FINISHED_MEMORY + 10) {
         let id = format!("op{n}");
         membership
-            .register(&id, Change::Add(member(&format!("n{n}"))), at(0))
+            .register(&id, Change::Add(member(&format!("n{n}"))))
             .unwrap();
-        membership.rollback(&id, at(0)).unwrap();
+        membership.rollback(&id).unwrap();
     }
     assert_eq!(
-        membership.rollback("op0", at(0)),
+        membership.rollback("op0"),
         Err(MembershipError::UnknownOperation),
         "the oldest were forgotten"
     );
     membership
-        .rollback(&format!("op{}", FINISHED_MEMORY + 9), at(0))
+        .rollback(&format!("op{}", FINISHED_MEMORY + 9))
         .unwrap();
 }
 
@@ -257,21 +263,21 @@ fn a_coordinator_yields_to_an_older_registration_and_never_to_a_newer_one() {
     let membership = alone("a");
     // This node coordinates operation "op5".
     membership
-        .register_coordinating("op5", Change::Add(member("x")), at(0))
+        .register_coordinating("op5", Change::Add(member("x")))
         .unwrap();
     // A newer one arriving from another coordinator waits (conflict).
     assert!(matches!(
-        membership.register("op7", Change::Add(member("y")), at(0)),
+        membership.register("op7", Change::Add(member("y"))),
         Err(MembershipError::Conflict(_))
     ));
     assert!(membership.is_pending("op5"));
     // An older one displaces the one this node coordinates, which is recorded as undone.
     membership
-        .register("op3", Change::Add(member("z")), at(0))
+        .register("op3", Change::Add(member("z")))
         .unwrap();
     assert!(!membership.is_pending("op5"));
     assert!(membership.is_pending("op3"));
-    assert_eq!(membership.rollback("op5", at(0)), Ok(()));
+    assert_eq!(membership.rollback("op5"), Ok(()));
 }
 
 /// UC: UC-CNC-009
@@ -279,11 +285,11 @@ fn a_coordinator_yields_to_an_older_registration_and_never_to_a_newer_one() {
 fn a_registration_held_for_another_coordinator_is_never_displaced() {
     let membership = alone("a");
     membership
-        .register("op5", Change::Add(member("x")), at(0))
+        .register("op5", Change::Add(member("x")))
         .unwrap();
     // Even an older one waits: whoever received it as a participant already confirmed to the other.
     assert!(matches!(
-        membership.register("op3", Change::Add(member("z")), at(0)),
+        membership.register("op3", Change::Add(member("z"))),
         Err(MembershipError::Conflict(_))
     ));
     assert!(membership.is_pending("op5"));
@@ -360,11 +366,10 @@ fn an_exclusion_and_an_entry_that_cross_follow_the_same_rule_in_both_directions(
             Change::Exclude {
                 node_id: "b".into(),
             },
-            at(0),
         )
         .unwrap();
     membership
-        .register("op3", Change::Add(member("c")), at(0))
+        .register("op3", Change::Add(member("c")))
         .unwrap();
     assert!(!membership.is_pending("op5"));
     assert!(membership.is_pending("op3"));
@@ -373,15 +378,14 @@ fn an_exclusion_and_an_entry_that_cross_follow_the_same_rule_in_both_directions(
     // older one (op3) displaces it.
     let membership = two_members("a", "b");
     membership
-        .register_coordinating("op5", Change::Add(member("c")), at(0))
+        .register_coordinating("op5", Change::Add(member("c")))
         .unwrap();
     assert!(matches!(
         membership.register(
             "op7",
             Change::Exclude {
                 node_id: "b".into()
-            },
-            at(0)
+            }
         ),
         Err(MembershipError::Conflict(_))
     ));
@@ -392,7 +396,6 @@ fn an_exclusion_and_an_entry_that_cross_follow_the_same_rule_in_both_directions(
             Change::Exclude {
                 node_id: "b".into(),
             },
-            at(0),
         )
         .unwrap();
     assert!(!membership.is_pending("op5"));
@@ -419,7 +422,6 @@ fn the_excluded_nodes_kept_for_the_reunion_are_the_last_64_and_leave_when_back_i
                 Change::Exclude {
                     node_id: id.clone(),
                 },
-                at(0),
             )
             .unwrap();
         membership.commit(&operation, at(0)).unwrap();
@@ -496,12 +498,12 @@ fn a_change_told_by_the_channel_is_applied_without_the_pending_one_and_the_late_
 fn a_change_told_by_the_channel_clears_the_pending_one_it_stands_for() {
     let membership = alone("a");
     membership
-        .register("op1", Change::Add(member("bb")), at(0))
+        .register("op1", Change::Add(member("bb")))
         .unwrap();
-    assert!(membership.has_pending(at(0)));
+    assert!(membership.has_pending());
     membership.learn("op1", 2, Change::Add(member("bb")), at(1));
     assert!(
-        !membership.has_pending(at(1)),
+        !membership.has_pending(),
         "the register became the effected change"
     );
     assert_eq!(membership.table().unwrap().version, 2);
@@ -559,7 +561,7 @@ fn a_change_ahead_of_the_next_version_waits_for_the_ones_before_it() {
     membership.learn("op3", 4, Change::Add(member("dd")), at(1));
     membership.learn("op2", 3, Change::Add(member("cc")), at(1));
     membership
-        .register("op1", Change::Add(member("bb")), at(1))
+        .register("op1", Change::Add(member("bb")))
         .unwrap();
     membership.commit("op1", at(2)).unwrap();
     assert_eq!(membership.table().unwrap().version, 2);
@@ -649,29 +651,32 @@ fn the_freezing_of_a_node_learned_by_the_membership_frame_counts_from_the_instan
 /// UC: UC-CLR-002
 #[test]
 fn a_registration_without_commit_or_rollback_expires_and_each_phase_repeats_by_its_operation_id() {
-    let membership = alone("a");
+    let clock = Arc::new(ManualClock::at_doc_epoch());
+    let membership = alone_with("a", clock.clone());
     // Each phase repeated with the same `operationId` answers the same and changes nothing more.
     membership
-        .register("op1", Change::Add(member("bb")), at(0))
+        .register("op1", Change::Add(member("bb")))
         .unwrap();
     membership
-        .register("op1", Change::Add(member("bb")), at(1))
+        .register("op1", Change::Add(member("bb")))
         .unwrap();
     let committed = membership.commit("op1", at(2)).unwrap();
     assert_eq!(membership.commit("op1", at(3)).unwrap(), committed);
     membership
-        .register("op2", Change::Add(member("ccc")), at(4))
+        .register("op2", Change::Add(member("ccc")))
         .unwrap();
-    membership.rollback("op2", at(5)).unwrap();
-    membership.rollback("op2", at(6)).unwrap();
+    membership.rollback("op2").unwrap();
+    membership.rollback("op2").unwrap();
     assert_eq!(membership.version(), Some(committed.version));
 
     // Neither commit nor rollback: after the TTL the operation is unknown.
     membership
-        .register("op3", Change::Add(member("dddd")), at(10))
+        .register("op3", Change::Add(member("dddd")))
         .unwrap();
-    assert!(membership.has_pending(at(10) + TTL - Duration::from_secs(1)));
-    assert!(!membership.has_pending(at(10) + TTL));
+    clock.advance(TTL - Duration::from_secs(1));
+    assert!(membership.has_pending());
+    clock.advance(Duration::from_secs(1));
+    assert!(!membership.has_pending());
     assert_eq!(
         membership.commit("op3", at(10) + TTL),
         Err(MembershipError::UnknownOperation)
@@ -697,7 +702,6 @@ fn a_node_excluded_while_it_synchronizes_is_not_frozen_and_an_active_one_is() {
                 Change::Exclude {
                     node_id: node.to_owned(),
                 },
-                at(0),
             )
             .unwrap();
         membership.commit(operation, at(0)).unwrap();
@@ -720,4 +724,100 @@ fn a_node_excluded_while_it_synchronizes_is_not_frozen_and_an_active_one_is() {
         .map(|m| m.node_id)
         .collect();
     assert_eq!(left, vec!["a".to_owned()]);
+}
+
+fn ids(membership: &Membership) -> Vec<String> {
+    membership
+        .table()
+        .unwrap()
+        .members
+        .into_iter()
+        .map(|m| m.node_id)
+        .collect()
+}
+
+/// A participant that missed a change commits the next one over its old table (D244): the same version,
+/// other members. The frames of both changes then arrive and none of them applies, so the node only
+/// learns that its table diverged from what the frames say, and must fetch the table from a peer.
+/// UC: UC-CNC-016
+#[test]
+fn a_participant_that_missed_a_change_commits_the_next_over_its_old_table_and_the_frames_reveal_it()
+{
+    let coordinator = alone("a");
+    let behind = alone("a");
+    // Change 1 (add `bb`) reaches the coordinator only.
+    coordinator
+        .register_coordinating("op1", Change::Add(member("bb")))
+        .unwrap();
+    coordinator.commit("op1", at(0)).unwrap();
+    // Change 2 (add `cc`) reaches both: it fits the old table of the one behind.
+    for membership in [&coordinator, &behind] {
+        membership
+            .register("op2", Change::Add(member("cc")))
+            .unwrap();
+        membership.commit("op2", at(1)).unwrap();
+    }
+    assert_eq!(coordinator.version(), Some(3));
+    assert_eq!(behind.version(), Some(2), "one change behind");
+    assert_eq!(behind.take_divergence(), None, "nothing tells it yet");
+
+    // The frames of both changes arrive: change 1 is not ahead of its table, change 2 does not fit.
+    assert!(
+        behind
+            .learn("op1", 2, Change::Add(member("bb")), at(2))
+            .is_empty()
+    );
+    assert_eq!(
+        behind.take_divergence(),
+        Some(2),
+        "a change at a version it has, that it never applied"
+    );
+    assert!(
+        behind
+            .learn("op2", 3, Change::Add(member("cc")), at(2))
+            .is_empty()
+    );
+    assert_eq!(
+        behind.take_divergence(),
+        Some(3),
+        "a change that does not fit its table"
+    );
+    assert_ne!(ids(&behind), ids(&coordinator), "the tables differ");
+
+    // The coordinator receives the same frames and has nothing to repair.
+    assert!(
+        coordinator
+            .learn("op1", 2, Change::Add(member("bb")), at(2))
+            .is_empty()
+    );
+    assert!(
+        coordinator
+            .learn("op2", 3, Change::Add(member("cc")), at(2))
+            .is_empty()
+    );
+    assert_eq!(coordinator.take_divergence(), None);
+}
+
+/// A node that received the table at the join never applied the changes before it: their frames are not a
+/// divergence.
+/// UC: UC-CNC-016
+#[test]
+fn the_frames_of_changes_older_than_the_installed_table_are_not_a_divergence() {
+    let membership = Membership::new(TTL, 16);
+    membership.install(MemberTable {
+        version: 5,
+        members: vec![member("a"), member("bb")],
+        ..MemberTable::default()
+    });
+    assert!(
+        membership
+            .learn("op4", 5, Change::Add(member("bb")), at(0))
+            .is_empty()
+    );
+    assert!(
+        membership
+            .learn("op3", 4, Change::Add(member("a")), at(0))
+            .is_empty()
+    );
+    assert_eq!(membership.take_divergence(), None);
 }

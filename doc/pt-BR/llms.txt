@@ -82,7 +82,6 @@
 - [28 Glossário](28-glossario.md)
 - [29 Mapa mental](29-mapa-mental.md)
 - [30 Decisões](30-decisoes.md): o porquê, com os códigos D… e PRB-… (gerado)
-- [31 Pendências](31-pendencias.md): o que está em aberto e as descobertas desta documentação (gerado + manual)
 - [32 Roadmap](32-roadmap.md): o que vem a seguir, em marcos
 
 ## Optional

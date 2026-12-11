@@ -200,7 +200,7 @@ Sem diferença nos imutáveis, `recreate` é ignorado; outro valor é `400 valid
 | `429` | `rate-limit.exceeded` | — |
 | `503` | `cluster.registration-failed`, `cluster.commit-timeout`, `cluster.node-syncing`, `cluster.quorum-unavailable` | Como no `POST`. A rota é idempotente: os conectores repetem o `PUT` depois de um `503`, sem regra especial |
 
-**Limites** ([PRB-103, PRB-104, PRB-105](31-pendencias.md#declarar-um-tópico-problemas-e-limites-novos)):
+**Limites** ([PRB-103, PRB-104, PRB-105](30-decisoes.md#problemas-resolvidos-prb)):
 
 - O vazio do `recreate=if-empty` (e do `DELETE ?ifEmpty=true`) é conferido no melhor esforço: uma publicação que chega entre a contagem e a remoção se perde com o tópico.
 - Entre a remoção e a criação de uma recriação, uma publicação ou um consumo pode receber `404 topic.not-found`, e o `id` muda. Se a criação falhar depois da remoção, o tópico fica removido: repetir o `PUT` o cria.
@@ -418,7 +418,7 @@ curl -s -X DELETE localhost:8080/topics/orders/messages
 
 **`PruneResult`**: `pruneId`, `removed` (mensagens removidas, cada uma contada **uma vez**: quem é dono da mensagem a conta, as réplicas não) e `nodes` (`nodeId` e `removed` de cada um).
 
-Se algum nó falhar: `503 cluster.prune-incomplete`, com os nós na mensagem e em `details`. A fila pode ter ficado vazia só em alguns nós; **repetir a chamada é seguro**. Uma mensagem publicada enquanto o prune corre pode sobreviver a ele, e um nó que ainda está sincronizando não é coberto ([31-pendencias.md](31-pendencias.md)).
+Se algum nó falhar: `503 cluster.prune-incomplete`, com os nós na mensagem e em `details`. A fila pode ter ficado vazia só em alguns nós; **repetir a chamada é seguro**. Uma mensagem publicada enquanto o prune corre pode sobreviver a ele. Um nó que ainda está sincronizando aceita a sua parte e, ao fim da sincronização, remove de novo as mensagens anteriores ao prune que os blocos e os eventos aplicados trouxeram de volta (PRB-058); o que foi publicado depois do prune fica.
 
 Erros: `403` (`auth.forbidden` com `required: "manage"`, `auth.out-of-scope`), `404 topic.not-found`, `409 topic.wrong-type`, `429`, `503`.
 
@@ -457,7 +457,7 @@ Rotas para **qualquer token válido** (com a autenticação desligada, para todo
 | `GET /health/live`, `GET /health/ready` | **nenhum** | O mesmo `HealthResponse` da porta de operação ([17-api-operacao.md](17-api-operacao.md)). Não pedem token porque a sonda de um orquestrador não consegue enviá-lo |
 | `GET /metrics` | **qualquer token válido** (sem permissão específica; `401` sem ele) | O texto Prometheus **do nó que responde** (`Accept: application/openmetrics-text` pede OpenMetrics), como `GET /nodes/{nodeId}/metrics` dá para um nó escolhido. `404 route.not-found` com `telemetry.prometheus.enabled` desligado |
 
-> **Métricas e autenticação, por porta.** `/metrics` não tem autenticação na **porta de operação** (padrão 9090), que é a porta dos coletores **dentro** da infraestrutura: Prometheus e Telegraf raspam `:9090/metrics` sem credenciais. Na **porta de cliente** (padrão 8080, ou o valor de `api.port`) a mesma rota pede token, porque essa porta é alcançável de fora. Aponte para a porta de cliente um coletor que vive fora e dê a ele um token (`Authorization: Bearer …`); aponte para a de operação os que vivem dentro. Um nó em drain só valida o token raiz, então um token comum é recusado nesta rota enquanto o nó está em drain (PRB-069); a porta de operação não é afetada.
+> **Métricas e autenticação, por porta.** `/metrics` não tem autenticação na **porta de operação** (padrão 9090), que é a porta dos coletores **dentro** da infraestrutura: Prometheus e Telegraf raspam `:9090/metrics` sem credenciais. Na **porta de cliente** (padrão 8080, ou o valor de `api.port`) a mesma rota pede token, porque essa porta é alcançável de fora. Aponte para a porta de cliente um coletor que vive fora e dê a ele um token (`Authorization: Bearer …`); aponte para a de operação os que vivem dentro. Em drain a rota continua aceitando qualquer token válido que o nó conhece, porque descreve o próprio nó e nunca é repassada (PRB-069).
 
 ### Leituras consolidadas (`partial` e `missingNodes`)
 

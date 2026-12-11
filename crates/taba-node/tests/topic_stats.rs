@@ -608,6 +608,40 @@ async fn group_stalled_fires_when_a_fifo_head_is_delivered_too_often_without_ack
     node.shutdown().await;
 }
 
+/// UC: UC-OPS-028, UC-OPS-058
+#[tokio::test]
+async fn with_the_defaults_a_fifo_group_stuck_on_its_head_is_reported() {
+    // PRB-023: without a value the condition never fired, and a group stuck on a message nobody confirms grew in
+    // silence; by default it fires above 5 deliveries of the head (D90).
+    let node = TestNode::single().await;
+    create(
+        &node,
+        json!({ "name": "orders", "type": "queue", "fifo": true }),
+    )
+    .await;
+    publish(&node, "orders", "?groupId=customer-1", "x").await;
+    for _ in 0..5 {
+        assert!(
+            !take(&node, "orders", "maxMessages=1&visibilityTimeout=0")
+                .await
+                .is_empty()
+        );
+    }
+    let page = node.stats("/metrics/topics").await;
+    assert!(
+        !conditions(item(&page, "orders")).contains(&"group-stalled"),
+        "five deliveries still do not go over the limit"
+    );
+    assert!(
+        !take(&node, "orders", "maxMessages=1&visibilityTimeout=0")
+            .await
+            .is_empty()
+    );
+    let page = node.stats("/metrics/topics?condition=group-stalled").await;
+    assert_eq!(names(&page), ["orders"]);
+    node.shutdown().await;
+}
+
 /// UC: UC-OPS-005, UC-OPS-019
 #[tokio::test]
 async fn the_json_routes_count_in_the_ops_category_and_metrics_does_not() {

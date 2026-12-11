@@ -31,10 +31,6 @@ use crate::core::validation;
 /// the variables and the defaults.
 pub const DEFAULT_CONFIG_FILE: &str = "/etc/taba/taba.yml";
 
-/// Margin of the JSON envelope of a line of the sync streams, added to the
-/// hard limit in base64 (doc 10, `cluster.sync.stream.max-line-bytes`).
-const LINE_ENVELOPE_MARGIN: u64 = 4096;
-
 /// The root token is a secret of at least 32 characters.
 const ROOT_TOKEN_MIN_LEN: usize = 32;
 
@@ -300,8 +296,6 @@ pub struct Write {
 pub struct ClusterSync {
     pub stream_max_items: Option<u64>,
     pub stream_max_bytes: Option<u64>,
-    pub stream_max_line_bytes: Option<u64>,
-    pub stream_idle_timeout: Option<Duration>,
     pub range_size: Option<u64>,
     pub log_max_bytes: Option<u64>,
     pub timeout: Option<Duration>,
@@ -312,6 +306,9 @@ pub struct Cluster {
     pub entry_address: Option<String>,
     /// `cluster.advertise-addresses`: the IPs the node tells the others; empty, it discovers them.
     pub advertise_addresses: Vec<String>,
+    /// `cluster.outgoing.bind-advertised`: the calls to the peers go out from the first advertised IP when it
+    /// belongs to this machine (PRB-051); `false` leaves the choice to the system.
+    pub outgoing_bind_advertised: bool,
     pub first_node: bool,
     pub virtual_nodes: u32,
     pub keepalive_interval: Option<Duration>,
@@ -414,7 +411,7 @@ pub struct Retention {
 #[derive(Debug, Clone)]
 pub struct Fifo {
     pub dedup_window: Duration,
-    pub dedup_index_max_entries: Option<u64>,
+    pub dedup_index_max_entries: u64,
     pub forward_max_attempts: Option<u32>,
 }
 
@@ -479,7 +476,6 @@ fn resource_attributes(env: &dyn EnvSource) -> Vec<(String, String)> {
 #[derive(Debug, Clone)]
 pub struct Stats {
     pub topics_top_groups: u32,
-    pub topics_cache_ttl: Option<Duration>,
     pub topics_backlog_depth: Option<u64>,
     pub topics_backlog_age: Option<Duration>,
     pub topics_noisy_group_share: u32,
@@ -675,6 +671,13 @@ impl Config {
                 removed.join(", ")
             ));
         }
+        let never_used = s.set_keys_with_prefix(params::NEVER_USED);
+        if !never_used.is_empty() {
+            warnings.push(format!(
+                "parameters removed and ignored (they never had an effect): {}",
+                never_used.join(", ")
+            ));
+        }
 
         // Portas
         let ports = Ports {
@@ -833,16 +836,6 @@ impl Config {
         if write.retry_attempts == 0 {
             problems.push("write.retry.attempts must be 1 or more".into());
         }
-        if let (Some(hard), Some(line)) = (messages.hard_limit, cluster.sync.stream_max_line_bytes)
-        {
-            let needed = hard.div_ceil(3) * 4 + LINE_ENVELOPE_MARGIN;
-            if line < needed {
-                problems.push(format!(
-                    "cluster.sync.stream.max-line-bytes ({line}) must fit message.hard-limit in base64 \
-                     plus the JSON envelope (at least {needed})"
-                ));
-            }
-        }
 
         // Delivery, retention, FIFO, topics
         let delivery = delivery_config(s)?;
@@ -917,7 +910,7 @@ impl Config {
 
         let fifo = Fifo {
             dedup_window: s.get("fifo.dedup.window")?,
-            dedup_index_max_entries: s.opt("fifo.dedup.index.max-entries")?,
+            dedup_index_max_entries: s.get("fifo.dedup.index.max-entries")?,
             forward_max_attempts: s.opt("fifo.forward.max-attempts")?,
         };
 
@@ -966,7 +959,6 @@ impl Config {
         };
         let stats = Stats {
             topics_top_groups: s.get("stats.topics.top-groups")?,
-            topics_cache_ttl: s.opt("stats.topics.cache-ttl")?,
             topics_backlog_depth: s.opt("stats.topics.backlog.depth")?,
             topics_backlog_age: s.opt("stats.topics.backlog.age")?,
             topics_noisy_group_share: s.get("stats.topics.noisy-group-share")?,
@@ -1397,6 +1389,7 @@ fn cluster_config(s: &Source) -> Result<Cluster, ConfigError> {
             .opt::<List>("cluster.advertise-addresses")?
             .map(|l| l.0)
             .unwrap_or_default(),
+        outgoing_bind_advertised: s.get("cluster.outgoing.bind-advertised")?,
         first_node: s.get("cluster.first-node")?,
         virtual_nodes: s.get("ring.virtual-nodes")?,
         keepalive_interval: s.opt("cluster.channel.keepalive.interval")?,
@@ -1422,10 +1415,6 @@ fn cluster_config(s: &Source) -> Result<Cluster, ConfigError> {
             stream_max_bytes: s
                 .opt::<Bytes>("cluster.sync.stream.max-bytes")?
                 .map(|b| b.0),
-            stream_max_line_bytes: s
-                .opt::<Bytes>("cluster.sync.stream.max-line-bytes")?
-                .map(|b| b.0),
-            stream_idle_timeout: s.opt("cluster.sync.stream.idle-timeout")?,
             range_size: s.opt("cluster.sync.range.size")?,
             log_max_bytes: s.opt::<Bytes>("cluster.sync.log.max-bytes")?.map(|b| b.0),
             timeout: s.opt("cluster.sync.timeout")?,

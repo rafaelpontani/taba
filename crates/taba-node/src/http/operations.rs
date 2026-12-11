@@ -228,13 +228,18 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn_with_state(state.clone(), ip_filter))
 }
 
-/// `403 ops.ip-not-allowed` for an IP outside `operations.allowed-ips`.
+/// `403 ops.ip-not-allowed` for an IP outside `operations.allowed-ips`. The probes of liveness and readiness pass:
+/// the orchestrator and the load balancer call them from IPs the operator rarely lists, and they only say "alive" and
+/// "ready" (D76).
 async fn ip_filter(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    if matches!(request.uri().path(), "/health/live" | "/health/ready") {
+        return next.run(request).await;
+    }
     let allowed = &state.allowed_ips;
     let ip = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .map(|ConnectInfo(peer)| state.client_ip.resolve(*peer, request.headers()));
+        .map(|ConnectInfo(peer)| state.client_ip.resolve_for_access(*peer, request.headers()));
     let permitted =
         allowed.is_empty() || ip.is_some_and(|ip| allowed.iter().any(|n| n.contains(&ip)));
     if permitted {

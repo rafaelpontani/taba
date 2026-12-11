@@ -188,6 +188,14 @@ impl Recovery {
         meta.invisible_until_ms = 0;
         meta.receipt_token = None;
         let body = record.body.clone();
+        if let Some(delete_at_ms) = record.delete_at_ms {
+            // The FIFO's short row of an acknowledged message: only the deduplication key (PRB-067).
+            return tokio::task::spawn_blocking(move || {
+                messages.apply_tombstone(&topic, meta, delete_at_ms)
+            })
+            .await
+            .map_err(|_| TabaError::internal())?;
+        }
         tokio::task::spawn_blocking(move || {
             // A message acknowledged since the primary checked the dead is not brought back (`Loaded::Dead`).
             let loaded = messages.apply_recovered(&topic, meta.clone(), body, durable)?;
@@ -291,7 +299,10 @@ impl Recovery {
         for (index, record) in records.iter().enumerate() {
             if confirmed[index] >= needed[index] {
                 count += 1;
-                self.settle(&record.topic, &record.id);
+                // A short row was never a lost message.
+                if record.delete_at_ms.is_none() {
+                    self.settle(&record.topic, &record.id);
+                }
             }
         }
         Ok(Response::Recovered(RecoverResult::new(count)))
