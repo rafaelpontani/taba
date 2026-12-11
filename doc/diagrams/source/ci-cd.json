@@ -20,9 +20,9 @@
     "plan",
     "builds",
     "images",
+    "validate",
     "tag",
-    "publish",
-    "float"
+    "publish"
   ],
   "nodes": [
     {
@@ -71,9 +71,18 @@
       "width": 100
     },
     {
-      "id": "tag",
+      "id": "validate",
       "lane": "rel",
       "col": 3,
+      "type": "backend",
+      "label": "validate",
+      "sublabel": "3-node Compose, S3",
+      "width": 100
+    },
+    {
+      "id": "tag",
+      "lane": "rel",
+      "col": 4,
       "type": "security",
       "label": "tag",
       "sublabel": "draft Release",
@@ -82,19 +91,10 @@
     {
       "id": "publish",
       "lane": "rel",
-      "col": 4,
+      "col": 5,
       "type": "messagebus",
       "label": "publish",
-      "sublabel": "assets, crates, NuGet",
-      "width": 100
-    },
-    {
-      "id": "float",
-      "lane": "rel",
-      "col": 5,
-      "type": "database",
-      "label": "tags",
-      "sublabel": "on digest, verified",
+      "sublabel": "packages, Docker tags",
       "width": 100
     }
   ],
@@ -124,6 +124,13 @@
     {
       "id": "r3",
       "from": "images",
+      "to": "validate",
+      "role": "main",
+      "variant": "emphasis"
+    },
+    {
+      "id": "r3b",
+      "from": "validate",
       "to": "tag",
       "role": "main",
       "variant": "emphasis"
@@ -132,13 +139,6 @@
       "id": "r4",
       "from": "tag",
       "to": "publish",
-      "role": "main",
-      "variant": "emphasis"
-    },
-    {
-      "id": "r5",
-      "from": "publish",
-      "to": "float",
       "role": "main",
       "variant": "emphasis"
     }
@@ -156,7 +156,7 @@
       "dot": "emerald",
       "title": "Nothing public before green",
       "items": [
-        "The tag is created only after builds, tests and images",
+        "The tag is created only after builds, tests, images and the end-to-end validation",
         "Every Docker tag is the same digest as the commit"
       ]
     }

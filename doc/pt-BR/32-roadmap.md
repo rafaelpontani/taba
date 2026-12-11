@@ -96,7 +96,7 @@ A meta é o dobro da vazão dos brokers da mesma classe (RabbitMQ, NATS) na mesm
 | **VitePress sem `overrides`** ⬜ (PRB-125) | O site força o Vite 6.4.6 sob o VitePress 1.6.4 (o Vite 5 tem avisos abertos): tirar o `overrides` quando sair um VitePress 2 final e conferir no navegador o build, a troca de idioma e as abas de código |
 | **Diagramas desta documentação** ✅ | Os 31 pontos estão desenhados (índice em [24-convencoes.md](24-convencoes.md#índice-dos-diagramas)); a fonte é o JSON do Archify |
 | **Verificação automática** ⬜ (F) | O `verificar.mjs` só conhece `doc/pt-BR/` (rotas, chaves e códigos citados só no texto en-US não são conferidos): rodá-lo por idioma e pôr os dois verificadores num job de PR ([27-ci-cd.md](27-ci-cd.md)) |
-| **Job de integração no CI** 🟡 | Os testes de contrato dos conectores rodam no `ci.yml` em todo pull request para `release` ✅; `connectors/csharp/scripts/integration.sh` e `validate.sh` continuam só à mão ⬜ |
+| **Job de integração no CI** 🟡 | Os testes de contrato dos conectores rodam no `ci.yml` em todo pull request para `release` ✅; o `validate.sh` roda no `release.yml` antes da tag de cada versão (D365) ✅; `connectors/csharp/scripts/integration.sh` continua só à mão ⬜ |
 | **Traduções** 🟡 | ✅ `doc/en-US/` espelha `doc/pt-BR/`. ⬜ Outras pastas de idioma ao lado delas; toda mudança vale para todas ([24-convencoes.md](24-convencoes.md#documentação-em-vários-idiomas)) |
 
 ### Marco 7 — Tópicos do tipo stream
