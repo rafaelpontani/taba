@@ -9,8 +9,11 @@ GW_LANGUAGES=(csharp java rust go python node)
 # The scenario files of a driver run, in order: everything in one run (one prefix, one process).
 GW_REFERENCE_FILES=(reference/queues.scn reference/consume.scn reference/confirms.scn reference/properties.scn
                     reference/fanout.scn reference/routing.scn reference/dead-letter.scn
-                    reference/streams.scn)
-GW_TABA_FILES=("${GW_REFERENCE_FILES[@]}" taba/auth.scn taba/limits-queues.scn taba/limits-routing.scn taba/limits-dlx.scn taba/native.scn)
+                    reference/streams.scn reference/rpc.scn)
+# The reference files that need a RabbitMQ plugin: always on Taba, on the reference only with the plugin
+# (gw_reference_extra_files of reference.sh).
+GW_PLUGIN_FILES=(reference/delayed.scn)
+GW_TABA_FILES=("${GW_REFERENCE_FILES[@]}" "${GW_PLUGIN_FILES[@]}" taba/auth.scn taba/limits-queues.scn taba/limits-routing.scn taba/limits-dlx.scn taba/native.scn)
 # The cross-language ring: one setup file, then every language publishes and the next one reads.
 GW_CROSS=(reference/cross-setup.scn reference/cross-publish.scn reference/cross-drain.scn)
 

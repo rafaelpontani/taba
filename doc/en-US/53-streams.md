@@ -38,7 +38,7 @@ A record goes to the partition the request names (`partition`), else to the part
 
 ## Storage
 
-Each partition is a folder `${storage.dir}/<topic>/<partition>/` with segments (`<base offset:020>.log`, `.index`, `.timeindex`) and `partition.meta` (format, topic id, the leader epochs and the recovery point). A `.log` holds Kafka **RecordBatch v2** byte for byte (D291): a batch received from a client is checked (CRC-32C, sizes, no compression, no transaction) and written as it came, with only its base offset and leader epoch set. On start, what is after the recovery point is read again and a batch cut in the middle is dropped; a bad batch before the recovery point stops the partition (`failed`). The segment closes at `stream.segment.max-bytes` or `stream.segment.max-age`; the indexes get an entry every `stream.index.interval-bytes`. `fsync` only happens when a segment closes, on the drain and, with `stream.flush.interval`, periodically: durability comes from the replicas, as in Kafka.
+Each partition is a folder `${storage.dir}/<topic>/<partition>/` with segments (`<base offset:020>.log`, `.index`, `.timeindex`) and `partition.meta` (format, topic id, the leader epochs and the recovery point). A `.log` holds Kafka **RecordBatch v2** byte for byte (D291): a batch received from a client is checked (CRC-32C, sizes, no transaction) and written as it came (a compressed one is first written out without compression, keeping its header, D349), with only its base offset and leader epoch set. On start, what is after the recovery point is read again and a batch cut in the middle is dropped; a bad batch before the recovery point stops the partition (`failed`). The segment closes at `stream.segment.max-bytes` or `stream.segment.max-age`; the indexes get an entry every `stream.index.interval-bytes`. `fsync` only happens when a segment closes, on the drain and, with `stream.flush.interval`, periodically: durability comes from the replicas, as in Kafka.
 
 The **record id** returned and delivered is a GUID v7 built from the timestamp, the partition and the offset, so a record is found again by its id without any table (D291).
 
@@ -129,7 +129,7 @@ On the node that leads each partition: `taba.stream.partition.end`, `taba.stream
 
 ## Limits and what is not done yet
 
-- No compression (a compressed batch is `400`, D307), no transactions (D295).
+- A compressed batch is stored uncompressed (D349): the disk holds the records as they are, not the smaller batch the client sent. No transactions (D295).
 - In the bucket a compacted stream keeps every version of every key (PRB-149), and the objects read back are whole (PRB-151). If every copy of a partition is lost while S3 is down and the partition is written again before a restore, the bucket and the log disagree about those offsets (PRB-152).
 - The connectors, `taba-cli`, Terraform and Pulumi do not create a stream with `cleanupPolicy`, `localTtl` or `localMaxBytes` yet (PRB-150): use the API or the Kafka gateway.
 - A Kafka client cannot produce to a distributor yet (D303, PRB-147).

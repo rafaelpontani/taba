@@ -22,6 +22,10 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.AlterConfigOp;
+import org.apache.kafka.clients.admin.Config;
+import org.apache.kafka.clients.admin.ConfigEntry;
+import org.apache.kafka.clients.admin.ConsumerGroupDescription;
 import org.apache.kafka.clients.admin.NewPartitions;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -31,6 +35,7 @@ import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.config.ConfigResource;
 import org.apache.kafka.common.errors.ApiException;
 import org.apache.kafka.common.errors.TimeoutException;
 import org.apache.kafka.common.header.Header;
@@ -235,12 +240,41 @@ public class Main {
         }
     }
 
-    static final Map<String, Op> OPS = Map.of(
-        "createTopic", Main::createTopic, "describeTopic", Main::describeTopic, "createPartitions", Main::createPartitions,
-        "deleteTopic", Main::deleteTopic, "produce", Main::produce, "fetch", Main::fetch, "listOffset", Main::listOffset,
-        "groupConsume", Main::groupConsume, "committed", Main::committed);
+    static Map<String, String> describeConfig(Map<String, String> f) throws Exception {
+        ConfigResource resource = new ConfigResource(ConfigResource.Type.TOPIC, f.get("topic"));
+        Config config = get(admin.describeConfigs(List.of(resource)).all()).get(resource);
+        ConfigEntry entry = config.get(f.get("key"));
+        return Map.of("value", entry == null || entry.value() == null ? "-" : entry.value());
+    }
+
+    static Map<String, String> alterConfig(Map<String, String> f) throws Exception {
+        ConfigResource resource = new ConfigResource(ConfigResource.Type.TOPIC, f.get("topic"));
+        AlterConfigOp op = new AlterConfigOp(new ConfigEntry(f.get("key"), f.get("value")), AlterConfigOp.OpType.SET);
+        get(admin.incrementalAlterConfigs(Map.of(resource, List.of(op))).all());
+        return Map.of();
+    }
+
+    @SuppressWarnings("deprecation")
+    static Map<String, String> listGroups(Map<String, String> f) throws Exception {
+        boolean listed = get(admin.listConsumerGroups().all()).stream().anyMatch(g -> g.groupId().equals(f.get("group")));
+        return Map.of("listed", listed ? "yes" : "no");
+    }
+
+    @SuppressWarnings("deprecation")
+    static Map<String, String> describeGroup(Map<String, String> f) throws Exception {
+        ConsumerGroupDescription g = get(admin.describeConsumerGroups(List.of(f.get("group"))).all()).get(f.get("group"));
+        return Map.of("state", g.state().toString().toLowerCase(java.util.Locale.ROOT), "members", String.valueOf(g.members().size()));
+    }
+
+    static final Map<String, Op> OPS = Map.ofEntries(
+        Map.entry("createTopic", Main::createTopic), Map.entry("describeTopic", Main::describeTopic),
+        Map.entry("createPartitions", Main::createPartitions), Map.entry("deleteTopic", Main::deleteTopic),
+        Map.entry("produce", Main::produce), Map.entry("fetch", Main::fetch), Map.entry("listOffset", Main::listOffset),
+        Map.entry("groupConsume", Main::groupConsume), Map.entry("committed", Main::committed),
+        Map.entry("describeConfig", Main::describeConfig), Map.entry("alterConfig", Main::alterConfig),
+        Map.entry("listGroups", Main::listGroups), Map.entry("describeGroup", Main::describeGroup));
     // Metadata travels to the other parts of a cluster: a describe after a create or a delete may see the old state for a moment.
-    static final Set<String> EVENTUAL = Set.of("describeTopic");
+    static final Set<String> EVENTUAL = Set.of("describeTopic", "describeConfig", "listGroups", "describeGroup");
 
     static String substitute(String s) {
         return s.replace("{p}", ARGS.get("prefix")).replace("{lang}", ARGS.get("lang")).replace("{prev}", ARGS.getOrDefault("prev", ""));

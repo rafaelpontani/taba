@@ -7,7 +7,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
-rdkafka = "0.38"
+# zstd builds librdkafka with zstd (D349); snappy, lz4 and gzip (libz) are there by default.
+rdkafka = { version = "0.38", features = ["zstd"] }
 tokio = { version = "1", features = ["rt", "macros", "time"] }
 
 [workspace]

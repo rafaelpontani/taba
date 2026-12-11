@@ -86,9 +86,16 @@ start_job() { # start_job <name> <lang> <variant> <prefix> <extra...> -- <files.
 
 # One pass of every driver over the files, then the cross-language ring. $1: a tag for the log names (the version).
 run_pass() {
-  local tag="$1" idx=0 lang variant prefix
+  local tag="$1" idx=0 lang variant prefix extra=()
   local files=("${TABA_FILES[@]}")
-  [ "$TARGET" = taba ] || files=("${REFERENCE_FILES[@]}")
+  if [ "$TARGET" != taba ]; then
+    files=("${REFERENCE_FILES[@]}")
+    # The files of the plugins this version of the reference has (protocols/<protocol>/reference.sh, when it says).
+    if declare -F gw_reference_extra_files >/dev/null; then
+      read -ra extra <<<"$(gw_reference_extra_files "$tag")"
+      files+=(${extra[@]+"${extra[@]}"})
+    fi
+  fi
   gw_step "Drivers: ${LANGS[*]} ($TARGET${tag:+ $tag}, $([ "$EXPECT_FAIL" -eq 1 ] && echo "red run: every line must fail" || echo "every line must pass"))"
   for lang in "${LANGS[@]}"; do
     for variant in $(gw_variants "$lang"); do

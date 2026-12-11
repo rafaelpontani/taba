@@ -142,7 +142,14 @@ static class Program
                 Acks = Acks.All,
                 LingerMs = 0,
                 MessageTimeoutMs = TimeoutMs,
-                CompressionType = compression == "gzip" ? CompressionType.Gzip : CompressionType.None,
+                CompressionType = compression switch
+                {
+                    "gzip" => CompressionType.Gzip,
+                    "snappy" => CompressionType.Snappy,
+                    "lz4" => CompressionType.Lz4,
+                    "zstd" => CompressionType.Zstd,
+                    _ => CompressionType.None,
+                },
             });
             p = new ProducerBuilder<byte[], byte[]>(config).SetLogHandler((_, _) => { }).Build();
             Producers[compression] = p;
@@ -267,14 +274,77 @@ static class Program
         }
     }
 
+    static async Task<Dictionary<string, string>> DescribeConfig(Dictionary<string, string> f)
+    {
+        try
+        {
+            var results = await admin.DescribeConfigsAsync(new[] { new ConfigResource { Type = ResourceType.Topic, Name = f["topic"] } });
+            var value = results[0].Entries.TryGetValue(f["key"], out var entry) && entry.Value != null ? entry.Value : "-";
+            return new Dictionary<string, string> { ["value"] = value };
+        }
+        catch (DescribeConfigsException e)
+        {
+            throw KafkaError(e.Results[0].Error);
+        }
+    }
+
+    static async Task<Dictionary<string, string>> AlterConfig(Dictionary<string, string> f)
+    {
+        var resource = new ConfigResource { Type = ResourceType.Topic, Name = f["topic"] };
+        var change = new ConfigEntry { Name = f["key"], Value = f["value"], IncrementalOperation = AlterConfigOpType.Set };
+        try
+        {
+            await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, List<ConfigEntry>> { [resource] = new() { change } });
+        }
+        catch (IncrementalAlterConfigsException e)
+        {
+            throw KafkaError(e.Results[0].Error);
+        }
+        return new();
+    }
+
+    static async Task<Dictionary<string, string>> ListGroups(Dictionary<string, string> f)
+    {
+        try
+        {
+            var result = await admin.ListConsumerGroupsAsync();
+            var listed = result.Valid.Any(g => g.GroupId == f["group"]);
+            return new Dictionary<string, string> { ["listed"] = listed ? "yes" : "no" };
+        }
+        catch (KafkaException e)
+        {
+            throw KafkaError(e.Error);
+        }
+    }
+
+    static async Task<Dictionary<string, string>> DescribeGroup(Dictionary<string, string> f)
+    {
+        try
+        {
+            var result = await admin.DescribeConsumerGroupsAsync(new[] { f["group"] });
+            var group = result.ConsumerGroupDescriptions.Single(g => g.GroupId == f["group"]);
+            if (group.Error.IsError) throw KafkaError(group.Error);
+            return new Dictionary<string, string>
+            {
+                ["state"] = group.State.ToString().ToLowerInvariant(),
+                ["members"] = group.Members.Count.ToString(),
+            };
+        }
+        catch (DescribeConsumerGroupsException e)
+        {
+            throw KafkaError(e.Results.ConsumerGroupDescriptions[0].Error);
+        }
+    }
+
     static readonly Dictionary<string, Func<Dictionary<string, string>, Task<Dictionary<string, string>>>> Ops = new()
     {
         ["createTopic"] = CreateTopic, ["describeTopic"] = DescribeTopic, ["createPartitions"] = CreatePartitions,
         ["deleteTopic"] = DeleteTopic, ["produce"] = Produce, ["fetch"] = Fetch, ["listOffset"] = ListOffset,
-        ["groupConsume"] = GroupConsume, ["committed"] = Committed,
+        ["groupConsume"] = GroupConsume, ["committed"] = Committed, ["describeConfig"] = DescribeConfig,
+        ["alterConfig"] = AlterConfig, ["listGroups"] = ListGroups, ["describeGroup"] = DescribeGroup,
     };
     // Metadata travels to the other parts of a cluster: a describe after a create or a delete may see the old state for a moment.
-    static readonly HashSet<string> Eventual = new() { "describeTopic" };
+    static readonly HashSet<string> Eventual = new() { "describeTopic", "describeConfig", "listGroups", "describeGroup" };
 
     static string Substitute(string s) =>
         s.Replace("{p}", Args["prefix"]).Replace("{lang}", Args["lang"]).Replace("{prev}", Args.GetValueOrDefault("prev", ""));

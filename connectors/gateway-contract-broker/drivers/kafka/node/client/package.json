@@ -3,6 +3,8 @@
   "private": true,
   "description": "The Kafka client of the Node.js driver of the broker gateway contract tests.",
   "dependencies": {
-    "kafkajs": "2.2.4"
+    "kafkajs": "2.2.4",
+    "kafkajs-snappy": "1.1.0",
+    "lz4js": "0.2.0"
   }
 }

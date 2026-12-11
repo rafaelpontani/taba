@@ -76,7 +76,7 @@ features:
 <div class="taba-compat">
   <a class="taba-card" href="/taba/pt-BR/docs/39-gateway#kafka">
     <img src="../logos/apachekafka.svg" alt="" />
-    <div><strong>Clientes Kafka <em class="taba-new">novo</em></strong><p>Produtores, grupos de consumidores e administração de tópicos sobre os streams do Taba. Aponte o <code>bootstrap.servers</code> para o Taba e use <code>compression.type=none</code>; compressão e transações ainda não são suportadas.</p></div>
+    <div><strong>Clientes Kafka <em class="taba-new">novo</em></strong><p>Produtores, grupos de consumidores e administração de tópicos sobre os streams do Taba. Aponte o <code>bootstrap.servers</code> para o Taba; transações ainda não são suportadas.</p></div>
   </a>
   <a class="taba-card" href="/taba/pt-BR/docs/39-gateway#filas-do-tipo-stream">
     <img src="../logos/rabbitmq.svg" alt="" />

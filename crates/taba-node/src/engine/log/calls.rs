@@ -59,6 +59,8 @@ pub enum StreamCall {
         topic_id: String,
         partition: u32,
     },
+    /// A request of a group led by a member, to the node that keeps the group (D367).
+    Coordinate(super::coordinated::CoordinateRequest),
 }
 
 impl StreamCall {
@@ -95,7 +97,10 @@ impl StreamCall {
             | StreamCall::GroupLeave {
                 topic, topic_id, ..
             } => Some((topic, topic_id, 0)),
-            StreamCall::Produce(_) | StreamCall::Read(_) | StreamCall::Position { .. } => None,
+            StreamCall::Produce(_)
+            | StreamCall::Read(_)
+            | StreamCall::Position { .. }
+            | StreamCall::Coordinate(_) => None,
         }
     }
 }
@@ -112,6 +117,7 @@ pub enum StreamReply {
     Offset { offset: u64 },
     Done,
     Position(super::takeover::LogPosition),
+    Coordinated(super::coordinated::CoordinateReply),
 }
 
 impl Streams {
@@ -134,6 +140,9 @@ impl Streams {
                 StreamReply::Produced(self.produce_local(request, &[]).await?)
             }
             StreamCall::Read(request) => StreamReply::Read(self.read_local(request).await?),
+            StreamCall::Coordinate(request) => {
+                StreamReply::Coordinated(self.coordinated.handle(request).await)
+            }
             StreamCall::Info {
                 topic,
                 topic_id,
@@ -207,6 +216,22 @@ impl Streams {
             return Err(primary_unavailable());
         };
         remote.call(node, call).await
+    }
+
+    /// Runs a request of a group led by a member on the node that keeps the group: the primary of partition 0 of the
+    /// position of `coordinated:{group}` (D367).
+    pub async fn coordinate(
+        &self,
+        request: super::coordinated::CoordinateRequest,
+    ) -> Result<super::coordinated::CoordinateReply, TabaError> {
+        let anchor = format!("coordinated:{}", request.group());
+        match self
+            .call_primary(&anchor, 0, StreamCall::Coordinate(request))
+            .await?
+        {
+            StreamReply::Coordinated(reply) => Ok(reply),
+            _ => Err(super::unexpected_reply()),
+        }
     }
 
     /// Runs `call` on the primary of `(topic_id, partition)`.

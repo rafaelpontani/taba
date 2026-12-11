@@ -219,3 +219,172 @@ fn a_timestamp_that_overflows_in_a_batch_does_not_panic_the_scan() {
     ];
     let _ = fetch::first_offset_at(crash, 0);
 }
+
+fn info(groups: &[(&str, u64)], members: &[(&str, &[&str])]) -> crate::engine::log::PartitionInfo {
+    crate::engine::log::PartitionInfo {
+        start_offset: 0,
+        end_offset: 10,
+        groups: groups.iter().map(|(g, o)| ((*g).to_owned(), *o)).collect(),
+        members: members
+            .iter()
+            .map(|(g, m)| ((*g).to_owned(), m.iter().map(|s| (*s).to_owned()).collect()))
+            .collect(),
+    }
+}
+
+fn topic_ref(name: &str, partitions: u32) -> crate::gateway::kafka::groups::TopicRef {
+    crate::gateway::kafka::groups::TopicRef {
+        name: name.to_owned(),
+        topic: name.to_owned(),
+        id: format!("id-{name}"),
+        partitions,
+    }
+}
+
+/// UC: UC-GTW-054
+#[test]
+fn the_groups_are_the_committed_and_the_live_ones_and_a_member_gets_its_share() {
+    let views = vec![
+        (
+            topic_ref("orders", 3),
+            vec![
+                (
+                    0,
+                    info(
+                        &[("billing", 4)],
+                        &[("billing", &["a", "b"]), ("audit", &["c"])],
+                    ),
+                ),
+                (1, info(&[("billing", 2), ("old", 7)], &[])),
+                (2, info(&[], &[])),
+            ],
+        ),
+        (
+            topic_ref("refunds", 2),
+            vec![(0, info(&[], &[("billing", &["a"])])), (1, info(&[], &[]))],
+        ),
+    ];
+    assert_eq!(
+        describe::group_names(&views),
+        vec!["audit", "billing", "old"]
+    );
+
+    let billing = describe::group_view(&views, "billing");
+    assert_eq!(billing.state, "Stable");
+    assert_eq!(
+        billing.members,
+        vec![
+            (
+                "a".to_owned(),
+                vec![
+                    ("orders".to_owned(), vec![0, 2]),
+                    ("refunds".to_owned(), vec![0, 1])
+                ]
+            ),
+            ("b".to_owned(), vec![("orders".to_owned(), vec![1])]),
+        ]
+    );
+    // Only committed offsets: the group exists with no member; no partition knows it: dead.
+    assert_eq!(describe::group_view(&views, "old").state, "Empty");
+    let unknown = describe::group_view(&views, "nobody");
+    assert_eq!((unknown.state, unknown.members.len()), ("Dead", 0));
+}
+
+/// UC: UC-GTW-054
+#[test]
+fn the_client_id_of_a_generated_member_id_is_what_comes_before_its_uuid() {
+    assert_eq!(
+        describe::client_of("rdkafka-0b0f8e43-63bb-4a3c-9a6d-1d1b4f2c1b7e"),
+        "rdkafka"
+    );
+    assert_eq!(
+        describe::client_of("my-app-0b0f8e43-63bb-4a3c-9a6d-1d1b4f2c1b7e"),
+        "my-app"
+    );
+    assert_eq!(describe::client_of("worker-1"), "worker-1");
+    assert_eq!(describe::client_of(""), "");
+    let sub = describe::subscription(&["orders".to_owned()]);
+    let mut r = Reader::new(&sub);
+    assert_eq!(r.i16().unwrap(), 0);
+    assert_eq!(r.array(false, |r| r.string(false)).unwrap(), vec!["orders"]);
+}
+
+/// UC: UC-GTW-055
+#[test]
+fn a_streams_fields_are_its_topic_configs_with_the_defaults_where_unset() {
+    let set = serde_json::json!({
+        "type": "stream", "cleanupPolicy": "compact", "ttl": 60, "maxBytes": null,
+        "maxMessageBytes": 2048, "localTtl": null, "localMaxBytes": 4096
+    });
+    let entries = configs::topic_configs(&set, 86_400, 1_048_576);
+    let pairs: Vec<(&str, &str, bool)> = entries
+        .iter()
+        .map(|e| (e.name, e.value.as_str(), e.source == 5))
+        .collect();
+    assert_eq!(
+        pairs,
+        vec![
+            ("cleanup.policy", "compact", false),
+            ("retention.ms", "60000", false),
+            ("retention.bytes", "-1", true),
+            ("max.message.bytes", "2048", false),
+            ("local.retention.ms", "-2", true),
+            ("local.retention.bytes", "4096", false),
+        ]
+    );
+    let unset = configs::topic_configs(&serde_json::json!({ "type": "stream" }), 86_400, 1_048_576);
+    assert_eq!(unset[0].value, "delete");
+    assert_eq!(unset[1].value, "86400000");
+    assert_eq!(unset[3].value, "1048576");
+    assert!(unset.iter().all(|e| e.source == 5));
+}
+
+/// UC: UC-GTW-055
+#[test]
+fn a_config_change_is_a_patch_of_the_stream_and_the_cleanup_policy_does_not_change() {
+    let set = |pairs: &[(&str, Option<&str>)]| -> Vec<(String, Option<String>)> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), v.map(str::to_owned)))
+            .collect()
+    };
+    let body = configs::patch_body(
+        "delete",
+        &set(&[
+            ("retention.ms", Some("1500")),
+            ("segment.bytes", Some("1024")),
+        ]),
+        &["retention.bytes".to_owned()],
+    )
+    .unwrap();
+    assert_eq!(body, serde_json::json!({ "ttl": 2, "maxBytes": null }));
+    // `-1` is no limit in Kafka: the field returns to its default.
+    let body = configs::patch_body("delete", &set(&[("retention.ms", Some("-1"))]), &[]).unwrap();
+    assert_eq!(body, serde_json::json!({ "ttl": null }));
+    // The same policy is no change; another is refused.
+    assert!(
+        configs::patch_body(
+            "compact,delete",
+            &set(&[("cleanup.policy", Some("delete, compact"))]),
+            &[]
+        )
+        .is_ok()
+    );
+    let (code, message) =
+        configs::patch_body("delete", &set(&[("cleanup.policy", Some("compact"))]), &[])
+            .unwrap_err();
+    assert_eq!(code, error::INVALID_CONFIG);
+    assert!(message.contains("cleanup.policy"), "{message}");
+    assert_eq!(
+        configs::patch_body("compact", &[], &["cleanup.policy".to_owned()])
+            .unwrap_err()
+            .0,
+        error::INVALID_CONFIG
+    );
+    assert_eq!(
+        configs::patch_body("delete", &set(&[("retention.ms", Some("soon"))]), &[])
+            .unwrap_err()
+            .0,
+        error::INVALID_CONFIG
+    );
+}

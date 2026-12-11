@@ -16,8 +16,9 @@ scenarios/amqp/reference/     how RabbitMQ behaves: runs on Taba and on RabbitMQ
 scenarios/amqp/taba/          only Taba's (auth, limits of queues, routing and dead-letter, the native consumer)
 drivers/amqp/<language>/      one driver per language, each with its variants and build-and-run.sh
 scenarios/kafka/reference/    how Kafka behaves: runs on Taba and on Kafka, every version, no line skipped
-scenarios/kafka/taba/         only Taba's (a compressed batch is refused, the native consumer)
+scenarios/kafka/taba/         only Taba's (the native consumer)
 drivers/kafka/<language>/     one Kafka driver per language
+ecosystem.sh, ecosystem/      Kafka Connect and Schema Registry against Taba or Apache Kafka (below)
 ```
 
 ## Drivers and versions
@@ -47,7 +48,8 @@ is off: a closed connection is reopened by the driver on the next line.
 | Node.js | `kafkajs` | `current` |
 
 The drivers always authenticate with SASL/PLAIN (on Taba the password is a token; the reference has one user) and
-never compress (`compression.type=none`), except on the line that checks the refusal.
+compress only on the lines that ask for it (`compression=gzip|snappy|lz4|zstd`; kafkajs gets its snappy, lz4 and zstd
+codecs from the driver).
 
 ## The scenario language
 
@@ -55,13 +57,18 @@ One operation per line, `operation key=value ... => expected`. `{p}` is the pref
 names. The operations (`declareQueue`, `declareExchange`, `bindQueue`, `publish`, `get`, `consume`, `ack`, `nack`,
 `purgeQueue`, `deleteQueue`, `useCredentials`, ...) and the fields they compare (`body`, `redelivered`, `routingKey`,
 `exchange`, `header_<name>`, `prop_<name>`, `returned`, `confirmed`, `messages`, `consumers`) are the same in every
-driver. **A refusal compares the code and who closed:** `=> error=406 closed=channel`. A change to an operation goes
-to the six drivers in the same change.
+driver. **A refusal compares the code and who closed:** `=> error=406 closed=channel`. `directReply queue= body=` is a
+request and its answer with direct reply-to on one channel (`rpc.scn`): the driver consumes `amq.rabbitmq.reply-to`,
+publishes the request with that `reply_to` and correlation id `rpc-1`, takes it from the queue as a server would,
+answers `re:<body>` to the `reply_to` it carries and reads the answer (`replyTo`, `reply`, `correlation`). A change to an
+operation goes to the six drivers in the same change.
 
 The Kafka scenarios use their own operations: `createTopic`, `describeTopic`, `createPartitions`, `deleteTopic`,
 `produce` (`partition`, `key`, `value`, `headers=a:x,b:y`, `compression`), `fetch` (by partition and offset, no
 group), `listOffset` (`at=earliest|latest`), `groupConsume` (subscribe, read `count` records, commit, leave; the
-values compared sorted) and `committed`. A refusal is the Kafka error name: `=> error=TOPIC_ALREADY_EXISTS`; each
+values compared sorted), `committed`, and the administration of `admin.scn`: `describeConfig` and `alterConfig` (a
+topic's configuration, with the admin client of each language), `listGroups` (`listed=yes` when the group is in the
+list) and `describeGroup` (`state`, `members`). A refusal is the Kafka error name: `=> error=TOPIC_ALREADY_EXISTS`; each
 driver turns its client's error into that name. `describeTopic` is retried for up to 10 seconds, because Kafka spreads
 metadata to its parts after a create or a delete.
 
@@ -72,7 +79,8 @@ metadata to its parts after a create or a delete.
   publishes what the next one reads (`cross-*`), and a native Taba consumer reads what the clients published.
 - **Reference** (`--target reference`): `scenarios/amqp/reference/` on the real RabbitMQ, every pinned version, no
   line skipped. A line that fails there is a wrong test. A difference of Taba goes to `scenarios/amqp/taba/limits-*.scn`,
-  never loosens `reference/`.
+  never loosens `reference/`. `delayed.scn` needs the `rabbitmq_delayed_message_exchange` plugin: the reference
+  downloads it (checked by its sha256) and runs the file only on the RabbitMQ versions that have a release of the plugin.
 - **Red run** (`--expect-fail`): every line of every driver must fail because nothing answers (`CONNECT`); a driver
   that does not build, aborts or skips a line fails the run. "The port does not open with the gateway off" is in
   `crates/taba-node/tests/gateway_amqp.rs`.
@@ -90,5 +98,22 @@ connectors/gateway-contract-broker/run.sh go node --variant old    # some langua
 GW_FILES="reference/queues.scn taba/auth.scn" connectors/gateway-contract-broker/run.sh
 ```
 
-The logs of each driver run are in `.out/<run>/`. In CI the job `gateway-contract-broker`
-(`.github/workflows/contract-gateway-broker.yml`) runs the reference and the Taba targets of both protocols on pull requests to `release`.
+The logs of each driver run are in `.out/<run>/`.
+
+## Kafka Connect and Schema Registry
+
+`ecosystem.sh` does with the Kafka gateway what an operator does with Kafka Connect and a schema registry (D351, D367):
+Apache Kafka's own Connect worker in distributed mode (the 4.1 image of the reference, with its file connectors) and the
+Confluent Schema Registry, both pinned by digest, with the target as their only Kafka over SASL/PLAIN. `ecosystem/check.js`
+checks, through their REST APIs and waiting for each state (never a fixed time): a schema registered, the same schema
+with the same id, a compatible change as version 2, an incompatible one refused (`409`); a file source and a file sink
+connector `RUNNING` and the sink's file equal to the source's; and, after the worker restarts, its connectors read back
+from the compacted topics and running again. Every check must pass on both targets.
+
+```
+connectors/gateway-contract-broker/ecosystem.sh                       # against one Taba node (TABA_IMAGE, default taba:local)
+connectors/gateway-contract-broker/ecosystem.sh --target reference    # against Apache Kafka 4.1: proves the checks right
+connectors/gateway-contract-broker/ecosystem.sh --keep                # leave the containers running at the end
+``` In CI the job `gateway-contract-broker`
+(`.github/workflows/contract-gateway-broker.yml`) runs the reference and the Taba targets of both protocols on pull requests to `release`, and `ecosystem.sh` on both
+Kafka targets.

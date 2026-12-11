@@ -16,6 +16,7 @@
 
 mod calls;
 mod consume;
+pub mod coordinated;
 mod fetcher;
 pub mod groups;
 pub mod murmur;
@@ -539,6 +540,8 @@ pub struct Streams {
     tier: RwLock<Option<Arc<dyn Tier>>>,
     /// The last share each member of a group got through this node: a change gives back what left it.
     shares: Mutex<HashMap<(String, String, String), Vec<u32>>>,
+    /// The groups led by a member that this node keeps (D367).
+    coordinated: coordinated::Coordinated,
 }
 
 impl Streams {
@@ -566,6 +569,7 @@ impl Streams {
             ring: tokio::sync::Notify::new(),
             tier: RwLock::new(None),
             shares: Mutex::new(HashMap::new()),
+            coordinated: coordinated::Coordinated::default(),
         })
     }
 
@@ -897,10 +901,21 @@ impl Streams {
                 Some(Err(e)) => return Err(invalid_batch(&e)),
                 _ => return Err(invalid_batch(&batch::BatchError::Truncated)),
             };
-            let header = batch::validate(&rest[..size], self.rules.max_batch_bytes)
+            // A compressed batch is stored with its records written out (D349): the same header, offsets and
+            // producer, so the disk, the reads and the replicas never see a codec.
+            let bytes = match crate::storage::log::compression::decompress(
+                &rest[..size],
+                self.rules.max_batch_bytes,
+            )
+            .map_err(|e| invalid_batch(&e))?
+            {
+                Some(plain) => plain,
+                None => rest[..size].to_vec(),
+            };
+            let header = batch::validate(&bytes, self.rules.max_batch_bytes)
                 .map_err(|e| invalid_batch(&e))?;
             headers.push(header);
-            batches.push(rest[..size].to_vec());
+            batches.push(bytes);
             rest = &rest[size..];
         }
         if batches.is_empty() {
@@ -1603,6 +1618,7 @@ fn invalid_batch(e: &batch::BatchError) -> TabaError {
         batch::BatchError::Compressed(_) | batch::BatchError::Transactional => {
             ErrorCode::ValidationNotApplicable
         }
+        batch::BatchError::TooLarge => ErrorCode::MessageTooLarge,
         _ => ErrorCode::ValidationInvalidBody,
     };
     TabaError::new(code, format!("Invalid record batch: {e}."))

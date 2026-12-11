@@ -721,3 +721,124 @@ fn compaction_waits_for_the_confirmed_end_and_takes_several_passes_with_few_keys
     let kept: Vec<u64> = entries(&log).into_iter().map(|(o, ..)| o).collect();
     assert!(kept.len() <= 3, "{kept:?} {all:?}");
 }
+
+/// The batch `plain` with its records compressed by `codec` into `records`, as a Kafka client writes it.
+fn compressed_as(plain: &[u8], codec: i16, records: &[u8]) -> Vec<u8> {
+    let mut out = plain[..batch::HEADER_LEN].to_vec();
+    out.extend_from_slice(records);
+    let length = i32::try_from(out.len() - batch::LENGTH_PREFIX).unwrap();
+    out[8..12].copy_from_slice(&length.to_be_bytes());
+    with_attributes(&out, codec)
+}
+
+fn gzip(data: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    e.write_all(data).unwrap();
+    e.finish().unwrap()
+}
+
+fn lz4(data: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut e = lz4_flex::frame::FrameEncoder::new(Vec::new());
+    e.write_all(data).unwrap();
+    e.finish().unwrap()
+}
+
+fn zstd(data: &[u8]) -> Vec<u8> {
+    ruzstd::encoding::compress_to_vec(data, ruzstd::encoding::CompressionLevel::Fastest)
+}
+
+fn snappy_raw(data: &[u8]) -> Vec<u8> {
+    snap::raw::Encoder::new().compress_vec(data).unwrap()
+}
+
+/// The xerial framing of the Java client: magic, versions, then each block with its length.
+fn snappy_xerial(data: &[u8], block: usize) -> Vec<u8> {
+    let mut out = vec![
+        0x82, b'S', b'N', b'A', b'P', b'P', b'Y', 0, 0, 0, 0, 1, 0, 0, 0, 1,
+    ];
+    for chunk in data.chunks(block) {
+        let raw = snappy_raw(chunk);
+        out.extend_from_slice(&u32::try_from(raw.len()).unwrap().to_be_bytes());
+        out.extend_from_slice(&raw);
+    }
+    out
+}
+
+/// UC: UC-LOG-049
+#[test]
+fn a_compressed_batch_becomes_the_same_batch_with_its_records_written_out() {
+    let values: Vec<String> = (0..50)
+        .map(|i| format!("value-{i}-{}", "x".repeat(i)))
+        .collect();
+    let values: Vec<&str> = values.iter().map(String::as_str).collect();
+    let plain = batch_of(&values, 7);
+    let records = &plain[batch::HEADER_LEN..];
+    for (codec, bytes) in [
+        (compression::GZIP, gzip(records)),
+        (compression::SNAPPY, snappy_raw(records)),
+        (compression::SNAPPY, snappy_xerial(records, 100)),
+        (compression::LZ4, lz4(records)),
+        (compression::ZSTD, zstd(records)),
+    ] {
+        let sent = compressed_as(&plain, codec, &bytes);
+        let stored = compression::decompress(&sent, 1 << 20)
+            .unwrap()
+            .expect("written out");
+        // The same bytes the client would have sent without compression: header, offsets, CRC.
+        assert_eq!(stored, plain, "codec {codec}");
+        assert!(batch::validate(&stored, 1 << 20).is_ok());
+    }
+    // Not compressed: nothing to do.
+    assert_eq!(compression::decompress(&plain, 1 << 20), Ok(None));
+}
+
+/// UC: UC-LOG-049
+#[test]
+fn a_compressed_batch_that_does_not_decompress_or_inflates_past_the_limit_is_refused() {
+    let plain = batch_of(&["a", "b", "c"], 1);
+    let records = &plain[batch::HEADER_LEN..];
+    // Garbage under each codec.
+    for codec in 1..=4 {
+        let sent = compressed_as(&plain, codec, b"not compressed at all");
+        assert!(
+            matches!(
+                compression::decompress(&sent, 1 << 20),
+                Err(BatchError::BadCompression(_))
+            ),
+            "codec {codec}"
+        );
+    }
+    // A codec Kafka does not have.
+    assert_eq!(
+        compression::decompress(&compressed_as(&plain, 5, &gzip(records)), 1 << 20),
+        Err(BatchError::Compressed(5))
+    );
+    // The CRC is checked over the compressed bytes, before anything is decompressed.
+    let mut bad_crc = compressed_as(&plain, compression::GZIP, &gzip(records));
+    bad_crc[17] ^= 1;
+    assert!(matches!(
+        compression::decompress(&bad_crc, 1 << 20),
+        Err(BatchError::BadCrc { .. })
+    ));
+    // A small batch that inflates past the limit stops at the limit, for every codec.
+    let big = vec![0u8; 4 << 20];
+    for (codec, bytes) in [
+        (compression::GZIP, gzip(&big)),
+        (compression::SNAPPY, snappy_xerial(&big, 64 << 10)),
+        (compression::LZ4, lz4(&big)),
+        (compression::ZSTD, zstd(&big)),
+    ] {
+        let sent = compressed_as(&plain, codec, &bytes);
+        assert!(sent.len() < 1 << 20, "codec {codec}: {}", sent.len());
+        assert_eq!(
+            compression::decompress(&sent, 1 << 20),
+            Err(BatchError::TooLarge),
+            "codec {codec}"
+        );
+    }
+    // A transactional batch is left for validate to refuse with its own reason.
+    let transactional = compressed_as(&plain, compression::GZIP | 0x10, &gzip(records));
+    assert_eq!(compression::decompress(&transactional, 1 << 20), Ok(None));
+}

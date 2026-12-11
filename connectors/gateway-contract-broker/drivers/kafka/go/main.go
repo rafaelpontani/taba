@@ -172,8 +172,15 @@ func producer(compression string) *kgo.Client {
 		return cl
 	}
 	codec := kgo.NoCompression()
-	if compression == "gzip" {
+	switch compression {
+	case "gzip":
 		codec = kgo.GzipCompression()
+	case "snappy":
+		codec = kgo.SnappyCompression()
+	case "lz4":
+		codec = kgo.Lz4Compression()
+	case "zstd":
+		codec = kgo.ZstdCompression()
 	}
 	cl := client(kgo.RecordPartitioner(kgo.ManualPartitioner()), kgo.ProducerBatchCompression(codec),
 		kgo.RequiredAcks(kgo.AllISRAcks()), kgo.RecordRetries(10), kgo.ProducerLinger(0))
@@ -311,14 +318,84 @@ func committed(f map[string]string) (result, error) {
 	return result{"offset": strconv.FormatInt(o.At, 10)}, nil
 }
 
+func describeConfig(f map[string]string) (result, error) {
+	c, cancel := ctx(timeout)
+	defer cancel()
+	configs, err := admin.DescribeTopicConfigs(c, f["topic"])
+	if err != nil {
+		return nil, kafkaErr(err)
+	}
+	for _, rc := range configs {
+		if rc.Name != f["topic"] {
+			continue
+		}
+		if rc.Err != nil {
+			return nil, kafkaErr(rc.Err)
+		}
+		for _, entry := range rc.Configs {
+			if entry.Key == f["key"] && entry.Value != nil {
+				return result{"value": *entry.Value}, nil
+			}
+		}
+	}
+	return result{"value": "-"}, nil
+}
+
+func alterConfig(f map[string]string) (result, error) {
+	c, cancel := ctx(timeout)
+	defer cancel()
+	value := f["value"]
+	resp, err := admin.AlterTopicConfigs(c, []kadm.AlterConfig{{Op: kadm.SetConfig, Name: f["key"], Value: &value}}, f["topic"])
+	if err != nil {
+		return nil, kafkaErr(err)
+	}
+	for _, r := range resp {
+		if r.Err != nil {
+			return nil, kafkaErr(r.Err)
+		}
+	}
+	return result{}, nil
+}
+
+func listGroups(f map[string]string) (result, error) {
+	c, cancel := ctx(timeout)
+	defer cancel()
+	groups, err := admin.ListGroups(c)
+	if err != nil {
+		return nil, kafkaErr(err)
+	}
+	if _, ok := groups[f["group"]]; ok {
+		return result{"listed": "yes"}, nil
+	}
+	return result{"listed": "no"}, nil
+}
+
+func describeGroup(f map[string]string) (result, error) {
+	c, cancel := ctx(timeout)
+	defer cancel()
+	groups, err := admin.DescribeGroups(c, f["group"])
+	if err != nil {
+		return nil, kafkaErr(err)
+	}
+	g, ok := groups[f["group"]]
+	if !ok {
+		return nil, opError{"GROUP_ID_NOT_FOUND"}
+	}
+	if g.Err != nil {
+		return nil, kafkaErr(g.Err)
+	}
+	return result{"state": strings.ToLower(g.State), "members": strconv.Itoa(len(g.Members))}, nil
+}
+
 var ops = map[string]func(map[string]string) (result, error){
 	"createTopic": createTopic, "describeTopic": describeTopic, "createPartitions": createPartitions,
 	"deleteTopic": deleteTopic, "produce": produce, "fetch": fetch, "listOffset": listOffset,
-	"groupConsume": groupConsume, "committed": committed,
+	"groupConsume": groupConsume, "committed": committed, "describeConfig": describeConfig, "alterConfig": alterConfig,
+	"listGroups": listGroups, "describeGroup": describeGroup,
 }
 
 // Metadata travels to the other parts of a cluster: a describe after a create or a delete may see the old state for a moment.
-var eventual = map[string]bool{"describeTopic": true}
+var eventual = map[string]bool{"describeTopic": true, "describeConfig": true, "listGroups": true, "describeGroup": true}
 
 func substitute(s string) string {
 	return strings.NewReplacer("{p}", args["prefix"], "{lang}", args["lang"], "{prev}", args["prev"]).Replace(s)

@@ -120,3 +120,41 @@ fn a_file_that_is_not_definitions_is_an_error_of_its_own() {
     assert!(check("not json", SUFFIX).is_err());
     assert!(check("[]", SUFFIX).is_err());
 }
+
+/// UC: UC-GTW-039, UC-GTW-052
+#[test]
+fn a_delayed_exchange_with_its_type_passes_and_its_bindings_route_as_that_type() {
+    let report = check(
+        r#"{
+          "queues": [{"name": "retry", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}}],
+          "exchanges": [
+            {"name": "later", "vhost": "/", "type": "x-delayed-message", "durable": true, "internal": false,
+             "arguments": {"x-delayed-type": "topic"}}
+          ],
+          "bindings": [
+            {"source": "later", "vhost": "/", "destination": "retry", "destination_type": "queue",
+             "routing_key": "orders.#", "arguments": {}},
+            {"source": "later", "vhost": "/", "destination": "retry", "destination_type": "queue",
+             "routing_key": "or#ders", "arguments": {}}
+          ]
+        }"#,
+        SUFFIX,
+    )
+    .unwrap();
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|f| f.subject == "exchange later"),
+        "{:?}",
+        report.findings
+    );
+    // Checked as a topic binding: `#` only as a whole word.
+    let bad: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|f| f.severity == Severity::Error)
+        .collect();
+    assert_eq!(bad.len(), 1, "{bad:?}");
+    assert_eq!(bad[0].subject, "binding later -> retry");
+}

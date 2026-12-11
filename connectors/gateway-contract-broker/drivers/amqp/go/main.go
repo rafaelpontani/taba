@@ -619,6 +619,53 @@ loop:
 	return got, nil
 }
 
+// directReply is an RPC with direct reply-to on one channel: the requester consumes amq.rabbitmq.reply-to (automatic
+// acknowledgement) and publishes the request; the server gets it from the queue and publishes the reply to its reply_to;
+// the requester receives the reply.
+func directReply(queue, body string) (result, error) {
+	ch, err := channel()
+	if err != nil {
+		return nil, err
+	}
+	tag := fmt.Sprintf("gb-reply-%d", time.Now().UnixNano())
+	replies, err := ch.Consume("amq.rabbitmq.reply-to", tag, true, false, false, false, nil)
+	if err != nil {
+		return nil, classify(err)
+	}
+	requestTag := tag + "-request"
+	requests, err := ch.Consume(queue, requestTag, true, false, false, false, nil)
+	if err != nil {
+		return nil, classify(err)
+	}
+	request := Publishing{Body: []byte(body), ReplyTo: "amq.rabbitmq.reply-to", CorrelationId: "rpc-1"}
+	if err := ch.Publish("", queue, false, false, request); err != nil {
+		return nil, classify(err)
+	}
+	var got Delivery
+	select {
+	case got = <-requests:
+	case <-time.After(10 * time.Second):
+		return nil, fmt.Errorf("the request never reached %s", queue)
+	}
+	if err := ch.Cancel(requestTag, false); err != nil {
+		return nil, classify(err)
+	}
+	answer := Publishing{Body: []byte("re:" + string(got.Body)), CorrelationId: got.CorrelationId}
+	if err := ch.Publish("", got.ReplyTo, false, false, answer); err != nil {
+		return nil, classify(err)
+	}
+	r := result{"replyTo": got.ReplyTo, "reply": "", "correlation": ""}
+	select {
+	case d := <-replies:
+		r["reply"], r["correlation"] = string(d.Body), d.CorrelationId
+	case <-time.After(10 * time.Second):
+	}
+	if err := ch.Cancel(tag, false); err != nil {
+		return nil, classify(err)
+	}
+	return r, nil
+}
+
 func consumed(got []Delivery) result {
 	r := result{}
 	var bodies []string
@@ -806,6 +853,9 @@ var ops = map[string]op{
 			r["messageCount"] = d.MessageCount
 			return r, nil
 		})
+	},
+	"directReply": func(p, raw map[string]string, v map[string]result) (result, error) {
+		return directReply(p["queue"], p["body"])
 	},
 	"consume": func(p, raw map[string]string, v map[string]result) (result, error) {
 		n, _ := strconv.Atoi(p["count"])

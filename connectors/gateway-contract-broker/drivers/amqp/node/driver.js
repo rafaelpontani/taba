@@ -417,6 +417,41 @@ const OPS = {
     const body = p.bodyB64 !== undefined ? Buffer.from(p.bodyB64, 'base64') : Buffer.from(p.body || '', 'utf8');
     return publishOne(p.exchange || '', p.key || '', body, properties(p, raw, v), b(p, 'mandatory'));
   },
+  // An RPC with direct reply-to on one channel: the requester consumes amq.rabbitmq.reply-to (no ack) and publishes the
+  // request; the server takes it from the queue and answers to its reply_to; the requester receives the answer.
+  async directReply(p) {
+    const ch = await channel();
+    const inbox = () => {
+      const box = { got: [], wake: null };
+      box.take = (ms) => new Promise((resolve) => {
+        if (box.got.length) { resolve(box.got.shift()); return; }
+        const timer = setTimeout(() => { box.wake = null; resolve(null); }, ms);
+        box.wake = () => { clearTimeout(timer); box.wake = null; resolve(box.got.shift()); };
+      });
+      box.add = (msg) => { if (msg) { box.got.push(msg); if (box.wake) box.wake(); } };
+      return box;
+    };
+    const replies = inbox();
+    const requests = inbox();
+    const replyTag = await amqpCall(() => ch.consume('amq.rabbitmq.reply-to', replies.add, { noAck: true }));
+    const requestTag = await amqpCall(() => ch.consume(p.queue, requests.add, { noAck: true }));
+    ch.publish('', p.queue, Buffer.from(p.body || '', 'utf8'), { replyTo: 'amq.rabbitmq.reply-to', correlationId: 'rpc-1' });
+    const got = await requests.take(10000);
+    if (!got) throw new Error(`the request never reached ${p.queue}`);
+    const replyTo = got.properties.replyTo || '';
+    ch.publish('', replyTo, Buffer.concat([Buffer.from('re:'), got.content]), { correlationId: got.properties.correlationId });
+    const r = { replyTo, reply: '', correlation: '' };
+    const reply = await replies.take(10000);
+    if (reply) {
+      r.reply = reply.content.toString('utf8');
+      r.correlation = reply.properties.correlationId || '';
+    }
+    if (STATE.ch === ch && !STATE.chClosed) {
+      await amqpCall(() => ch.cancel(requestTag.consumerTag));
+      await amqpCall(() => ch.cancel(replyTag.consumerTag));
+    }
+    return r;
+  },
   async publishBig(p, raw, v) {
     return publishOne(p.exchange || '', p.key || '', Buffer.alloc(Number(p.size), 'x'), properties(p, raw, v), false);
   },

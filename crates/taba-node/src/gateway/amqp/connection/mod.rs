@@ -534,7 +534,14 @@ struct Channel {
     /// The server closed the channel and waits for `close-ok`; until then every frame is dropped.
     closing: bool,
     last_queue: Option<String>,
+    /// The queue behind `amq.rabbitmq.reply-to` on this channel (D357): a server-named volatile queue of the
+    /// connection, consumed with automatic acknowledgement.
+    reply_queue: Option<String>,
 }
+
+/// The pseudo-queue of direct reply-to, and the prefix of the `reply_to` a request carries (D357).
+pub const REPLY_TO: &str = "amq.rabbitmq.reply-to";
+const REPLY_TO_PREFIX: &str = "amq.rabbitmq.reply-to.";
 
 /// One delivered message, from a `basic.get` or the stream session, ready to become AMQP.
 struct Incoming {
@@ -666,7 +673,8 @@ struct Conn {
     /// sees their effect (the count of `queue.declare-ok`).
     settling: Vec<tokio::task::JoinHandle<()>>,
     /// The exchanges this connection already found, by AMQP name → distributor: one call per publication.
-    exchanges: HashMap<String, String>,
+    /// And whether it is an `x-delayed-message` one (D355).
+    exchanges: HashMap<String, (String, bool)>,
     /// What the readers of the stream consumers bring, and the credit of each (STR-10).
     stream_tx: mpsc::Sender<StreamRecords>,
     stream_rx: mpsc::Receiver<StreamRecords>,
@@ -1163,6 +1171,12 @@ impl Conn {
         if let Some(topic) = consumer.topics.first() {
             self.amqp.count_consumer(topic, -1);
         }
+        // The reply consumer is gone: the channel may set another one (its queue goes when the connection closes).
+        if let Some(c) = self.channels.get_mut(&ch)
+            && c.reply_queue.as_deref() == Some(consumer.queue.as_str())
+        {
+            c.reply_queue = None;
+        }
         // A stream consumer's reader stops here.
         drop(consumer.stream);
     }
@@ -1559,6 +1573,13 @@ impl Conn {
         no_wait: bool,
         arguments: &Table,
     ) -> Result<(), AmqpError> {
+        // The pseudo-queue of direct reply-to always exists (D357).
+        if passive && queue == REPLY_TO {
+            if !no_wait {
+                send_method(&mut self.out, ch, out::queue_declare_ok(REPLY_TO, 0, 0)).await;
+            }
+            return Ok(());
+        }
         let (name, info) = if passive {
             let name = self.queue_name(ch, &queue);
             let info = self.api().queue(&name).await?;
@@ -1613,13 +1634,11 @@ impl Conn {
         no_wait: bool,
         arguments: &Table,
     ) -> Result<(), AmqpError> {
-        if queue == "amq.rabbitmq.reply-to" {
-            return Err(AmqpError::connection(
-                code::NOT_IMPLEMENTED,
-                "NOT_IMPLEMENTED - direct reply-to is not supported; declare a queue with an empty name (doc 39)",
-            ));
-        }
-        let name = self.queue_name(ch, queue);
+        let name = if queue == REPLY_TO {
+            self.reply_queue(ch, no_ack).await?
+        } else {
+            self.queue_name(ch, queue)
+        };
         let info = self.api().queue(&name).await?;
         if !self.identity.may_consume(&info.topic) {
             return Err(AmqpError::channel(
@@ -1679,6 +1698,36 @@ impl Conn {
             send_method(&mut self.out, ch, out::basic_consume_ok(&tag)).await;
         }
         Ok(())
+    }
+
+    /// Direct reply-to (D357): the consumer of `amq.rabbitmq.reply-to` reads a server-named volatile queue of the
+    /// connection, created here and deleted when the connection closes, as RabbitMQ requires with automatic
+    /// acknowledgement and one per channel.
+    async fn reply_queue(&mut self, ch: u16, no_ack: bool) -> Result<String, AmqpError> {
+        if !no_ack {
+            return Err(AmqpError::channel(
+                code::PRECONDITION_FAILED,
+                "PRECONDITION_FAILED - reply consumer cannot acknowledge",
+            ));
+        }
+        if self
+            .channels
+            .get(&ch)
+            .is_some_and(|c| c.reply_queue.is_some())
+        {
+            return Err(AmqpError::channel(
+                code::PRECONDITION_FAILED,
+                "PRECONDITION_FAILED - reply consumer already set",
+            ));
+        }
+        let name = super::naming::server_named();
+        let spec = queue_spec(false, true, &Table::default())?;
+        self.api().declare_queue(&name, &spec).await?;
+        self.owned.push(name.clone());
+        if let Some(c) = self.channels.get_mut(&ch) {
+            c.reply_queue = Some(name.clone());
+        }
+        Ok(name)
     }
 
     /// `basic.consume` on a stream queue (STR-10): manual acknowledgement and a prefetch are required, as in RabbitMQ;
@@ -1886,7 +1935,19 @@ impl Conn {
                 );
         }
         let exchange = msg.exchange.clone().unwrap_or_default();
-        let routing_key = msg.routing_key.clone().unwrap_or_else(|| queue.to_owned());
+        let routing_key = msg.routing_key.clone().unwrap_or_else(|| {
+            // A direct reply arrives with the name it was sent to, as in RabbitMQ (D357).
+            let reply = self
+                .channels
+                .get(&ch)
+                .and_then(|c| c.reply_queue.as_deref())
+                == Some(queue);
+            if reply {
+                format!("{REPLY_TO_PREFIX}{queue}")
+            } else {
+                queue.to_owned()
+            }
+        });
         let redelivered = incoming.delivery_count > 1;
         let Some(channel) = self.channels.get_mut(&ch) else {
             return false;
@@ -2173,19 +2234,34 @@ impl Conn {
             header,
             body,
         } = pending;
-        let properties = header.map(|h| h.properties).unwrap_or_default();
-        let topic = if exchange.is_empty() {
-            self.names.queue(&routing_key)
-        } else if let Some(topic) = self.exchanges.get(&exchange) {
-            topic.clone()
+        let mut properties = header.map(|h| h.properties).unwrap_or_default();
+        // A request that asks for a direct reply carries the name of this channel's reply queue (D357).
+        if properties.reply_to.as_deref() == Some(REPLY_TO) {
+            let Some(queue) = self.channels.get(&ch).and_then(|c| c.reply_queue.clone()) else {
+                return Err(AmqpError::channel(
+                    code::PRECONDITION_FAILED,
+                    "PRECONDITION_FAILED - fast reply consumer does not exist",
+                ));
+            };
+            properties.reply_to = Some(format!("{REPLY_TO_PREFIX}{queue}"));
+        }
+        let (topic, delayed) = if exchange.is_empty() {
+            // A reply goes to the queue its name carries, from any node; one whose requester left has no route.
+            let queue = routing_key
+                .strip_prefix(REPLY_TO_PREFIX)
+                .unwrap_or(&routing_key);
+            (self.names.queue(queue), false)
+        } else if let Some(known) = self.exchanges.get(&exchange) {
+            known.clone()
         } else {
             // A missing exchange closes the channel: what was published before is answered first.
             if let Flow::End = self.drain_publishing().await {
                 return Ok(());
             }
-            let (topic, _) = self.api().exchange(&exchange).await?;
-            self.exchanges.insert(exchange.clone(), topic.clone());
-            topic
+            let found = self.api().exchange(&exchange).await?;
+            let known = (found.topic, found.delayed);
+            self.exchanges.insert(exchange.clone(), known.clone());
+            known
         };
         if !self.batch.items.is_empty()
             && (self.batch.exchange != exchange || self.batch.topic != topic)
@@ -2211,6 +2287,11 @@ impl Conn {
             seq,
             mandatory,
             out: Outgoing {
+                delay_secs: if delayed {
+                    super::resources::delay_secs(properties.headers.as_ref())
+                } else {
+                    0
+                },
                 routing_key,
                 headers: properties.headers.clone(),
                 stored,
