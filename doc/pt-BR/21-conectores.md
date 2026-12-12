@@ -348,7 +348,7 @@ O mesmo cenário roda contra um Taba real por **todos os conectores** (C#, Java,
 
 ## Tarefas desta área
 
-As versões-base de C e C++ são confirmadas quando eles forem retomados, e a publicação do PHP no Packagist está no [roadmap](32-roadmap.md) (marco 3); o que já foi decidido (D68, D70.1, D70.2) está em [30-decisoes.md](30-decisoes.md).
+As versões-base de C e C++ são confirmadas quando eles forem retomados, e a publicação do PHP no Packagist está no [roadmap](32-roadmap.md#conectores-e-contrato-da-api) (PRB-079); o que já foi decidido (D68, D70.1, D70.2) está em [30-decisoes.md](30-decisoes.md).
 
 ## Fontes e provas
 
