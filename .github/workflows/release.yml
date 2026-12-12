@@ -944,6 +944,34 @@ jobs:
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
       LATEST: ${{ needs.plan.outputs.latest }}
     steps:
+      # The "What's new" section of the version (D368) goes at the top of the Release, above semantic-release's list of
+      # commits: the final's own section, or "Next version" for a candidate.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/release-notes.sh
+            doc/en-US/54-whats-new.md
+            doc/pt-BR/54-novidades.md
+          sparse-checkout-cone-mode: false
+      - name: What's new at the top of the Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          changelog="$(gh release view "v$VERSION" --json body --jq .body)"
+          notes="$(.github/scripts/release-notes.sh "$VERSION")"
+          if grep -q '^## Changelog$' <<<"$changelog"; then
+            echo "the Release already has its highlights (a rerun)"
+          elif [[ -n $notes ]]; then
+            {
+              printf '%s\n\n' "$notes"
+              printf '%s\n\n' "Every version's highlights: [What's new](https://github.com/$GH_REPO/blob/v$VERSION/doc/en-US/54-whats-new.md) · [Novidades](https://github.com/$GH_REPO/blob/v$VERSION/doc/pt-BR/54-novidades.md)"
+              printf '## Changelog\n\n%s\n' "$changelog"
+            } > notes.md
+            gh release edit "v$VERSION" --notes-file notes.md
+          else
+            echo "::warning::doc/en-US/54-whats-new.md has no highlights for $VERSION: the Release keeps only the list of commits"
+          fi
       - shell: bash
         run: |
           set -euo pipefail

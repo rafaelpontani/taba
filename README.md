@@ -5,6 +5,8 @@
 🇺🇸 **English** | 🇧🇷 [Português (Brasil)](README-pt-BR.md)
 
 > 📖 **Official documentation: [rafaelpontani.github.io/taba](https://rafaelpontani.github.io/taba/)**: install, architecture, tutorials in nine languages, the full documentation and the API reference.
+>
+> 🆕 **[What's new](doc/en-US/54-whats-new.md)**: what each version brought, newest first.
 
 [![Release](https://github.com/rafaelpontani/taba/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/rafaelpontani/taba/actions/workflows/release.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/rafaelpontani/taba/badge)](https://scorecard.dev/viewer/?uri=github.com/rafaelpontani/taba) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16831/badge)](https://www.bestpractices.dev/projects/16831) [![SLSA provenance](https://img.shields.io/badge/SLSA-provenance-blue)](#verifying-a-release)
 

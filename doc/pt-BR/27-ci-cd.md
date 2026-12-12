@@ -3,8 +3,8 @@ título: CI/CD e releases
 resumo: Como o repositório é validado e publicado — os workflows do GitHub Actions, a ordem do release (nada público antes de tudo verde), o versionamento automático (semantic-release, candidatas e finais), as tags flutuantes por digest, a publicação em Docker Hub, GHCR, crates.io e nuget.org, e como qualquer pessoa verifica que um artefato saiu deste pipeline.
 tipo: referência
 status: estável
-verificado-em: 2026-12-10 @ 6acc3df
-fontes: [.github/workflows, .github/actions/node-binary, .github/scripts/set-version.sh, .github/scripts/package-connectors.sh, .github/scripts/pinned-deps.sh, .github/dependabot.yml, .releaserc.json, .github/actions/registry-login, .github/actions/provenance, Dockerfile, Dockerfile.ci, connectors/csharp/Directory.Build.props, connectors/rust/Cargo.toml, SECURITY.md, .clusterfuzzlite, crates/taba-node/fuzz, site/package.json, connectors/examples/run.sh, docker/hub]
+verificado-em: 2026-12-12
+fontes: [.github/workflows, .github/actions/node-binary, .github/scripts/set-version.sh, .github/scripts/package-connectors.sh, .github/scripts/pinned-deps.sh, .github/scripts/release-notes.sh, .github/dependabot.yml, .releaserc.json, .github/actions/registry-login, .github/actions/provenance, Dockerfile, Dockerfile.ci, connectors/csharp/Directory.Build.props, connectors/rust/Cargo.toml, SECURITY.md, .clusterfuzzlite, crates/taba-node/fuzz, site/package.json, connectors/examples/run.sh, docker/hub]
 ---
 
 # CI/CD e releases
@@ -86,7 +86,7 @@ Princípio: **nada público antes de tudo estar verde, e tudo o que é público 
 | 6 | `tag` | (espera também o `connector-packages`, o `terraform-provider`, o `pulumi-provider` e o `validate`, porque a tag não se desfaz) Só agora o semantic-release cria a **tag** em `github.sha` e a **GitHub Release como rascunho**. Falha se a versão não é a do plano ou se a tag não aponta para o commit |
 | 7 | `release-assets` | Binários (com a arquitetura no nome), `.nupkg`, `.snupkg`, o `.tgz` do chart, os arquivos do `connector-packages` , do `terraform-provider` e do `pulumi-provider` e o `SHA256SUMS`, todos atestados, no rascunho, mais o `taba-<versão>.intoto.jsonl` (o bundle da proveniência como arquivo da Release, que o OpenSSF Scorecard reconhece) |
 | 8 | `crates`, `nuget`, `npm`, `pypi`, `rubygems`, `maven-central`, `go-module`, `chart-publish` | crates.io, nuget.org, npm, PyPI e RubyGems (`taba-client`) por **Trusted Publishing** (OIDC); o Maven Central por um token do Central Portal e uma assinatura GPG; o módulo Go por uma tag; o chart em `oci://ghcr.io/rafaelpontani/charts`, atestado e assinado |
-| 9 | `finalize` | A Release sai do rascunho: `--prerelease` nas candidatas, `--latest` só na maior final |
+| 9 | `finalize` | Escreve os destaques da versão no topo da Release ([abaixo](#notas-da-release)) e a tira do rascunho: `--prerelease` nas candidatas, `--latest` só na maior final |
 | 10 | `floating` | Cria as tags Docker (exata e flutuantes) com `docker buildx imagetools create` **apontando para o digest** (sem reconstruir) e move as tags flutuantes do git |
 | 11 | `verify` | Confere de fora: cada tag git aponta para o commit; cada tag Docker, nos dois registros, é o mesmo digest, com o label `revision` certo; `cosign verify` e `gh attestation verify` passam; o `SHA256SUMS` da Release confere |
 | 12 | `terraform-registry` | Só com a variável `TERRAFORM_PROVIDER_REPO` (depois do `floating`, no ambiente `release`): assina o `SHA256SUMS` do provider com `TERRAFORM_GPG_PRIVATE_KEY`, roda `verify-release.sh` contra a imagem `taba:<versão>` recém-publicada (somas, assinatura, instalação com Terraform e OpenTofu, `apply`, `plan` vazio, `destroy`) e só então o `mirror.sh` empurra a fonte, a tag e a Release para o espelho ([abaixo](#provider-terraform)) |
@@ -141,6 +141,18 @@ Só a tag **fixa** (`vX.Y.Z`, `vX.Y.Z-rc.N`) é imutável. As flutuantes são po
 - Candidatas e finais não se misturam: uma `rc` nunca move `0.1`/`latest`; uma final nunca move `0.1-rc`.
 - Em `0.x` o semver permite quebra a cada minor: **`0.1` e `v0.1` são os ponteiros seguros**; `0` e `v0` podem pular para um `0.2` incompatível.
 - Toda tag Docker de uma versão é o **mesmo digest** (criada por `imagetools create`, não por um novo build): a proveniência e a assinatura do digest valem para todas.
+
+## Notas da Release
+
+O texto no topo de cada Release é a seção da sua versão na página de [novidades](54-novidades.md), escrita na mudança, e não tirada dos commits (D368). A lista de commits do semantic-release fica abaixo, em **Changelog**.
+
+| Quando | O que fazer |
+|---|---|
+| Um pull request com `fix:` ou `perf:` para a `release` | Acrescentar o que ele traz em `## Next version` do [54-whats-new.md](../en-US/54-whats-new.md) e em `## Próxima versão` do [54-novidades.md](54-novidades.md): um `### título` e alguns itens sobre o que quem usa ganha, com links para os documentos técnicos. A Release de cada candidata mostra essa seção |
+| O pull request "Release vX.Y.Z" (`release` → `main`) | Mover o texto para `## vX.Y.Z (AAAA-MM-DD)` nos dois arquivos e deixar `_Nothing yet._` / `_Nada ainda._` em "Próxima versão". O job `release-notes` do `ci.yml` falha o pull request se o título não for `Release vX.Y.Z`, se um arquivo não tiver a seção da versão ou se "Próxima versão" ainda tiver texto. Uma promoção para a `main` sem commit `feat`, `fix`, `perf` ou breaking não publica versão e pode ter qualquer título; uma que os tem e não se chama `Release vX.Y.Z` falha |
+| `finalize` | `.github/scripts/release-notes.sh <versão>` imprime a seção (a da própria final, ou "Next version" numa candidata) sem o título, com os links para outros documentos absolutos na tag da versão; o job a escreve acima da lista de commits com `gh release edit` antes de tirar a Release do rascunho. Sem seção, fica só a lista, com um aviso. Uma nova execução não a escreve duas vezes |
+
+A Release é só em inglês; a página pt-BR tem um link a partir dela. O tom é de divulgação, mas fiel: o que está escrito existe naquela versão, está testado e tem link para onde é descrito. Uma versão que só corrigiu bugs ou atualizou dependências pode deixar "Próxima versão" vazia nas candidatas, mas uma final sempre tem a sua seção (uma linha basta).
 
 ## Publicação e metadados
 
