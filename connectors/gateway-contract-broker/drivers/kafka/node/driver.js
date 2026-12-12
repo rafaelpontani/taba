@@ -8,9 +8,38 @@
 
 const fs = require('fs');
 const path = require('path');
-const { Kafka, CompressionTypes, logLevel } = require('kafkajs');
+const zlib = require('zlib');
+const { Kafka, CompressionTypes, CompressionCodecs, logLevel } = require('kafkajs');
+const lz4js = require('lz4js');
+const xxh32 = require('lz4js/xxh32');
+
+// kafkajs only has gzip: the other codecs are registered by the application (D349). Snappy by kafkajs-snappy (xerial
+// framing, pure JavaScript), LZ4 by lz4js (the LZ4 frame format), zstd by the zlib of Node 22.
+CompressionCodecs[CompressionTypes.Snappy] = require('kafkajs-snappy');
+CompressionCodecs[CompressionTypes.LZ4] = () => ({
+  // Kafka reads only frames of independent blocks ("Dependent block stream is unsupported") and lz4js leaves that
+  // flag off. A batch of the suite fits one 4 MiB block of lz4js, which is independent by itself: set the flag and
+  // recompute the descriptor checksum.
+  async compress(encoder) {
+    const frame = Buffer.from(lz4js.compress(encoder.buffer));
+    if (encoder.buffer.length > 4 << 20) throw new Error('an LZ4 batch over 4 MiB would have dependent blocks');
+    frame[4] |= 0x20;
+    frame[6] = (xxh32.hash(0, frame, 4, 2) >>> 8) & 0xff;
+    return frame;
+  },
+  async decompress(buffer) { return Buffer.from(lz4js.decompress(buffer)); },
+});
+CompressionCodecs[CompressionTypes.ZSTD] = () => ({
+  async compress(encoder) { return zlib.zstdCompressSync(encoder.buffer); },
+  async decompress(buffer) { return zlib.zstdDecompressSync(buffer); },
+});
+const CODECS = {
+  gzip: CompressionTypes.GZIP, snappy: CompressionTypes.Snappy, lz4: CompressionTypes.LZ4, zstd: CompressionTypes.ZSTD,
+};
 
 const TIMEOUT = 15000;
+// ConfigResourceTypes.TOPIC of kafkajs.
+const TOPIC_RESOURCE = 2;
 const ARGS = { cred: {}, scenario: [] };
 
 class OpError extends Error {
@@ -131,7 +160,7 @@ const OPS = {
       const i = pair.indexOf(':');
       headers[pair.slice(0, i)] = pair.slice(i + 1);
     }
-    const compression = f.compression === 'gzip' ? CompressionTypes.GZIP : CompressionTypes.None;
+    const compression = CODECS[f.compression] || CompressionTypes.None;
     const result = await guard(async () => (await producer(f.topic, f.compression)).send({
       topic: f.topic,
       acks: -1,
@@ -218,9 +247,36 @@ const OPS = {
     const p = groups[0].partitions.find((x) => x.partition === Number(f.partition));
     return { offset: String(p ? p.offset : -1) };
   },
+  async describeConfig(f) {
+    const found = await guard(async () => (await adminClient()).describeConfigs({
+      resources: [{ type: TOPIC_RESOURCE, name: f.topic, configNames: [f.key] }],
+      includeSynonyms: false,
+    }));
+    const resource = found.resources[0];
+    if (resource.errorCode) throw new OpError(`error code ${resource.errorCode}`);
+    const entry = resource.configEntries.find((e) => e.configName === f.key);
+    return { value: entry && entry.configValue !== null ? entry.configValue : '-' };
+  },
+  async alterConfig(f) {
+    await guard(async () => (await adminClient()).alterConfigs({
+      validateOnly: false,
+      resources: [{ type: TOPIC_RESOURCE, name: f.topic, configEntries: [{ name: f.key, value: f.value }] }],
+    }));
+    return {};
+  },
+  async listGroups(f) {
+    const { groups } = await guard(async () => (await adminClient()).listGroups());
+    return { listed: groups.some((g) => g.groupId === f.group) ? 'yes' : 'no' };
+  },
+  async describeGroup(f) {
+    const { groups } = await guard(async () => (await adminClient()).describeGroups([f.group]));
+    const group = groups.find((g) => g.groupId === f.group);
+    if (!group) throw new OpError('GROUP_ID_NOT_FOUND');
+    return { state: String(group.state).toLowerCase(), members: String(group.members.length) };
+  },
 };
 // Metadata travels to the other parts of a cluster: a describe after a create or a delete may see the old state for a moment.
-const EVENTUAL = new Set(['describeTopic']);
+const EVENTUAL = new Set(['describeTopic', 'describeConfig', 'listGroups', 'describeGroup']);
 
 const substitute = (s) => s.split('{p}').join(ARGS.prefix).split('{lang}').join(ARGS.lang).split('{prev}').join(ARGS.prev || '');
 function fields(tokens) {

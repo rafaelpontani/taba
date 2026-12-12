@@ -38,7 +38,7 @@ Um registro vai para a partição que o pedido diz (`partition`); senão, para a
 
 ## Armazenamento
 
-Cada partição é uma pasta `${storage.dir}/<tópico>/<partição>/` com segmentos (`<offset base:020>.log`, `.index`, `.timeindex`) e o `partition.meta` (formato, id do tópico, as épocas de líder e o ponto de recuperação). Um `.log` guarda o **RecordBatch v2** do Kafka byte a byte (D291): um lote recebido de um cliente é conferido (CRC-32C, tamanhos, sem compressão, sem transação) e escrito como veio, só com o offset base e a época de líder preenchidos. Na partida, o que está depois do ponto de recuperação é lido de novo e um lote cortado no meio é descartado; um lote ruim antes do ponto de recuperação para a partição (`failed`). O segmento fecha em `stream.segment.max-bytes` ou `stream.segment.max-age`; os índices ganham uma entrada a cada `stream.index.interval-bytes`. O `fsync` só acontece quando um segmento fecha, no drain e, com `stream.flush.interval`, periodicamente: a durabilidade vem das réplicas, como no Kafka.
+Cada partição é uma pasta `${storage.dir}/<tópico>/<partição>/` com segmentos (`<offset base:020>.log`, `.index`, `.timeindex`) e o `partition.meta` (formato, id do tópico, as épocas de líder e o ponto de recuperação). Um `.log` guarda o **RecordBatch v2** do Kafka byte a byte (D291): um lote recebido de um cliente é conferido (CRC-32C, tamanhos, sem transação) e escrito como veio (um comprimido é antes escrito por extenso, sem compressão, com o mesmo cabeçalho, D349), só com o offset base e a época de líder preenchidos. Na partida, o que está depois do ponto de recuperação é lido de novo e um lote cortado no meio é descartado; um lote ruim antes do ponto de recuperação para a partição (`failed`). O segmento fecha em `stream.segment.max-bytes` ou `stream.segment.max-age`; os índices ganham uma entrada a cada `stream.index.interval-bytes`. O `fsync` só acontece quando um segmento fecha, no drain e, com `stream.flush.interval`, periodicamente: a durabilidade vem das réplicas, como no Kafka.
 
 O **id do registro** devolvido e entregue é um GUID v7 montado com o timestamp, a partição e o offset, então um registro é achado de novo pelo id sem tabela nenhuma (D291).
 
@@ -129,7 +129,7 @@ No nó que lidera cada partição: `taba.stream.partition.end`, `taba.stream.par
 
 ## Limites e o que ainda não foi feito
 
-- Sem compressão (um lote comprimido é `400`, D307), sem transações (D295).
+- Um lote comprimido é guardado sem compressão (D349): o disco guarda os registros como são, não o lote menor que o cliente mandou. Sem transações (D295).
 - No bucket, um stream compactado guarda todas as versões de todas as chaves (PRB-149), e os objetos lidos de volta vêm inteiros (PRB-151). Se todas as cópias de uma partição se perderem com o S3 fora e a partição for escrita de novo antes de uma restauração, o bucket e o log discordam nesses offsets (PRB-152).
 - Os conectores, o `taba-cli`, o Terraform e o Pulumi ainda não criam um stream com `cleanupPolicy`, `localTtl` nem `localMaxBytes` (PRB-150): use a API ou o gateway Kafka.
 - Um client Kafka ainda não produz num distribuidor (D303, PRB-147).

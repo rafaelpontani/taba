@@ -3,7 +3,7 @@ title: Implemented use cases
 summary: The catalogue of Taba use cases that have at least one test citing them, by area, with the case, the level and the tests that prove it.
 type: reference
 status: stable
-verified-on: 2026-12-10
+verified-on: 2026-12-11
 sources: [crates/taba-node/tests, crates/taba-node/src, connectors/rust, connectors/csharp, connectors/terraform]
 ---
 
@@ -12060,14 +12060,14 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ### UC-LOG-002
 
-**Case:** A batch that is truncated, has extra bytes, a wrong magic or CRC, a record count that does not match, compression (D307) or the transactional or control flag (D295) is refused with the reason; the decoder never panics on any input (fuzz target `stream_batch`)  
+**Case:** A batch that is truncated, has extra bytes, a wrong magic or CRC, a record count that does not match, a compression codec Kafka does not have or the transactional or control flag (D295) is refused with the reason; the decoder never panics on any input (fuzz target `stream_batch`)  
 **Level:** U  
 **Tests:**
   - `src/storage/log/tests.rs::malformed_batches_are_refused_with_the_reason`
   - `src/storage/log/tests.rs::compressed_and_transactional_batches_are_refused`
   - `src/storage/log/tests.rs::a_record_count_that_does_not_match_the_records_is_refused`
   - `src/storage/log/tests.rs::the_decoder_never_panics_on_arbitrary_bytes`
-  - `src/engine/log/tests.rs::a_compressed_batch_is_refused_as_not_applicable`
+  - `src/engine/log/tests.rs::a_compressed_batch_is_stored_written_out_and_an_unknown_codec_is_refused`
 
 ### UC-LOG-003
 
@@ -12416,6 +12416,15 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Tests:**
   - `tests/backup.rs::the_eviction_of_stream_segments_stops_at_the_target`
 
+### UC-LOG-049
+
+**Case:** A batch compressed with gzip, snappy (xerial framing or one raw block), lz4 or zstd is checked by its CRC and stored as the same batch with its records written out (attributes without a codec, new length and CRC, the same offsets and producer); records that do not decompress are refused, and a batch that inflates past the limit stops at the limit (D349, [53-streams.md](53-streams.md#storage))  
+**Level:** U  
+**Tests:**
+  - `src/storage/log/tests.rs::a_compressed_batch_becomes_the_same_batch_with_its_records_written_out`
+  - `src/storage/log/tests.rs::a_compressed_batch_that_does_not_decompress_or_inflates_past_the_limit_is_refused`
+  - `src/engine/log/tests.rs::a_compressed_batch_is_stored_written_out_and_an_unknown_codec_is_refused`
+
 ## Sources and evidence
 
 - The cases came from `doc/20a`, `20b` and `20c` (the historical catalogue, removed in commit `efeb47a`); the tests, from the `/// UC:` lines of the code. The test `crates/taba-node/tests/uc_coverage.rs` checks the codes.
@@ -12614,3 +12623,72 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
   - `src/gateway/connection/tests.rs::the_connection_counters_follow_the_connections`
   - `tests/gateway_sqs.rs::the_metrics_count_the_requests_of_the_gateway_by_protocol`
 
+
+### UC-GTW-052
+
+**Case:** An `x-delayed-message` exchange routes as its `x-delayed-type` (without it, `406`) and holds each publication for its `x-delay` header, in milliseconds rounded up to seconds, as the `delaySeconds` of the publication; without `x-delay` the publication is routed at once; `check-amqp` accepts the exchange and checks its bindings by the routing type ([39-gateway.md](39-gateway.md#exchanges-and-bindings))  
+**Level:** I  
+**Tests:**
+  - `src/gateway/amqp/resources/tests.rs::a_delayed_exchange_routes_as_its_delayed_type_and_needs_one`
+  - `src/gateway/amqp/resources/tests.rs::x_delay_becomes_whole_seconds_rounded_up_and_anything_else_is_no_delay`
+  - `src/gateway/amqp/resources/tests.rs::a_delayed_publication_carries_its_delay_seconds_in_the_batch_item`
+  - `src/gateway/amqp/check/tests.rs::a_delayed_exchange_with_its_type_passes_and_its_bindings_route_as_that_type`
+  - `tests/gateway_amqp.rs::a_delayed_exchange_holds_each_publication_for_its_x_delay`
+
+### UC-GTW-053
+
+**Case:** A Kafka client produces a compressed batch (any codec of Kafka) and a fetch, a native reader of the stream and every client read the records; the batch on disk has no codec ([39-gateway.md](39-gateway.md#records-and-errors))  
+**Level:** I  
+**Tests:**
+  - `tests/gateway_kafka.rs::a_compressed_batch_is_produced_and_fetched_back_without_compression`
+
+### UC-GTW-054
+
+**Case:** `ListGroups` lists the groups with a committed offset or a live member, and `DescribeGroups` describes one as `Stable` with its members and the share of each (the one `SyncGroup` gives), `Empty` once they left and `Dead` when no partition knows it ([39-gateway.md](39-gateway.md#consumer-groups))  
+**Level:** U, I  
+**Tests:**
+  - `src/gateway/kafka/apis/tests.rs::the_groups_are_the_committed_and_the_live_ones_and_a_member_gets_its_share`
+  - `src/gateway/kafka/apis/tests.rs::the_client_id_of_a_generated_member_id_is_what_comes_before_its_uuid`
+  - `src/engine/log/tests.rs::the_live_members_of_each_group_are_the_ones_whose_lease_has_not_run_out`
+  - `tests/gateway_kafka.rs::the_groups_are_listed_and_described_with_their_members_and_shares`
+
+### UC-GTW-055
+
+**Case:** `DescribeConfigs` describes the six configurations of a topic from the stream's fields (the defaults where unset), and `AlterConfigs` and `IncrementalAlterConfigs` change them with a `PATCH` of the stream; another `cleanup.policy` is `INVALID_CONFIG` ([39-gateway.md](39-gateway.md#topic-configurations))  
+**Level:** U, I  
+**Tests:**
+  - `src/gateway/kafka/apis/tests.rs::a_streams_fields_are_its_topic_configs_with_the_defaults_where_unset`
+  - `src/gateway/kafka/apis/tests.rs::a_config_change_is_a_patch_of_the_stream_and_the_cleanup_policy_does_not_change`
+  - `tests/gateway_kafka.rs::the_topic_configs_are_the_streams_fields_and_change_them`
+
+### UC-GTW-056
+
+**Case:** `OffsetForLeaderEpoch` answers the leader epoch `0` and the confirmed end of each partition, and `UNKNOWN_TOPIC_OR_PARTITION` for a topic that does not exist ([39-gateway.md](39-gateway.md#what-the-kafka-gateway-supports))  
+**Level:** I  
+**Tests:**
+  - `tests/gateway_kafka.rs::the_end_of_the_leader_epoch_is_the_end_of_the_partition`
+
+### UC-GTW-057
+
+**Case:** A Kafka group whose protocol type is not `consumer` (Kafka Connect's `connect`, Schema Registry's `sr`) is led by its first member: the leader gets every member with its metadata, the followers get the assignment the leader sent in its `SyncGroup` (waiting for it), a new member or changed metadata is a new generation, and a member of an older generation joins again ([39-gateway.md](39-gateway.md#consumer-groups))  
+**Level:** U, I  
+**Tests:**
+  - `src/engine/log/tests.rs::coordinated_groups::the_first_member_leads_sees_every_members_metadata_and_a_new_member_is_a_new_generation`
+  - `src/engine/log/tests.rs::coordinated_groups::the_followers_get_the_part_the_leader_gave_them_and_an_old_generation_joins_again`
+  - `src/engine/log/tests.rs::coordinated_groups::a_follower_waits_for_the_leaders_sync`
+  - `src/engine/log/tests.rs::coordinated_groups::a_member_of_another_protocol_type_or_with_no_common_protocol_is_refused`
+  - `tests/gateway_kafka.rs::a_group_of_another_protocol_type_is_led_by_a_member_that_assigns_the_others`
+
+### UC-GTW-058
+
+**Case:** Direct reply-to over AMQP: a consumer of `amq.rabbitmq.reply-to` with automatic acknowledgement gets a queue of the connection, a request published with that `reply_to` carries `amq.rabbitmq.reply-to.<queue>`, the answer published on the default exchange to that name reaches the requester with its correlation id, a manual-acknowledgement reply consumer or a request with no reply consumer is `406`, and an answer after the requester left is dropped ([39-gateway.md](39-gateway.md#direct-reply-to))  
+**Level:** I  
+**Tests:**
+  - `tests/gateway_amqp.rs::a_direct_reply_reaches_the_channel_that_asked_and_one_without_a_requester_is_dropped`
+
+### UC-GTW-059
+
+**Case:** An exchange redeclared over AMQP with other arguments (another `x-delayed-type`, for one) is the same exchange and keeps the first ones, as RabbitMQ, which compares only the type and the flags of an exchange; redeclared with another flag it is `406` ([39-gateway.md](39-gateway.md#declarations))  
+**Level:** I  
+**Tests:**
+  - `tests/gateway_amqp.rs::an_exchange_redeclared_with_other_arguments_is_the_same_one_and_another_flag_is_refused`

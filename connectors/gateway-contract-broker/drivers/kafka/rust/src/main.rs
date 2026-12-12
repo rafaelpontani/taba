@@ -7,7 +7,9 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use rdkafka::admin::{AdminClient, AdminOptions, NewPartitions, NewTopic, TopicReplication};
+use rdkafka::admin::{
+    AdminClient, AdminOptions, AlterConfig, NewPartitions, NewTopic, ResourceSpecifier, TopicReplication,
+};
 use rdkafka::client::DefaultClientContext;
 use rdkafka::config::ClientConfig;
 use rdkafka::consumer::{BaseConsumer, CommitMode, Consumer};
@@ -278,6 +280,58 @@ impl Driver {
         Ok(Fields::from([("offset".into(), offset.to_string())]))
     }
 
+    async fn describe_config(&mut self, f: &Fields) -> Result<Fields, Failure> {
+        let results = self
+            .admin
+            .describe_configs(&[ResourceSpecifier::Topic(&f["topic"])], &AdminOptions::new())
+            .await
+            .map_err(|e| kafka_error(&e))?;
+        let resource = results[0].as_ref().map_err(|code| code_name(*code))?;
+        let value = resource
+            .get(&f["key"])
+            .and_then(|entry| entry.value.clone())
+            .unwrap_or_else(|| "-".to_owned());
+        Ok(Fields::from([("value".into(), value)]))
+    }
+
+    async fn alter_config(&mut self, f: &Fields) -> Result<Fields, Failure> {
+        let change = AlterConfig::new(ResourceSpecifier::Topic(&f["topic"])).set(&f["key"], &f["value"]);
+        let results = self
+            .admin
+            .alter_configs(&[change], &AdminOptions::new())
+            .await
+            .map_err(|e| kafka_error(&e))?;
+        results[0].as_ref().map_err(|(_, code)| code_name(*code))?;
+        Ok(Fields::new())
+    }
+
+    async fn list_groups(&mut self, f: &Fields) -> Result<Fields, Failure> {
+        let list = self
+            .admin
+            .inner()
+            .fetch_group_list(None, TIMEOUT)
+            .map_err(|e| kafka_error(&e))?;
+        let listed = list.groups().iter().any(|g| g.name() == f["group"]);
+        Ok(Fields::from([("listed".into(), if listed { "yes" } else { "no" }.to_owned())]))
+    }
+
+    async fn describe_group(&mut self, f: &Fields) -> Result<Fields, Failure> {
+        let list = self
+            .admin
+            .inner()
+            .fetch_group_list(Some(&f["group"]), TIMEOUT)
+            .map_err(|e| kafka_error(&e))?;
+        let group = list
+            .groups()
+            .iter()
+            .find(|g| g.name() == f["group"])
+            .ok_or_else(|| Failure::Op("GROUP_ID_NOT_FOUND".into()))?;
+        Ok(Fields::from([
+            ("state".into(), group.state().to_lowercase()),
+            ("members".into(), group.members().len().to_string()),
+        ]))
+    }
+
     async fn run_op(&mut self, op: &str, f: &Fields) -> Result<Fields, Failure> {
         match op {
             "createTopic" => self.create_topic(f).await,
@@ -289,6 +343,10 @@ impl Driver {
             "listOffset" => self.list_offset(f).await,
             "groupConsume" => self.group_consume(f).await,
             "committed" => self.committed(f).await,
+            "describeConfig" => self.describe_config(f).await,
+            "alterConfig" => self.alter_config(f).await,
+            "listGroups" => self.list_groups(f).await,
+            "describeGroup" => self.describe_group(f).await,
             other => Err(Failure::Op(format!("unknown operation {other}"))),
         }
     }
@@ -297,7 +355,8 @@ impl Driver {
     async fn run_line(&mut self, op: &str, f: &Fields, mut expected: Fields) -> (String, String) {
         let want_error = expected.remove("error");
         // Metadata travels to the other parts of a cluster: a describe after a create or a delete may see the old state.
-        let deadline = Instant::now() + if op == "describeTopic" { Duration::from_secs(60) } else { Duration::ZERO };
+        let eventual = matches!(op, "describeTopic" | "describeConfig" | "listGroups" | "describeGroup");
+        let deadline = Instant::now() + if eventual { Duration::from_secs(60) } else { Duration::ZERO };
         loop {
             let detail = match self.run_op(op, f).await {
                 Err(Failure::Unreachable(d)) => return ("CONNECT".into(), d),

@@ -82,6 +82,10 @@ pub struct PartitionInfo {
     pub end_offset: u64,
     /// The committed offset of each group.
     pub groups: Vec<(String, u64)>,
+    /// The live members of each group that has any, sorted (partition 0's primary keeps them; empty on the other
+    /// partitions, and absent from the answer of a node that predates the field).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<(String, Vec<String>)>,
 }
 
 /// The `receiptToken` of a record read by a group: the lease's generation and the group's name. The record's `id`
@@ -135,11 +139,18 @@ impl Streams {
         partition: u32,
     ) -> Result<PartitionInfo, TabaError> {
         let p = self.primary_partition(topic, topic_id, partition)?;
-        let groups = p.lock().groups.offsets_snapshot();
+        let (groups, members) = {
+            let state = p.lock();
+            (
+                state.groups.offsets_snapshot(),
+                state.groups.live_members(Instant::now()),
+            )
+        };
         Ok(PartitionInfo {
             start_offset: self.first_offset(&p),
             end_offset: p.committed(),
             groups,
+            members,
         })
     }
 

@@ -129,9 +129,9 @@ fn a_stream_queue_takes_the_retention_arguments_and_refuses_the_others() {
 /// UC: UC-GTW-037
 #[test]
 fn exchange_types_and_bindings_become_targets() {
-    assert!(exchange_kind("topic", &Table::new()).is_ok());
+    assert_eq!(exchange_kind("topic", &Table::new()).unwrap(), "topic");
     assert_eq!(
-        exchange_kind("x-delayed-message", &Table::new())
+        exchange_kind("x-consistent-hash", &Table::new())
             .unwrap_err()
             .code,
         code::PRECONDITION_FAILED
@@ -176,4 +176,64 @@ fn exchange_types_and_bindings_become_targets() {
         .unwrap(),
         json!({"queue": "q", "match": "headers", "headers": {"format": "pdf", "n": "2"}, "headersMatch": "any"})
     );
+}
+
+/// UC: UC-GTW-052
+#[test]
+fn a_delayed_exchange_routes_as_its_delayed_type_and_needs_one() {
+    let delayed = |t: &str| args(&[("x-delayed-type", Field::string(t))]);
+    assert_eq!(
+        exchange_kind(DELAYED, &delayed("direct")).unwrap(),
+        "direct"
+    );
+    assert_eq!(exchange_kind(DELAYED, &delayed("topic")).unwrap(), "topic");
+    for bad in [
+        Table::new(),
+        delayed("x-delayed-message"),
+        delayed("nonsense"),
+    ] {
+        let e = exchange_kind(DELAYED, &bad).unwrap_err();
+        assert_eq!((e.code, e.connection), (code::PRECONDITION_FAILED, false));
+        assert!(e.text.contains("x-delayed-type"), "{}", e.text);
+    }
+    let mut with_alternate = delayed("fanout");
+    with_alternate.insert("alternate-exchange".into(), Field::string("ae"));
+    assert!(exchange_kind(DELAYED, &with_alternate).is_err());
+}
+
+/// UC: UC-GTW-052
+#[test]
+fn x_delay_becomes_whole_seconds_rounded_up_and_anything_else_is_no_delay() {
+    let headers = |f: Field| args(&[("x-delay", f)]);
+    assert_eq!(delay_secs(Some(&headers(Field::I32(5000)))), 5);
+    assert_eq!(delay_secs(Some(&headers(Field::I64(1)))), 1);
+    assert_eq!(delay_secs(Some(&headers(Field::I32(1500)))), 2);
+    assert_eq!(delay_secs(Some(&headers(Field::I32(0)))), 0);
+    assert_eq!(delay_secs(Some(&headers(Field::I32(-3000)))), 0);
+    assert_eq!(delay_secs(Some(&headers(Field::string("5000")))), 0);
+    assert_eq!(delay_secs(Some(&Table::new())), 0);
+    assert_eq!(delay_secs(None), 0);
+}
+
+/// UC: UC-GTW-052
+#[test]
+fn a_delayed_publication_carries_its_delay_seconds_in_the_batch_item() {
+    let item = |delay_secs| Outgoing {
+        routing_key: "red".into(),
+        delay_secs,
+        headers: None,
+        stored: crate::gateway::amqp::message::Stored {
+            body: b"hi".to_vec(),
+            content_type: "text/plain; amqp=none".into(),
+        },
+    };
+    let mut out = Vec::new();
+    batch_item(&mut out, true, &item(5));
+    let value: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(value["delaySeconds"], json!(5));
+    assert_eq!(value["routingKey"], json!("red"));
+    let mut out = Vec::new();
+    batch_item(&mut out, true, &item(0));
+    let value: Value = serde_json::from_slice(&out).unwrap();
+    assert!(value.get("delaySeconds").is_none());
 }

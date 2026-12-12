@@ -17,7 +17,7 @@ use crate::gateway::kafka::groups::{
 use crate::gateway::kafka::{code_of, code_of_failure, error};
 
 /// The stream `name`, for a group operation: `Err` with the Kafka error code.
-async fn resolve(ctx: &Ctx<'_>, name: &str) -> std::result::Result<TopicRef, i16> {
+pub async fn resolve(ctx: &Ctx<'_>, name: &str) -> std::result::Result<TopicRef, i16> {
     if !ctx.principal.allows(Permission::Consume) {
         return Err(error::TOPIC_AUTHORIZATION_FAILED);
     }
@@ -42,7 +42,7 @@ async fn resolve(ctx: &Ctx<'_>, name: &str) -> std::result::Result<TopicRef, i16
     }
 }
 
-fn group_ok(group: &str) -> bool {
+pub fn group_ok(group: &str) -> bool {
     validation::message_key("consumerGroup", group).is_ok()
 }
 
@@ -82,7 +82,7 @@ pub async fn join(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
     let v = ctx.version();
     let mut r = Reader::new(body);
     let group = r.string(false)?;
-    let _session_timeout = r.i32()?;
+    let session_timeout = r.i32()?;
     if v >= 1 {
         let _rebalance_timeout = r.i32()?;
     }
@@ -106,6 +106,29 @@ pub async fn join(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
     } else {
         requested_member
     };
+    // Another protocol type (Kafka Connect, Schema Registry): a group led by a member (D367).
+    if protocol_type != "consumer" && group_ok(&group) {
+        let mut w = Writer::new();
+        if v >= 2 {
+            w.i32(0);
+        }
+        let protocols = protocols
+            .into_iter()
+            .map(|p| (p.name, p.metadata))
+            .collect();
+        super::coordinated::join(
+            ctx,
+            v,
+            &group,
+            &member,
+            &protocol_type,
+            protocols,
+            session_timeout,
+            &mut w,
+        )
+        .await;
+        return Ok(w.buf);
+    }
     let outcome = async {
         if !group_ok(&group) {
             return Err(error::INVALID_GROUP_ID);
@@ -192,17 +215,20 @@ pub async fn sync(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
     if v >= 3 {
         let _instance = r.nullable_string(false)?;
     }
-    // What the "leader" computed is not used: each member gets its share (`groups`).
-    let _assignments = r.array(false, |r| {
-        let _member = r.string(false)?;
-        let _assignment = r.bytes(false)?;
-        Ok(())
-    })?;
-    let outcome = current(ctx, &group, &member, generation_id).await;
+    let assignments = r.array(false, |r| Ok((r.string(false)?, r.bytes(false)?.to_vec())))?;
     let mut w = Writer::new();
     if v >= 1 {
         w.i32(0);
     }
+    // A member this node does not know as a consumer is one of a group led by a member (D367).
+    if ctx.kafka.groups.get(&group, &member).is_none() {
+        let (code, assignment) =
+            super::coordinated::sync(ctx, &group, &member, generation_id, assignments).await;
+        w.i16(code).bytes(&assignment, false);
+        return Ok(w.buf);
+    }
+    // In a consumer group, what the "leader" computed is not used: each member gets its share (`groups`).
+    let outcome = current(ctx, &group, &member, generation_id).await;
     match outcome {
         Ok((_, views)) => {
             let shares: Vec<(String, Vec<u32>)> = views
@@ -232,9 +258,13 @@ pub async fn heartbeat(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
     if v >= 3 {
         let _instance = r.nullable_string(false)?;
     }
-    let code = match current(ctx, &group, &member, generation_id).await {
-        Ok(_) => error::NONE,
-        Err(code) => code,
+    let code = if ctx.kafka.groups.get(&group, &member).is_none() {
+        super::coordinated::heartbeat(ctx, &group, &member, generation_id).await
+    } else {
+        match current(ctx, &group, &member, generation_id).await {
+            Ok(_) => error::NONE,
+            Err(code) => code,
+        }
     };
     let mut w = Writer::new();
     if v >= 1 {
@@ -247,7 +277,8 @@ pub async fn heartbeat(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
 /// The member leaves the group of each of its topics (its partitions go to the others at once).
 async fn leave_one(ctx: &Ctx<'_>, group: &str, member: &str) -> i16 {
     let Some(known) = ctx.kafka.groups.remove(group, member) else {
-        return error::UNKNOWN_MEMBER_ID;
+        // Not a consumer this node knows: a member of a group led by a member (D367).
+        return super::coordinated::leave(ctx, group, member).await;
     };
     for topic in &known.topics {
         if let Err(e) = ctx

@@ -20,6 +20,7 @@
 
 pub mod batch;
 mod compact;
+pub mod compression;
 mod segment;
 
 use std::fs;

@@ -75,6 +75,9 @@ public interface IAmqp
     Task<PublishOutcome> Publish(string exchange, string key, bool mandatory, Props props, byte[] body);
     Task<Message> Get(string queue, bool noAck);
     Task<List<Message>> Collect(string queue, int count, TimeSpan timeout, bool noAck, IDictionary<string, object> args);
+    /// <summary>Starts a consumer that hands each delivery to <paramref name="received"/>; returns its tag.</summary>
+    Task<string> StartConsumer(string queue, bool noAck, Action<Message> received);
+    Task CancelConsumer(string tag);
     Task Ack(ulong tag, bool multiple);
     Task Nack(ulong tag, bool multiple, bool requeue);
     Task Reject(ulong tag, bool requeue);
@@ -254,6 +257,25 @@ public sealed class Amqp : IAmqp
         PropsCopy.Read(g.BasicProperties, m);
         return m;
     });
+
+    public async Task<string> StartConsumer(string queue, bool noAck, Action<Message> received)
+    {
+        var c = ch;
+        var consumer = new AsyncEventingBasicConsumer(c);
+        consumer.ReceivedAsync += (s, ea) =>
+        {
+            var m = new Message { Tag = ea.DeliveryTag, Redelivered = ea.Redelivered, Exchange = ea.Exchange, RoutingKey = ea.RoutingKey, Body = ea.Body.ToArray() };
+            PropsCopy.Read(ea.BasicProperties, m);
+            received(m);
+            return Task.CompletedTask;
+        };
+        return await Run(() => c.BasicConsumeAsync(queue, noAck, "", false, false, null, consumer));
+    }
+
+    public async Task CancelConsumer(string tag)
+    {
+        if (ch != null && ch.IsOpen) await Run(() => ch.BasicCancelAsync(tag));
+    }
 
     public async Task<List<Message>> Collect(string queue, int count, TimeSpan timeout, bool noAck, IDictionary<string, object> args)
     {
@@ -455,6 +477,25 @@ public sealed class Amqp : IAmqp
         if (p.IsExpirationPresent()) m.Props["expiration"] = p.Expiration;
         if (p.IsUserIdPresent()) m.Props["userId"] = p.UserId;
         m.Headers = p.Headers == null ? null : new Dictionary<string, object>(p.Headers);
+    }
+
+    public Task<string> StartConsumer(string queue, bool noAck, Action<Message> received)
+    {
+        var c = ch;
+        var consumer = new EventingBasicConsumer(c);
+        consumer.Received += (s, ea) =>
+        {
+            var m = new Message { Tag = ea.DeliveryTag, Redelivered = ea.Redelivered, Exchange = ea.Exchange, RoutingKey = ea.RoutingKey, Body = ea.Body.ToArray() };
+            Read(ea.BasicProperties, m);
+            received(m);
+        };
+        return Run(() => c.BasicConsume(queue, noAck, "", false, false, null, consumer));
+    }
+
+    public Task CancelConsumer(string tag)
+    {
+        if (ch != null && ch.IsOpen) Run(() => ch.BasicCancel(tag));
+        return Task.CompletedTask;
     }
 
     public Task<List<Message>> Collect(string queue, int count, TimeSpan timeout, bool noAck, IDictionary<string, object> args)

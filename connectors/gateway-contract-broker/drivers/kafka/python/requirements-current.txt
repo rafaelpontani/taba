@@ -1,2 +1,15 @@
 kafka-python==3.0.13 \
     --hash=sha256:a415f1d0bf3c890aef37de6d6f7aa5f1f2d41aad320e8f8ce97b284c6a287b9d
+# The codecs kafka-python compresses with (D349): snappy (python-snappy on cramjam), lz4 and zstandard. Each binary
+# wheel is listed for Linux x86_64 and aarch64, the platforms of the python:3.12 image.
+python-snappy==0.7.3 \
+    --hash=sha256:074c0636cfcd97e7251330f428064050ac81a52c62ed884fc2ddebbb60ed7f50
+cramjam==2.15.0 \
+    --hash=sha256:7f0f57f7465cf22adc86454f96392a3fa830d53b3398ba52d22036cfa3b88ca3 \
+    --hash=sha256:17d51293695567603617594ecda504beaa87bca755b54d7bdd1b34900fb3cac3
+lz4==4.4.5 \
+    --hash=sha256:24092635f47538b392c4eaeff14c7270d2c8e806bf4be2a6446a378591c5e69e \
+    --hash=sha256:2c3ea562c3af274264444819ae9b14dbbf1ab070aff214a05e97db6896c7597e
+zstandard==0.26.0 \
+    --hash=sha256:9ee8f2c780ebbb80bc8e801f27a75d47a9472a278fc2135cca7cec4656e53b34 \
+    --hash=sha256:3f68086548586d383636e038ee2f339ad1b977263c34676a3e7656ac710d160a

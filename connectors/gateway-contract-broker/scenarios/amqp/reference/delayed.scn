@@ -1,0 +1,28 @@
+# The delayed-message exchange (the rabbitmq_delayed_message_exchange plugin, D355): it routes as its x-delayed-type and
+# holds each publication for its x-delay header, in milliseconds (Taba rounds it up to whole seconds). Without x-delay a
+# publication is routed at once.
+declareExchange name={p}-later type=x-delayed-message durable=true args=x-delayed-type:str:direct
+declareExchange name={p}-later type=x-delayed-message durable=true args=x-delayed-type:str:direct
+declareQueue name={p}-held durable=true
+declareQueue name={p}-other durable=true
+bindQueue queue={p}-held exchange={p}-later key=k
+bindQueue queue={p}-other exchange={p}-later key=elsewhere
+confirmSelect
+publish exchange={p}-later key=k body=wait3 headers=x-delay:int:3000 => confirmed=true
+publish exchange={p}-later key=k body=now => confirmed=true
+get queue={p}-held noAck=true => body=now
+get queue={p}-held => empty=true
+get queue={p}-other => empty=true
+drainAll queue={p}-held count=1 timeout=20 => count=1 bodies=wait3
+get queue={p}-other => empty=true
+# Redeclared with another x-delayed-type it is the same exchange: RabbitMQ compares only the type and the flags of an
+# exchange, and the first routing type stays (direct: the key k reaches only the held queue).
+declareExchange name={p}-later type=x-delayed-message durable=true args=x-delayed-type:str:fanout
+publish exchange={p}-later key=k body=again => confirmed=true
+get queue={p}-held noAck=true => body=again
+get queue={p}-other => empty=true
+# Another flag is another exchange.
+declareExchange name={p}-later type=x-delayed-message durable=false args=x-delayed-type:str:direct => error=406 closed=channel
+deleteQueue queue={p}-held
+deleteQueue queue={p}-other
+deleteExchange name={p}-later

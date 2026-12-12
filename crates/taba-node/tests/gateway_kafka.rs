@@ -29,13 +29,19 @@ mod api {
     pub const HEARTBEAT: i16 = 12;
     pub const LEAVE_GROUP: i16 = 13;
     pub const SYNC_GROUP: i16 = 14;
+    pub const DESCRIBE_GROUPS: i16 = 15;
+    pub const LIST_GROUPS: i16 = 16;
     pub const SASL_HANDSHAKE: i16 = 17;
     pub const API_VERSIONS: i16 = 18;
     pub const CREATE_TOPICS: i16 = 19;
     pub const DELETE_TOPICS: i16 = 20;
     pub const INIT_PRODUCER_ID: i16 = 22;
+    pub const OFFSET_FOR_LEADER_EPOCH: i16 = 23;
+    pub const DESCRIBE_CONFIGS: i16 = 32;
+    pub const ALTER_CONFIGS: i16 = 33;
     pub const SASL_AUTHENTICATE: i16 = 36;
     pub const CREATE_PARTITIONS: i16 = 37;
+    pub const INCREMENTAL_ALTER_CONFIGS: i16 = 44;
 }
 
 async fn kafka_node() -> TestNode {
@@ -415,6 +421,69 @@ async fn a_batch_produced_is_fetched_back_as_written_and_listed_by_offset() {
         .await;
     let versions = producer.send(api::API_VERSIONS, 0, &[]).await;
     assert_eq!(producer.receive().await.unwrap().0, versions);
+}
+
+/// The batch with its records compressed by `codec` (1 gzip, 4 zstd), as a Kafka client writes it.
+fn compressed(plain: &[u8], codec: i16) -> Vec<u8> {
+    use std::io::Write;
+    let records = &plain[61..];
+    let packed = match codec {
+        1 => {
+            let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            e.write_all(records).unwrap();
+            e.finish().unwrap()
+        }
+        4 => {
+            ruzstd::encoding::compress_to_vec(records, ruzstd::encoding::CompressionLevel::Fastest)
+        }
+        _ => unreachable!(),
+    };
+    let mut bytes = plain[..61].to_vec();
+    bytes.extend_from_slice(&packed);
+    let length = i32::try_from(bytes.len() - 12).unwrap();
+    bytes[8..12].copy_from_slice(&length.to_be_bytes());
+    bytes[21..23].copy_from_slice(&codec.to_be_bytes());
+    let crc = crc32c(&bytes[21..]);
+    bytes[17..21].copy_from_slice(&crc.to_be_bytes());
+    bytes
+}
+
+/// UC: UC-GTW-053
+#[tokio::test]
+async fn a_compressed_batch_is_produced_and_fetched_back_without_compression() {
+    let node = kafka_node().await;
+    create_stream(&node, "zipped", 1).await;
+    let mut client = Client::connect(&node).await;
+    let texts: Vec<String> = (0..20)
+        .map(|i| format!("record-{i}-{}", "z".repeat(40)))
+        .collect();
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let plain = batch(&texts);
+    assert_eq!(
+        produce(&mut client, "zipped", 0, &compressed(&plain, 1)).await,
+        (error::NONE, 0)
+    );
+    assert_eq!(
+        produce(&mut client, "zipped", 0, &compressed(&plain, 4)).await,
+        (error::NONE, 20)
+    );
+    let fetched = fetch(&mut client, "zipped", 0, 0, 0).await;
+    assert_eq!((fetched.error, fetched.high_watermark), (error::NONE, 40));
+    // Each batch is the one the client would have sent without compression: attributes 0, the same records.
+    let first = &fetched.records[..plain.len()];
+    assert_eq!(&first[21..23], &[0, 0], "no codec on disk");
+    assert_eq!(first[61..], plain[61..]);
+    let second = &fetched.records[plain.len()..2 * plain.len()];
+    assert_eq!(second[61..], plain[61..]);
+    assert_eq!(i64::from_be_bytes(second[..8].try_into().unwrap()), 20);
+    // A native reader of the stream sees the records too.
+    let page: Value = node
+        .client_get("/topics/zipped/messages?partition=0&offset=38&maxMessages=5")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(page["messages"].as_array().map(Vec::len), Some(2), "{page}");
 }
 
 /// UC: UC-GTW-043
@@ -830,4 +899,414 @@ async fn topics_are_created_grown_and_deleted_as_streams() {
         .await
         .unwrap();
     assert_eq!(gone.status(), 404);
+}
+
+/// ListGroups v2: the names of the groups.
+async fn list_groups(client: &mut Client) -> Vec<String> {
+    let body = client.call(api::LIST_GROUPS, 2, &[]).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    r.array(false, |r| {
+        let name = r.string(false)?;
+        assert_eq!(r.string(false)?, "consumer");
+        Ok(name)
+    })
+    .unwrap()
+}
+
+/// DescribeGroups v4: the state and each member with its partitions of `orders`.
+async fn describe_group(client: &mut Client, group: &str) -> (String, Vec<(String, Vec<i32>)>) {
+    let mut w = Writer::new();
+    w.array_len(1, false).string(group, false).bool(false);
+    let body = client.call(api::DESCRIBE_GROUPS, 4, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    assert_eq!(r.array_len(false).unwrap(), Some(1));
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    assert_eq!(r.string(false).unwrap(), group);
+    let state = r.string(false).unwrap();
+    let _protocol_type = r.string(false).unwrap();
+    let _protocol = r.string(false).unwrap();
+    let members = r
+        .array(false, |r| {
+            let member = r.string(false)?;
+            let _instance = r.nullable_string(false)?;
+            let client_id = r.string(false)?;
+            assert_eq!(
+                client_id, "test",
+                "the client id is the one in the member id"
+            );
+            let _host = r.string(false)?;
+            let _metadata = r.bytes(false)?;
+            let assignment = r.bytes(false)?;
+            let mut a = Reader::new(assignment);
+            a.i16()?;
+            let topics = a.array(false, |r| {
+                Ok((r.string(false)?, r.array(false, Reader::i32)?))
+            })?;
+            Ok((member, topics.into_iter().flat_map(|(_, p)| p).collect()))
+        })
+        .unwrap();
+    assert_eq!(r.i32().unwrap(), i32::MIN);
+    assert_eq!(r.remaining(), 0);
+    (state, members)
+}
+
+/// UC: UC-GTW-054
+#[tokio::test]
+async fn the_groups_are_listed_and_described_with_their_members_and_shares() {
+    let node = kafka_node().await;
+    create_stream(&node, "orders", 4).await;
+    let mut one = Client::connect(&node).await;
+    let mut two = Client::connect(&node).await;
+    assert!(list_groups(&mut one).await.is_empty());
+    assert_eq!(describe_group(&mut one, "billing").await.0, "Dead");
+
+    let (_, _, m1) = join(&mut one, "billing", "").await;
+    let (_, generation, m2) = join(&mut two, "billing", "").await;
+    assert_eq!(list_groups(&mut one).await, vec!["billing"]);
+    let (state, mut members) = describe_group(&mut one, "billing").await;
+    assert_eq!(state, "Stable");
+    members.sort();
+    let mut expected = vec![m1.clone(), m2.clone()];
+    expected.sort();
+    // The shares are the ones a SyncGroup gives: each its half, none twice.
+    let (_, from_sync) = sync(&mut two, "billing", generation, &m2).await;
+    for (member, partitions) in &members {
+        assert_eq!(partitions.len(), 2, "{member}");
+        if *member == m2 {
+            assert_eq!(*partitions, from_sync);
+        }
+    }
+    assert_eq!(
+        members.iter().map(|(m, _)| m.clone()).collect::<Vec<_>>(),
+        expected
+    );
+
+    // Both leave after a commit: the group is still there, with no member.
+    create_stream_records(&node, &mut one).await;
+    let (_, again, _) = join(&mut one, "billing", &m1).await;
+    let mut w = Writer::new();
+    w.string("billing", false)
+        .i32(again)
+        .string(&m1, false)
+        .nullable_string(None, false);
+    w.array_len(1, false).string("orders", false);
+    w.array_len(1, false)
+        .i32(2)
+        .i64(1)
+        .i32(-1)
+        .nullable_string(None, false);
+    one.call(api::OFFSET_COMMIT, 7, &w.buf).await;
+    for (client, member) in [(&mut one, &m1), (&mut two, &m2)] {
+        let mut w = Writer::new();
+        w.string("billing", false)
+            .array_len(1, false)
+            .string(member, false)
+            .nullable_string(None, false);
+        client.call(api::LEAVE_GROUP, 3, &w.buf).await;
+    }
+    assert_eq!(
+        describe_group(&mut one, "billing").await,
+        ("Empty".to_owned(), vec![])
+    );
+    assert_eq!(list_groups(&mut one).await, vec!["billing"]);
+}
+
+/// DescribeConfigs v3 of a topic: each configuration and whether it is the default.
+async fn describe_configs(client: &mut Client, topic: &str) -> Vec<(String, String, bool)> {
+    let mut w = Writer::new();
+    w.array_len(1, false)
+        .i8(2)
+        .string(topic, false)
+        .null_array(false);
+    w.bool(false).bool(false);
+    let body = client.call(api::DESCRIBE_CONFIGS, 3, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    r.array_len(false).unwrap();
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    r.nullable_string(false).unwrap();
+    assert_eq!(r.i8().unwrap(), 2);
+    assert_eq!(r.string(false).unwrap(), topic);
+    let configs = r
+        .array(false, |r| {
+            let name = r.string(false)?;
+            let value = r.nullable_string(false)?.unwrap_or_default();
+            let _read_only = r.bool()?;
+            let source = r.i8()?;
+            let _sensitive = r.bool()?;
+            r.array(false, |r| {
+                Ok((r.string(false)?, r.nullable_string(false)?, r.i8()?))
+            })?;
+            let _type = r.i8()?;
+            let _doc = r.nullable_string(false)?;
+            Ok((name, value, source == 5))
+        })
+        .unwrap();
+    assert_eq!(r.remaining(), 0);
+    configs
+}
+
+/// The error code of the one resource of an AlterConfigs or IncrementalAlterConfigs answer.
+fn altered(body: &[u8]) -> i16 {
+    let mut r = Reader::new(body);
+    r.i32().unwrap();
+    assert_eq!(r.array_len(false).unwrap(), Some(1));
+    r.i16().unwrap()
+}
+
+/// UC: UC-GTW-055
+#[tokio::test]
+async fn the_topic_configs_are_the_streams_fields_and_change_them() {
+    let node = kafka_node().await;
+    create_stream(&node, "orders", 1).await;
+    let mut client = Client::connect(&node).await;
+    let configs = describe_configs(&mut client, "orders").await;
+    let value = |configs: &[(String, String, bool)], name: &str| {
+        configs.iter().find(|(n, _, _)| n == name).cloned().unwrap()
+    };
+    assert_eq!(value(&configs, "cleanup.policy").1, "delete");
+    assert!(
+        value(&configs, "retention.ms").2,
+        "an unset ttl is the default"
+    );
+
+    // IncrementalAlterConfigs v0: SET one, the rest untouched.
+    let mut w = Writer::new();
+    w.array_len(1, false).i8(2).string("orders", false);
+    w.array_len(1, false)
+        .string("retention.ms", false)
+        .i8(0)
+        .nullable_string(Some("120000"), false);
+    w.bool(false);
+    let body = client.call(api::INCREMENTAL_ALTER_CONFIGS, 0, &w.buf).await;
+    assert_eq!(altered(&body), error::NONE);
+    let topic: Value = node
+        .client
+        .get(node.client_url("/topics/orders"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(topic["ttl"], json!(120));
+    let configs = describe_configs(&mut client, "orders").await;
+    assert_eq!(
+        value(&configs, "retention.ms"),
+        ("retention.ms".to_owned(), "120000".to_owned(), false)
+    );
+
+    // AlterConfigs v1: the whole set; what it leaves out returns to the default.
+    let alter = |pairs: &[(&str, &str)]| {
+        let mut w = Writer::new();
+        w.array_len(1, false).i8(2).string("orders", false);
+        w.array(pairs, false, |w, (k, v)| {
+            w.string(k, false).nullable_string(Some(v), false);
+        });
+        w.bool(false);
+        w.buf
+    };
+    let body = client
+        .call(
+            api::ALTER_CONFIGS,
+            1,
+            &alter(&[("retention.bytes", "1048576")]),
+        )
+        .await;
+    assert_eq!(altered(&body), error::NONE);
+    let configs = describe_configs(&mut client, "orders").await;
+    assert!(value(&configs, "retention.ms").2);
+    assert_eq!(value(&configs, "retention.bytes").1, "1048576");
+
+    // The cleanup policy is chosen at creation.
+    let body = client
+        .call(
+            api::ALTER_CONFIGS,
+            1,
+            &alter(&[("cleanup.policy", "compact")]),
+        )
+        .await;
+    assert_eq!(altered(&body), error::INVALID_CONFIG);
+}
+
+/// UC: UC-GTW-056
+#[tokio::test]
+async fn the_end_of_the_leader_epoch_is_the_end_of_the_partition() {
+    let node = kafka_node().await;
+    create_stream(&node, "orders", 2).await;
+    let mut client = Client::connect(&node).await;
+    assert_eq!(
+        produce(&mut client, "orders", 1, &batch(&["a", "b", "c"])).await,
+        (error::NONE, 0)
+    );
+    let mut w = Writer::new();
+    w.i32(-1).array_len(2, false);
+    for (topic, partition) in [("orders", 1), ("nothing", 0)] {
+        w.string(topic, false)
+            .array_len(1, false)
+            .i32(partition)
+            .i32(0)
+            .i32(0);
+    }
+    let body = client.call(api::OFFSET_FOR_LEADER_EPOCH, 3, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    let answers = r
+        .array(false, |r| {
+            let name = r.string(false)?;
+            let partitions = r.array(false, |r| Ok((r.i16()?, r.i32()?, r.i32()?, r.i64()?)))?;
+            Ok((name, partitions))
+        })
+        .unwrap();
+    assert_eq!(
+        answers,
+        vec![
+            ("orders".to_owned(), vec![(error::NONE, 1, 0, 3)]),
+            (
+                "nothing".to_owned(),
+                vec![(error::UNKNOWN_TOPIC_OR_PARTITION, 0, -1, -1)]
+            ),
+        ]
+    );
+}
+
+/// JoinGroup v5 of a group of another protocol type: (error, generation, leader, member, members with metadata).
+async fn join_led(
+    client: &mut Client,
+    member: &str,
+    metadata: &[u8],
+) -> (i16, i32, String, String, Vec<(String, Vec<u8>)>) {
+    let mut w = Writer::new();
+    w.string("connect-cluster", false)
+        .i32(10_000)
+        .i32(60_000)
+        .string(member, false);
+    w.nullable_string(None, false).string("connect", false);
+    w.array_len(1, false)
+        .string("sessioned", false)
+        .bytes(metadata, false);
+    let body = client.call(api::JOIN_GROUP, 5, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    let code = r.i16().unwrap();
+    let generation = r.i32().unwrap();
+    let protocol = r.string(false).unwrap();
+    let leader = r.string(false).unwrap();
+    let member = r.string(false).unwrap();
+    let members = r
+        .array(false, |r| {
+            let name = r.string(false)?;
+            let _instance = r.nullable_string(false)?;
+            Ok((name, r.bytes(false)?.to_vec()))
+        })
+        .unwrap();
+    if code == error::NONE {
+        assert_eq!(protocol, "sessioned");
+    }
+    (code, generation, leader, member, members)
+}
+
+/// SyncGroup v3 of a group of another protocol type: (error, assignment).
+async fn sync_led(
+    client: &mut Client,
+    generation: i32,
+    member: &str,
+    assignments: &[(&str, &[u8])],
+) -> (i16, Vec<u8>) {
+    let mut w = Writer::new();
+    w.string("connect-cluster", false)
+        .i32(generation)
+        .string(member, false)
+        .nullable_string(None, false);
+    w.array(assignments, false, |w, (m, a)| {
+        w.string(m, false).bytes(a, false);
+    });
+    let body = client.call(api::SYNC_GROUP, 3, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    (r.i16().unwrap(), r.bytes(false).unwrap().to_vec())
+}
+
+/// UC: UC-GTW-057
+#[tokio::test]
+async fn a_group_of_another_protocol_type_is_led_by_a_member_that_assigns_the_others() {
+    let node = kafka_node().await;
+    let mut one = Client::connect(&node).await;
+    let mut two = Client::connect(&node).await;
+    let (code, first, leader, m1, members) = join_led(&mut one, "", b"worker-one").await;
+    assert_eq!((code, leader.as_str()), (error::NONE, m1.as_str()));
+    assert_eq!(members, vec![(m1.clone(), b"worker-one".to_vec())]);
+    let (_, generation, _, m2, _) = join_led(&mut two, "", b"worker-two").await;
+    assert_ne!(first, generation);
+    // The leader is the first member in order: the one that has to join again to see the other is told so.
+    let (lead, lead_client, follower, follower_client) = if m1 < m2 {
+        (m1.clone(), &mut one, m2.clone(), &mut two)
+    } else {
+        (m2.clone(), &mut two, m1.clone(), &mut one)
+    };
+    let (code, again, leader, _, members) = join_led(
+        lead_client,
+        &lead,
+        if lead == m1 {
+            b"worker-one"
+        } else {
+            b"worker-two"
+        },
+    )
+    .await;
+    assert_eq!(
+        (code, again, leader.as_str()),
+        (error::NONE, generation, lead.as_str())
+    );
+    assert_eq!(
+        members.len(),
+        2,
+        "the leader sees every member with its metadata"
+    );
+    let (code, mine) = sync_led(
+        lead_client,
+        generation,
+        &lead,
+        &[(&lead, b"tasks-0"), (&follower, b"tasks-1")],
+    )
+    .await;
+    assert_eq!((code, mine.as_slice()), (error::NONE, &b"tasks-0"[..]));
+    let (code, theirs) = sync_led(follower_client, generation, &follower, &[]).await;
+    assert_eq!((code, theirs.as_slice()), (error::NONE, &b"tasks-1"[..]));
+
+    // Heartbeat and LeaveGroup of a member of such a group.
+    let mut w = Writer::new();
+    w.string("connect-cluster", false)
+        .i32(generation)
+        .string(&follower, false)
+        .nullable_string(None, false);
+    let body = follower_client.call(api::HEARTBEAT, 3, &w.buf).await;
+    assert_eq!(Reader::new(&body[4..]).i16().unwrap(), error::NONE);
+    let mut w = Writer::new();
+    w.string("connect-cluster", false)
+        .array_len(1, false)
+        .string(&follower, false)
+        .nullable_string(None, false);
+    let body = follower_client.call(api::LEAVE_GROUP, 3, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    r.array_len(false).unwrap();
+    r.string(false).unwrap();
+    r.nullable_string(false).unwrap();
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    let mut w = Writer::new();
+    w.string("connect-cluster", false)
+        .i32(generation)
+        .string(&lead, false)
+        .nullable_string(None, false);
+    let body = lead_client.call(api::HEARTBEAT, 3, &w.buf).await;
+    assert_eq!(
+        Reader::new(&body[4..]).i16().unwrap(),
+        error::REBALANCE_IN_PROGRESS,
+        "one member left: a new generation"
+    );
 }

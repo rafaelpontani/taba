@@ -3,7 +3,7 @@ título: Roadmap
 resumo: O que já está pronto (a versão 0.1) e o que vem a seguir, em marcos — versionamento do contrato de cliente, demais conectores, publicação, Kubernetes, operação, desempenho, os recursos mais usados do RabbitMQ e do Kafka — e as tarefas abertas de cada área, cada uma com o seu código.
 tipo: referência
 status: parcial
-verificado-em: 2026-12-10
+verificado-em: 2026-12-11
 fontes: [connectors/README.md, doc/pt-BR/30-decisoes.md]
 ---
 
@@ -117,12 +117,9 @@ O que uma aplicação escrita para o RabbitMQ ou o Kafka mais usa e os gateways 
 
 | # | Item | Protocolo | Dificuldade | Valor | Plano | Código |
 |---|---|---|---|---|---|---|
-| 1 | **Exchange `x-delayed-message`** ⬜ | AMQP | Baixa | 7 | O header `x-delay` (ms) vira o `delaySeconds` da publicação ([12-entrega.md](12-entrega.md#publicação-com-atraso)), arredondado para cima; a exchange é um distribuidor com o tipo de `x-delayed-type`; o `check-amqp` para de recusá-la; um cenário em `reference/` e `taba/` nos seis drivers | D355 |
-| 2 | **Compressão dos lotes** ⬜ | Kafka | Média | 9 | Descomprimir gzip, snappy, lz4 e zstd no `Produce`, conferir e gravar os registros sem compressão (o formato em disco não muda, D291); depois, guardar o lote comprimido e descomprimir só para a API JSON e a compactação; o OMB com `compression.type=lz4` e `zstd` | D349 (D307) |
-| 3 | **APIs de administração de grupos e configurações** ⬜ | Kafka | Média | 8 | `ListGroups`, `DescribeGroups`, `DescribeConfigs` e `OffsetForLeaderEpoch` a partir do que `partitions` e o tópico já têm; depois `DeleteRecords`, `AlterConfigs` e `DescribeCluster`; `kafka-consumer-groups.sh`, Kafka UI e um exportador de lag no contrato | PRB-145 |
+| 2 | **Guardar o lote comprimido** ⬜ | Kafka | Média | 4 | Um lote comprimido é descomprimido e guardado sem compressão (D349); guardá-lo comprimido e descomprimir só para a API JSON e a compactação, se o OMB com `compression.type=lz4` e `zstd` mostrar que o disco pesa mais que a CPU | D349.1 |
+| 3 | **`DescribeCluster` e `DeleteRecords`** 🟡 | Kafka | Média | 5 | ✅ `ListGroups`, `DescribeGroups`, `DescribeConfigs`, `AlterConfigs`, `IncrementalAlterConfigs` e `OffsetForLeaderEpoch` (D366). ⬜ `DescribeCluster` (só existe em versões flexíveis, depois do item 10) e `DeleteRecords` (um offset inicial lógico no motor, acima do primeiro segmento guardado) | PRB-145 |
 | 4 | **Retry atrasado com TTL e dead-letter** ⬜ | AMQP | Média | 8 | `x-message-ttl` abaixo de 60 s e o `expiration` por mensagem; uma mensagem expirada vai para a fila de dead-letter (`x-dead-letter-exchange` na expiração) em vez de ser apagada; o padrão clássico da "fila de espera" como cenário | D354 |
-| 5 | **Kafka Connect e Schema Registry sobre o Taba** ⬜ | Kafka | Média | 7 | Um teste de contrato que roda o Kafka Connect (modo distribuído, tópicos internos compactados) e um schema registry (Confluent, Karapace ou Apicurio) contra o gateway; corrigir o que eles pedem, começando pelo item 3 | D351 |
-| 6 | **Direct reply-to** ⬜ | AMQP | Média | 6 | `amq.rabbitmq.reply-to` como uma fila volátil da conexão, alcançada de qualquer nó; uma resposta a uma conexão que fechou é descartada, como no RabbitMQ; cenários de RPC do MassTransit, NServiceBus e Celery | D357 |
 | 7 | **Vários virtual hosts** ⬜ | AMQP | Média | 5 | Um vhost vira um prefixo dos nomes dos tópicos (`<vhost>.` com a regra dos [nomes](39-gateway.md#nomes)), e um token só alcança os vhosts que seus prefixos permitem; `/` continua sem prefixo | D360 |
 | 8 | **Limite de tamanho da fila** (`x-max-length`, `x-max-length-bytes`, `x-overflow`) ⬜ | AMQP | Média | 5 | A contagem da fila (aproximada num cluster) conferida na publicação: `reject-publish` recusa (`basic.nack`), `drop-head` remove a mais antiga; a tolerância da contagem escrita | D359 |
 | 9 | **SASL/SCRAM, OAUTHBEARER e mTLS** ⬜ | Kafka | Média | 4 | SCRAM-SHA-256/512 com chaves derivadas do token quando ele é criado (só tokens novos); mTLS ligando um certificado a um token; OAUTHBEARER junto com o OIDC (hoje fora do escopo) | D352 |
@@ -134,15 +131,12 @@ O que uma aplicação escrita para o RabbitMQ ou o Kafka mais usa e os gateways 
 | 15 | **Transações e exactly-once** ⬜ | Kafka | Muito alta | 7 | Coordenador de transações, lotes de controle, `read_committed`, commit de offset transacional; Kafka Streams `exactly_once_v2`, Flink e Debezium no contrato | D350 (D295) |
 | 16 | **Shovel e federation** | AMQP | Muito alta | 3 | Depende de multi-região (fora do escopo, abaixo) | D361 |
 
-Ordem sugerida: 1, 2, 3 e 4 primeiro (o maior valor por esforço: o retry atrasado do RabbitMQ, que a maioria das aplicações usa, e o que trava uma aplicação Kafka ou quem a opera no primeiro dia), depois de 5 a 10, depois os itens que mudam o motor (11 a 15).
+Ordem sugerida: 3 e 4 primeiro (o maior valor por esforço: o retry atrasado do RabbitMQ, que a maioria das aplicações usa, e o que ainda trava quem opera uma aplicação Kafka), depois o 2 e de 7 a 10, depois os itens que mudam o motor (11 a 15).
 
 #### Em aberto nos itens do marco 8
 
-- **1 (D355):** o plugin atrasa o roteamento e o Taba atrasa a entrega, então um binding feito durante a espera não é alcançado; um destino FIFO recusa o atraso.
-- **2 (D349):** primeiro descomprimir no `Produce` (`flate2`, `snap`, `lz4_flex` e um decodificador de zstd), gastando CPU e disco; guardar o lote comprimido só se o disco pesar mais que a CPU na medição do OMB.
-- **4 (D354):** um `deadLetterOnExpiry` novo do tópico, ligado por padrão só nas filas declaradas pelo AMQP; em aberto o custo da varredura de expiração com TTLs curtos.
-- **5 (D351):** depende do item 3 (o Connect lê a configuração dos seus tópicos internos com `DescribeConfigs`).
-- **6 (D357):** o nome da fila codifica o nó e a conexão, para que uma resposta publicada em qualquer nó chegue nela.
+- **2 (D349.1):** um lote comprimido no disco muda a compactação (ela reescreve registros) e as leituras JSON, que descomprimiriam a cada leitura.
+- **4 (D354):** o retry clássico é um ciclo de duas filas (trabalho → `reject` → espera, sem consumidor → o `x-message-ttl` vence → trabalho), e o alias de dead-letter do gateway não o atende: uma mensagem rejeitada vai para `{fila}-dead-letter`, que o alias só *lê* como a fila de espera, então ela nunca pega o TTL nem a dead-letter da fila de espera (não há dead-letter da dead-letter). Precisa de um movimento real para a fila de destino: um `deadLetterTarget` do tópico (o movimento com o mesmo `id` já cai nos mesmos nós, porque a posição vem do `id`), um `deadLetterOnExpiry` em que só o dono move a mensagem vencida, um `ttl` a partir de 1 s e o `expiration` por mensagem no motor (uma coluna nova no SQLite). Deixado fora do marco em 2026-12-11; até lá, `x-message-ttl` abaixo de 60 s e a dead-letter ao vencer continuam recusados.
 - **9 (D352):** SCRAM só para tokens criados depois (as chaves derivam do token na criação); OAUTHBEARER espera o OIDC.
 - **11 (D358):** como uma concessão por fila combina com a entrega de uma fila espalhada por vários donos.
 - **12 (D353):** as APIs de share só existem em versões flexíveis (item 10).

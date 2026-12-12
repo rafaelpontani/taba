@@ -266,6 +266,26 @@ impl Groups {
         live
     }
 
+    /// The live members of each group that has any, by group name, each list sorted.
+    pub fn live_members(&self, now: Instant) -> Vec<(String, Vec<String>)> {
+        let mut out: Vec<(String, Vec<String>)> = self
+            .members
+            .iter()
+            .map(|(group, members)| {
+                let mut live: Vec<String> = members
+                    .iter()
+                    .filter(|(_, until)| **until > now)
+                    .map(|(m, _)| m.clone())
+                    .collect();
+                live.sort();
+                (group.clone(), live)
+            })
+            .filter(|(_, live)| !live.is_empty())
+            .collect();
+        out.sort();
+        out
+    }
+
     /// The member left the group.
     pub fn leave(&mut self, group: &str, member: &str) {
         if let Some(members) = self.members.get_mut(group) {
