@@ -172,6 +172,37 @@ jobs:
             exit 1
           fi
 
+  # The "Release vX.Y.Z" pull request (release → main) publishes the final vX.Y.Z, whose GitHub Release starts with
+  # its section of the "What's new" page: it must exist in both languages, and "Next version" must be empty again
+  # (D368, AGENTS.md). A promotion with no feat, fix, perf or breaking commit publishes no version and is not checked.
+  release-notes:
+    name: Release notes
+    if: github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [[ $TITLE =~ ^Release\ v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            .github/scripts/release-notes.sh "${BASH_REMATCH[1]}" --check
+            exit 0
+          fi
+          # Not titled as a version: only right when nothing in it publishes one.
+          releasing="$(git log --no-merges --format='%s%n%b' "origin/$BASE..HEAD" \
+            | grep -E '^(feat|fix|perf)(\([^)]*\))?!?: |^BREAKING CHANGE:' || true)"
+          if [[ -n $releasing ]]; then
+            echo "::error::these commits publish a version: title the pull request 'Release vX.Y.Z' and write its section in doc/en-US/54-whats-new.md and doc/pt-BR/54-novidades.md"
+            echo "$releasing"
+            exit 1
+          fi
+          echo "no commit publishes a version: nothing to check"
+
   # OpenSSF Scorecard, check Pinned-Dependencies, on the pull request itself: an image without a digest, an `npm install`
   # or a `pip install` without hashes in a Dockerfile, a workflow or a script fails here, before it lowers the public
   # score of main (AGENTS.md; doc/pt-BR/27-ci-cd.md).

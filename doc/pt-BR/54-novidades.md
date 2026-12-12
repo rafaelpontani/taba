@@ -1,0 +1,133 @@
+---
+título: Novidades
+resumo: "O que cada versão do Taba trouxe, da mais nova para a mais antiga: as principais funcionalidades de cada lançamento em poucas linhas, com links para os documentos que as descrevem. A seção de uma versão também é o topo da sua Release no GitHub."
+tipo: referência
+status: estável
+verificado-em: 2026-12-12
+fontes: [.github/scripts/release-notes.sh, .github/workflows/release.yml, .github/workflows/ci.yml, AGENTS.md]
+---
+
+# Novidades
+
+O que cada versão do Taba trouxe, da mais nova para a mais antiga. Cada versão sai ao mesmo tempo como imagens Docker, chart Helm, pacotes dos conectores e uma [Release no GitHub](https://github.com/rafaelpontani/taba/releases). A seção de uma versão aqui é o topo da sua Release (em inglês, a partir de [54-whats-new.md](../en-US/54-whats-new.md)), e a lista completa dos commits vem abaixo, em **Changelog**. As versões que só corrigiram bugs ou atualizaram dependências não aparecem: a Release delas tem os detalhes.
+
+Como esta página é mantida e como chega à Release: [27-ci-cd.md](27-ci-cd.md#notas-da-release) (D368).
+
+## Próxima versão
+
+_Nada ainda._
+
+## v0.3.31 (2026-12-12)
+
+### O RPC e as mensagens atrasadas do RabbitMQ, e o Kafka Connect, no Taba sem mudar nada
+
+O Marco 8 traz as funcionalidades que impediam aplicações reais de broker de virem para o Taba. Elas são provadas como todo o resto: os clientes nativos de seis linguagens rodam os mesmos cenários contra o Taba e contra o RabbitMQ e o Apache Kafka de verdade.
+
+- **Mensagens atrasadas para aplicações RabbitMQ.** O exchange `x-delayed-message` do plugin de mensagens atrasadas funciona como é: o `x-delay` segura cada publicação, gravada e replicada pelo Taba, e não guardada em memória ([39-gateway.md](39-gateway.md#exchanges-e-bindings)).
+- **RPC com direct reply-to.** O `amq.rabbitmq.reply-to` funciona: a resposta chega ao canal que perguntou, a partir de qualquer nó do cluster ([39-gateway.md](39-gateway.md#direct-reply-to)).
+- **Kafka Connect e Schema Registry.** Um worker distribuído do Kafka Connect e o Confluent Schema Registry rodam contra o gateway Kafka sem mudança: os conectores sobem, guardam o seu estado e sobrevivem a um reinício ([39-gateway.md](39-gateway.md#kafka-connect-e-schema-registry)).
+- **Lotes Kafka comprimidos.** Os produtores podem manter gzip, snappy, lz4 ou zstd ligados; o Taba grava os registros sem compressão, e qualquer leitor os recebe.
+- **APIs de administração do Kafka.** `ListGroups`, `DescribeGroups`, `DescribeConfigs`, `AlterConfigs`, `IncrementalAlterConfigs` e `OffsetForLeaderEpoch`: as ferramentas de administração e as interfaces do Kafka veem os grupos e mudam as configurações dos tópicos.
+
+## v0.3.30 (2026-12-11)
+
+### O operador decide quando um nó se foi
+
+- **Exclusão forçada de um nó.** `POST /cluster/nodes/{nodeId}/exclude` tira do cluster um nó que não vai voltar, sem esperar a votação ([07-cluster.md](07-cluster.md)).
+- **Métricas de tópico do cluster todo.** A porta de operação de qualquer nó responde as métricas dos tópicos consolidadas no cluster ([13-observabilidade.md](13-observabilidade.md)).
+- Toda versão agora é validada de ponta a ponta (cluster de três nós, nós derrubados, nenhuma mensagem perdida, backup e restauração no S3) nas suas próprias imagens antes de a tag existir.
+
+## v0.3.28 (2026-12-08)
+
+### Uma interface de Kafka e um painel dos gateways no seu terminal
+
+- **Streams na TUI.** O `taba-cli` navega num stream como numa interface de Kafka: as partições com os seus offsets, o atraso de cada grupo de consumidores e os registros de uma partição ([20b-cli-ui.md](20b-cli-ui.md#partições-de-um-stream)).
+- **Aba Gateways.** Conexões, requisições e erros dos gateways SQS, SNS, AMQP e Kafka, por nó e protocolo, com gráficos ([20b-cli-ui.md](20b-cli-ui.md#gateways)).
+
+## v0.3.27 (2026-12-06)
+
+### Streams e Kafka: um log e uma fila no mesmo cluster
+
+- **Tópicos do tipo stream.** Um log particionado e replicado no estilo do Kafka, ao lado das filas, no mesmo cluster e na mesma API: offsets, grupos de consumidores, produtores idempotentes, retenção ([53-streams.md](53-streams.md)).
+- **Gateway Kafka.** Os clientes Kafka (Java, librdkafka, franz-go, kafka-python, kafkajs) produzem e consomem nos streams do Taba ([39-gateway.md](39-gateway.md#kafka)).
+- **Filas do tipo stream no AMQP.** `x-queue-type: stream` pelo gateway AMQP é um stream do Taba ([39-gateway.md](39-gateway.md#filas-do-tipo-stream)).
+- Um distribuidor também copia as suas publicações para streams: uma publicação alimenta filas e logs ao mesmo tempo.
+- **Site da documentação**, com guias de instalação, a arquitetura em resumo e tutoriais em todas as linguagens dos conectores ([rafaelpontani.github.io/taba](https://rafaelpontani.github.io/taba/)), e um benchmark comparativo que você roda contra Kafka, Redpanda, RabbitMQ e NATS ([38-benchmarks.md](38-benchmarks.md)).
+
+## v0.3.26 (2026-12-03)
+
+### Traga as suas aplicações RabbitMQ
+
+- **Gateway AMQP 0-9-1.** Os clientes do RabbitMQ se conectam ao Taba sem mudar o código: filas de trabalho, exchanges `fanout`, `direct`, `topic` e `headers`, dead-letter e TTL, confirmações do publicador, `basic.qos`, `basic.get` e `basic.consume` ([39-gateway.md](39-gateway.md#amqp-0-9-1)).
+- O `taba gateway check-amqp` lê as definições exportadas de um RabbitMQ e diz, antes da mudança, o que o Taba recusaria ([39-gateway.md](39-gateway.md#antes-de-migrar-check-amqp)).
+- Como migrar, passo a passo: [52-tutorial-vindo-do-sqs-e-rabbitmq.md](52-tutorial-vindo-do-sqs-e-rabbitmq.md).
+
+## v0.3.17 a v0.3.21 (2026-11-17 a 2026-11-19)
+
+### Instale o conector pelo registro da sua linguagem
+
+- Os conectores são publicados a cada versão no registro de cada linguagem: npm e PyPI (`taba-client`), o proxy de módulos do Go, RubyGems e Maven Central, além de crates.io e nuget.org ([21-conectores.md](21-conectores.md)).
+- O provider Pulumi está no npm (`pulumi-taba`), e o driver do OpenMessaging Benchmark vai anexado a cada Release.
+
+## v0.3.9 (2026-11-08)
+
+### Pulumi
+
+- **Provider Pulumi**, com SDKs para TypeScript, Python, .NET e Go: tópicos, tokens e streams como código ([41-pulumi.md](41-pulumi.md)).
+
+## v0.3.8 (2026-11-08)
+
+### Terraform e OpenTofu
+
+- **Provider para Terraform e OpenTofu**, nos dois registros: tópicos, distribuidores e tokens como código ([40-terraform.md](40-terraform.md)).
+- `PUT /topics/{topic}` cria ou atualiza um tópico numa chamada só, e `DELETE ?ifEmpty=true` só o apaga quando está vazio ([16-api-cliente.md](16-api-cliente.md)).
+
+## v0.3.7 (2026-11-06)
+
+### Go, PHP e Ruby
+
+- **Conectores Go, PHP e Ruby**, com as mesmas operações e os mesmos testes de contrato dos outros ([21-conectores.md](21-conectores.md)).
+
+## v0.3.5 (2026-11-05)
+
+### Traga as suas aplicações AWS SQS e SNS
+
+- **Gateway SQS e SNS.** As aplicações que usam o SDK da AWS falam com o Taba mudando só o endpoint: filas, FIFO, lotes, visibilidade, dead-letter, tópicos e assinaturas do SNS ([39-gateway.md](39-gateway.md)).
+
+## v0.3.4 (2026-11-04)
+
+### Publicação com atraso
+
+- Uma mensagem pode ser publicada com `delaySeconds` e nasce invisível até o atraso passar ([12-entrega.md](12-entrega.md#publicação-com-atraso)).
+
+## v0.3.3 (2026-11-03)
+
+### Clusters mais rápidos
+
+- Um cluster de três nós consome tão rápido quanto publica: as operações entre nós viajam em lotes protobuf, os corpos ficam no banco do tópico com group commit, e o caminho da publicação perdeu locks, trocas de thread e cópias ([38-benchmarks.md](38-benchmarks.md)).
+- **Driver do OpenMessaging Benchmark**, para medir o Taba com a mesma ferramenta dos outros brokers ([21-conectores.md](21-conectores.md#driver-do-openmessaging-benchmark-connectorsomb)).
+
+## v0.3.2 (2026-10-28)
+
+### Java, Node.js e Python
+
+- **Conectores Java, Node.js e Python**, ao lado dos de Rust e C# ([21-conectores.md](21-conectores.md)).
+
+## v0.2.0 (2026-10-25)
+
+### Um cluster que volta sozinho
+
+- **Partida a frio e restauração.** Um cluster que caiu inteiro volta sozinho, e um que perdeu os discos volta do backup no S3 ([07-cluster.md](07-cluster.md#10-retomada-após-uma-queda-total), [33-backup-s3.md](33-backup-s3.md)).
+- **Atualização rolling**: uma versão nova substitui os nós um de cada vez, sem parar ([23-operacao.md](23-operacao.md#atualizar-a-versão-rolling)).
+- Documentos **OpenAPI 3.1** das APIs de cliente e de monitoramento ([15-api-visao-geral.md](15-api-visao-geral.md)).
+
+## v0.1.0 (2026-10-19)
+
+### A primeira versão
+
+- Filas e distribuidores na mesma API HTTP, um cluster replicado com quórum, FIFO, dead-letter, backup no S3, OpenTelemetry, TLS mútuo entre os nós, o chart Helm, o `taba-cli` com a sua interface de terminal e os conectores Rust e C# ([01-visao-geral.md](01-visao-geral.md)).
+
+## Fontes e provas
+
+- `.github/scripts/release-notes.sh` (a seção de uma versão, para a Release), o job `finalize` do `.github/workflows/release.yml` (que a escreve no topo da Release) e o job `release-notes` do `.github/workflows/ci.yml` (um pull request "Release vX.Y.Z" precisa da sua seção, nos dois idiomas).
+- As Releases de todas as versões, com a lista completa dos commits: [github.com/rafaelpontani/taba/releases](https://github.com/rafaelpontani/taba/releases).

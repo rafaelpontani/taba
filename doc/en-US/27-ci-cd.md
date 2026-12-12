@@ -3,8 +3,8 @@ title: CI/CD and releases
 summary: How the repository is validated and published — the GitHub Actions workflows, the order of the release (nothing public before everything is green), automatic versioning (semantic-release, candidates and finals), floating tags by digest, publishing to Docker Hub, GHCR, crates.io and nuget.org, and how anyone verifies that an artifact came out of this pipeline.
 type: reference
 status: stable
-verified-on: 2026-12-10 @ 6acc3df
-sources: [.github/workflows, .github/actions/node-binary, .github/scripts/set-version.sh, .github/scripts/package-connectors.sh, .github/scripts/pinned-deps.sh, .github/dependabot.yml, .releaserc.json, .github/actions/registry-login, .github/actions/provenance, Dockerfile, Dockerfile.ci, connectors/csharp/Directory.Build.props, connectors/rust/Cargo.toml, SECURITY.md, .clusterfuzzlite, crates/taba-node/fuzz, site/package.json, connectors/examples/run.sh, docker/hub]
+verified-on: 2026-12-12
+sources: [.github/workflows, .github/actions/node-binary, .github/scripts/set-version.sh, .github/scripts/package-connectors.sh, .github/scripts/pinned-deps.sh, .github/scripts/release-notes.sh, .github/dependabot.yml, .releaserc.json, .github/actions/registry-login, .github/actions/provenance, Dockerfile, Dockerfile.ci, connectors/csharp/Directory.Build.props, connectors/rust/Cargo.toml, SECURITY.md, .clusterfuzzlite, crates/taba-node/fuzz, site/package.json, connectors/examples/run.sh, docker/hub]
 ---
 
 # CI/CD and releases
@@ -86,7 +86,7 @@ Principle: **nothing public before everything is green, and everything public po
 | 6 | `tag` | (needs `connector-packages`, `terraform-provider`, `pulumi-provider` and `validate` too, because the tag cannot be undone) Only now semantic-release creates the **tag** on `github.sha` and the **GitHub Release as a draft**. Fails if the version is not the planned one or if the tag does not point to the commit |
 | 7 | `release-assets` | Binaries (with the architecture in the name), `.nupkg`, `.snupkg`, the chart `.tgz`, the files of `connector-packages` , of `terraform-provider` and of `pulumi-provider` and `SHA256SUMS`, all attested, on the draft, plus `taba-<version>.intoto.jsonl` (the provenance bundle as a Release file, which the OpenSSF Scorecard recognizes) |
 | 8 | `crates`, `nuget`, `npm`, `pypi`, `rubygems`, `maven-central`, `go-module`, `chart-publish` | crates.io, nuget.org, npm, PyPI and RubyGems (`taba-client`) by **Trusted Publishing** (OIDC); Maven Central by a token of the Central Portal and a GPG signature; the Go module by a tag; the chart at `oci://ghcr.io/rafaelpontani/charts`, attested and signed |
-| 9 | `finalize` | The Release leaves draft: `--prerelease` on candidates, `--latest` only on the highest final |
+| 9 | `finalize` | Writes the version's highlights at the top of the Release ([below](#release-notes)) and takes it out of draft: `--prerelease` on candidates, `--latest` only on the highest final |
 | 10 | `floating` | Creates the Docker tags (exact and floating) with `docker buildx imagetools create` **pointing to the digest** (no rebuild) and moves the floating git tags |
 | 11 | `verify` | Checks from the outside: every git tag points to the commit; every Docker tag, on both registries, is the same digest, with the right `revision` label; `cosign verify` and `gh attestation verify` pass; the Release `SHA256SUMS` matches |
 | 12 | `terraform-registry` | Only with the variable `TERRAFORM_PROVIDER_REPO` (after `floating`, in the `release` environment): signs the `SHA256SUMS` of the provider with `TERRAFORM_GPG_PRIVATE_KEY`, runs `verify-release.sh` against the `taba:<version>` image just published (sums, signature, installation with Terraform and OpenTofu, apply, empty plan, destroy) and only then `mirror.sh` pushes the source, the tag and the Release to the mirror ([below](#terraform-provider)) |
@@ -141,6 +141,18 @@ Only the **fixed** tag (`vX.Y.Z`, `vX.Y.Z-rc.N`) is immutable. The floating ones
 - Candidates and finals do not mix: an `rc` never moves `0.1`/`latest`; a final never moves `0.1-rc`.
 - In `0.x` semver allows breaking at every minor: **`0.1` and `v0.1` are the safe pointers**; `0` and `v0` may jump to an incompatible `0.2`.
 - Every Docker tag of a version is the **same digest** (created by `imagetools create`, not by a new build): the digest's provenance and signature hold for all of them.
+
+## Release notes
+
+The text at the top of each Release is the section of its version on the [What's new](54-whats-new.md) page, written in the change, not taken from the commits (D368). semantic-release's list of commits stays below it, under **Changelog**.
+
+| When | What to do |
+|---|---|
+| A pull request with `fix:` or `perf:` to `release` | Add what it brings under `## Next version` of [54-whats-new.md](54-whats-new.md) and `## Próxima versão` of [54-novidades.md](../pt-BR/54-novidades.md): a `### headline` and a few bullets on what the user gains, with links to the technical documents. Each candidate's Release shows this section |
+| The "Release vX.Y.Z" pull request (`release` → `main`) | Move the text to `## vX.Y.Z (YYYY-MM-DD)` in both files and leave `_Nothing yet._` / `_Nada ainda._` under "Next version". The `release-notes` job of `ci.yml` fails the pull request if the title is not `Release vX.Y.Z`, if a file has no section for the version or if "Next version" still has text. A promotion to `main` with no `feat`, `fix`, `perf` or breaking commit publishes no version and may have any title; one that has them and is not titled `Release vX.Y.Z` fails |
+| `finalize` | `.github/scripts/release-notes.sh <version>` prints the section (the final's own, or "Next version" for a candidate) without its heading, with the links to other documents made absolute at the version's tag; the job writes it above the list of commits with `gh release edit` before taking the Release out of draft. With no section it keeps only the list and warns. A rerun does not write it twice |
+
+The Release is in English only; the pt-BR page links from it. The voice is promotional but faithful: what is written exists in that version, is tested, and links to where it is described. A version that only fixed bugs or updated dependencies can leave "Next version" empty in its candidates, but a final always has its section (one line is enough).
 
 ## Publishing and metadata
 

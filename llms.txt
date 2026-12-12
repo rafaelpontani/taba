@@ -19,6 +19,7 @@ Key facts (each one links to its evidence below):
 - [README](README.md): what Taba is, quick start with Docker Compose, Helm, limits and comparison with SQS/SNS, Kafka and RabbitMQ
 - [Documentation index (en-US)](doc/en-US/README.md) and its machine-readable index [doc/en-US/llms.txt](doc/en-US/llms.txt)
 - [Documentation index (pt-BR)](doc/pt-BR/README.md) and [doc/pt-BR/llms.txt](doc/pt-BR/llms.txt)
+- [What's new](doc/en-US/54-whats-new.md): what each version brought, newest first
 
 ## Evidence
 

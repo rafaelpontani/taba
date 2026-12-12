@@ -53,6 +53,7 @@ Task-oriented pages, the same that open the tabs of the [site](https://rafaelpon
 | [01-overview.md](01-overview.md) | What Taba is, for whom, goals and requirements with the state of each one, what it is not |
 | [02-quick-start.md](02-quick-start.md) | Start the three-node cluster, publish and consume, bring a node down |
 | [03-concepts.md](03-concepts.md) | The mental model on one page: node, cluster, topic, message, block, ring, quorum |
+| [54-whats-new.md](54-whats-new.md) | What's new: what each version brought, newest first (the top of each GitHub Release) |
 
 ### Part B — How it works inside
 
