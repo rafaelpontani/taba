@@ -160,13 +160,20 @@ pub fn check(text: &str, dead_letter_suffix: &str) -> Result<Report, String> {
     for e in &exchanges {
         let name = e.get("name").and_then(Value::as_str).unwrap_or_default();
         let kind = e.get("type").and_then(Value::as_str).unwrap_or_default();
-        kinds.insert(name.to_owned(), kind.to_owned());
         let subject = format!("exchange {name}");
         if name.starts_with("amq.") {
+            kinds.insert(name.to_owned(), kind.to_owned());
             continue;
         }
-        if let Err(e) = exchange_kind(kind, &table(e.get("arguments"))) {
-            report.add(Severity::Error, subject.clone(), e.text);
+        // The bindings of a delayed exchange route as its x-delayed-type (D355).
+        match exchange_kind(kind, &table(e.get("arguments"))) {
+            Ok(routing) => {
+                kinds.insert(name.to_owned(), routing);
+            }
+            Err(e) => {
+                kinds.insert(name.to_owned(), kind.to_owned());
+                report.add(Severity::Error, subject.clone(), e.text);
+            }
         }
         if e.get("internal").and_then(Value::as_bool) == Some(true) {
             report.add(

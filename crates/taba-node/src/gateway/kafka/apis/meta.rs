@@ -17,7 +17,7 @@ pub const BROKER_ID: i32 = 0;
 /// The `cluster_id` of the metadata.
 pub const CLUSTER_ID: &str = "taba";
 /// "Not requested" in the authorized operations of the metadata.
-const OPERATIONS_UNKNOWN: i32 = i32::MIN;
+pub const OPERATIONS_UNKNOWN: i32 = i32::MIN;
 
 /// The response of `ApiVersions`: every API of [`SUPPORTED`]. A version the gateway does not know is answered in v0
 /// with `UNSUPPORTED_VERSION`, as Kafka does, so the client can ask again with one it does.

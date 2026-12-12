@@ -12,7 +12,7 @@ import urllib.parse
 
 import kafka
 from kafka import KafkaAdminClient, KafkaConsumer, KafkaProducer, TopicPartition
-from kafka.admin import NewPartitions, NewTopic
+from kafka.admin import ConfigResource, NewPartitions, NewTopic
 from kafka.errors import KafkaError, for_code
 
 TIMEOUT = 15.0
@@ -239,6 +239,47 @@ def op_committed(f):
     return {"offset": str(-1 if offset is None else offset)}
 
 
+def op_describe_config(f):
+    try:
+        found = admin().describe_configs([ConfigResource("TOPIC", f["topic"])], config_filter="all")
+    except KafkaError as e:
+        raise OpError(error_name(e))
+    entry = found.get("topic", {}).get(f["topic"], {}).get(f["key"])
+    value = entry.get("value") if entry else None
+    return {"value": "-" if value is None else value}
+
+
+def op_alter_config(f):
+    resource = ConfigResource("TOPIC", f["topic"], configs={f["key"]: f["value"]})
+    try:
+        results = admin().alter_configs([resource], raise_on_unknown=False)
+    except KafkaError as e:
+        raise OpError(error_name(e))
+    result = results.get("topic", {}).get(f["topic"], "OK")
+    if result != "OK":
+        # "[Error 40] InvalidConfigurationError: ..." -> the error name of the code.
+        code = int(result.split("]")[0].split()[-1]) if result.startswith("[Error") else -1
+        raise OpError(for_code(code).message if code >= 0 else result)
+    return {}
+
+
+def op_list_groups(f):
+    try:
+        groups = admin().list_groups()
+    except KafkaError as e:
+        raise OpError(error_name(e))
+    listed = any(g.get("group_id") == f["group"] for g in groups)
+    return {"listed": "yes" if listed else "no"}
+
+
+def op_describe_group(f):
+    try:
+        group = admin().describe_groups([f["group"]])[f["group"]]
+    except KafkaError as e:
+        raise OpError(error_name(e))
+    return {"state": str(group.get("group_state", "")).lower(), "members": str(len(group.get("members") or []))}
+
+
 OPS = {
     "createTopic": op_create_topic,
     "describeTopic": op_describe_topic,
@@ -249,9 +290,13 @@ OPS = {
     "listOffset": op_list_offset,
     "groupConsume": op_group_consume,
     "committed": op_committed,
+    "describeConfig": op_describe_config,
+    "alterConfig": op_alter_config,
+    "listGroups": op_list_groups,
+    "describeGroup": op_describe_group,
 }
 # Metadata travels to the other parts of a cluster: a describe after a create or a delete may see the old state for a moment.
-EVENTUAL = {"describeTopic"}
+EVENTUAL = {"describeTopic", "describeConfig", "listGroups", "describeGroup"}
 
 
 def substitute(s):

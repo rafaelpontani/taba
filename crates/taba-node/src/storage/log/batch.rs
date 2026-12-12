@@ -26,8 +26,8 @@ pub const NO_PRODUCER_ID: i64 = -1;
 
 const LEADER_EPOCH_AT: usize = 12;
 const MAGIC_AT: usize = 16;
-const CRC_AT: usize = 17;
-const ATTRIBUTES_AT: usize = 21;
+pub(crate) const CRC_AT: usize = 17;
+pub(crate) const ATTRIBUTES_AT: usize = 21;
 const LAST_OFFSET_DELTA_AT: usize = 23;
 const BASE_TIMESTAMP_AT: usize = 27;
 const MAX_TIMESTAMP_AT: usize = 35;
@@ -36,9 +36,9 @@ const PRODUCER_EPOCH_AT: usize = 51;
 const BASE_SEQUENCE_AT: usize = 53;
 const RECORD_COUNT_AT: usize = 57;
 
-const COMPRESSION_MASK: i16 = 0x07;
-const TRANSACTIONAL: i16 = 0x10;
-const CONTROL: i16 = 0x20;
+pub(crate) const COMPRESSION_MASK: i16 = 0x07;
+pub(crate) const TRANSACTIONAL: i16 = 0x10;
+pub(crate) const CONTROL: i16 = 0x20;
 
 /// Why a batch was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +58,10 @@ pub enum BatchError {
     Transactional,
     /// The records do not match the header (count, deltas, lengths).
     BadRecords(&'static str),
+    /// The records of a compressed batch do not decompress with its codec (D349).
+    BadCompression(&'static str),
+    /// A compressed batch larger than the limit once its records are written out (D349).
+    TooLarge,
 }
 
 impl fmt::Display for BatchError {
@@ -80,6 +84,8 @@ impl fmt::Display for BatchError {
             }
             Self::Transactional => write!(f, "transactional and control batches are not supported"),
             Self::BadRecords(why) => write!(f, "invalid records: {why}"),
+            Self::BadCompression(why) => write!(f, "invalid compressed records: {why}"),
+            Self::TooLarge => write!(f, "the batch is larger than the limit once decompressed"),
         }
     }
 }

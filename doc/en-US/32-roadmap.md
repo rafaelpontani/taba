@@ -3,7 +3,7 @@ title: Roadmap
 summary: What is already ready (version 0.1) and what comes next, in milestones — versioning of the client contract, other connectors, publishing, Kubernetes, operation, performance, the most used RabbitMQ and Kafka features — and the open tasks of each area, each with its code.
 type: reference
 status: partial
-verified-on: 2026-12-10
+verified-on: 2026-12-11
 sources: [connectors/README.md, doc/en-US/30-decisions.md]
 ---
 
@@ -117,12 +117,9 @@ What an application written for RabbitMQ or Kafka uses most often and the gatewa
 
 | # | Item | Protocol | Difficulty | Value | Plan | Code |
 |---|---|---|---|---|---|---|
-| 1 | **`x-delayed-message` exchange** ⬜ | AMQP | Low | 7 | The header `x-delay` (ms) becomes the `delaySeconds` of the publication ([12-delivery.md](12-delivery.md#delayed-publication)), rounded up; the exchange is a distributor with the type of `x-delayed-type`; `check-amqp` stops refusing it; a scenario in `reference/` and `taba/` for the six drivers | D355 |
-| 2 | **Batch compression** ⬜ | Kafka | Medium | 9 | Decompress gzip, snappy, lz4 and zstd on `Produce`, check and store the records uncompressed (the format on disk does not change, D291); later, keep the compressed batch and decompress only for the JSON API and the compaction; the OMB with `compression.type=lz4` and `zstd` | D349 (D307) |
-| 3 | **Administration APIs of groups and configurations** ⬜ | Kafka | Medium | 8 | `ListGroups`, `DescribeGroups`, `DescribeConfigs` and `OffsetForLeaderEpoch` from what `partitions` and the topic already have; then `DeleteRecords`, `AlterConfigs` and `DescribeCluster`; `kafka-consumer-groups.sh`, Kafka UI and a lag exporter in the contract | PRB-145 |
+| 2 | **Keep the compressed batch** ⬜ | Kafka | Medium | 4 | A compressed batch is decompressed and stored uncompressed (D349); keep it compressed and decompress only for the JSON API and the compaction, if the OMB with `compression.type=lz4` and `zstd` shows the disk weighs more than the CPU | D349.1 |
+| 3 | **`DescribeCluster` and `DeleteRecords`** 🟡 | Kafka | Medium | 5 | ✅ `ListGroups`, `DescribeGroups`, `DescribeConfigs`, `AlterConfigs`, `IncrementalAlterConfigs` and `OffsetForLeaderEpoch` (D366). ⬜ `DescribeCluster` (only in flexible versions, after item 10) and `DeleteRecords` (a logical start offset in the engine, above the first segment kept) | PRB-145 |
 | 4 | **Delayed retry with TTL and dead-letter** ⬜ | AMQP | Medium | 8 | `x-message-ttl` below 60 s and the per-message `expiration`; an expired message goes to the dead-letter queue (`x-dead-letter-exchange` on expiry) instead of being deleted; the classic "wait queue" pattern as a scenario | D354 |
-| 5 | **Kafka Connect and Schema Registry on Taba** ⬜ | Kafka | Medium | 7 | A contract test that runs Kafka Connect (distributed mode, internal compacted topics) and a schema registry (Confluent, Karapace or Apicurio) against the gateway; fix what they need, starting with item 3 | D351 |
-| 6 | **Direct reply-to** ⬜ | AMQP | Medium | 6 | `amq.rabbitmq.reply-to` as a volatile queue of the connection, reached from any node; a reply to a connection that closed is dropped, as in RabbitMQ; RPC scenarios of MassTransit, NServiceBus and Celery | D357 |
 | 7 | **Several virtual hosts** ⬜ | AMQP | Medium | 5 | A vhost becomes a prefix of the topic names (`<vhost>.` with the rule of [names](39-gateway.md#names)), and a token reaches only the vhosts its prefixes allow; `/` stays without a prefix | D360 |
 | 8 | **Queue length limit** (`x-max-length`, `x-max-length-bytes`, `x-overflow`) ⬜ | AMQP | Medium | 5 | The count of the queue (approximate in a cluster) checked at publication: `reject-publish` refuses (`basic.nack`), `drop-head` removes the oldest; the tolerance of the count written down | D359 |
 | 9 | **SASL/SCRAM, OAUTHBEARER and mTLS** ⬜ | Kafka | Medium | 4 | SCRAM-SHA-256/512 with keys derived from the token when it is created (only new tokens); mTLS mapping a certificate to a token; OAUTHBEARER together with OIDC (out of scope today) | D352 |
@@ -134,15 +131,12 @@ What an application written for RabbitMQ or Kafka uses most often and the gatewa
 | 15 | **Transactions and exactly-once** ⬜ | Kafka | Very high | 7 | Transaction coordinator, control batches, `read_committed`, transactional offset commit; Kafka Streams `exactly_once_v2`, Flink and Debezium in the contract | D350 (D295) |
 | 16 | **Shovel and federation** | AMQP | Very high | 3 | Depends on multi-region (out of scope below) | D361 |
 
-Suggested order: 1, 2, 3 and 4 first (the most value per effort: the delayed retry of RabbitMQ, which most applications use, and what stops a Kafka application or its operators on the first day), then 5 to 10, then the items that change the engine (11 to 15).
+Suggested order: 3 and 4 first (the most value per effort: the delayed retry of RabbitMQ, which most applications use, and what still stops the operators of a Kafka application), then 2 and 7 to 10, then the items that change the engine (11 to 15).
 
 #### Still open in the items of milestone 8
 
-- **1 (D355):** the plugin delays the routing and Taba delays the delivery, so a binding made during the wait is not reached; a FIFO destination refuses the delay.
-- **2 (D349):** first decompress in `Produce` (`flate2`, `snap`, `lz4_flex` and a zstd decoder), spending CPU and disk; keep the batch compressed only if disk weighs more than CPU in the OMB measurement.
-- **4 (D354):** a new `deadLetterOnExpiry` of the topic, on by default only in queues declared through AMQP; the cost of the expiry sweep with short TTLs is open.
-- **5 (D351):** depends on item 3 (Connect reads the configuration of its internal topics with `DescribeConfigs`).
-- **6 (D357):** the queue name encodes the node and the connection, so that a reply published on any node reaches it.
+- **2 (D349.1):** a compressed batch on disk changes the compaction (it rewrites records) and the JSON reads, which would decompress on every read.
+- **4 (D354):** the classic retry is a cycle of two queues (work → `reject` → wait, with no consumer → the `x-message-ttl` expires → work), and the gateway's dead-letter alias does not serve it: a rejected message goes to `{queue}-dead-letter`, which the alias only *reads* as the wait queue, so it never takes the wait queue's TTL nor its dead-letter (there is no dead-letter of a dead-letter). It needs a real move to the destination queue: a `deadLetterTarget` of the topic (the move with the same `id` already lands on the same nodes, because the position comes from the `id`), a `deadLetterOnExpiry` where only the owner moves an expired message, a `ttl` from 1 s, and the per-message `expiration` in the engine (a new SQLite column). Left out of the milestone on 2026-12-11; until then, `x-message-ttl` below 60 s and a dead-letter on expiry stay refused.
 - **9 (D352):** SCRAM only for tokens created afterwards (the keys derive from the token at creation); OAUTHBEARER waits for OIDC.
 - **11 (D358):** how a lease per queue fits with the delivery of a queue spread over several owners.
 - **12 (D353):** the share APIs only exist in flexible versions (item 10).

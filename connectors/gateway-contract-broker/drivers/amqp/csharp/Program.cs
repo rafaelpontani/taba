@@ -331,6 +331,36 @@ public static class Program
                 var body = p.ContainsKey("bodyB64") ? Convert.FromBase64String(p["bodyB64"]) : Encoding.UTF8.GetBytes(P("body"));
                 return await PublishOne(P("exchange"), P("key"), body, PropsOf(p, raw, vars), Flag(p, "mandatory"));
             }
+            case "directReply":
+            {
+                // An RPC with direct reply-to on one channel: the requester consumes amq.rabbitmq.reply-to (no ack) and
+                // publishes the request; the server takes it from the queue and answers to its reply_to.
+                await EnsureChannel();
+                var replies = new System.Collections.Concurrent.BlockingCollection<Message>();
+                var requests = new System.Collections.Concurrent.BlockingCollection<Message>();
+                var replyTag = await Amqp.StartConsumer("amq.rabbitmq.reply-to", true, replies.Add);
+                var requestTag = await Amqp.StartConsumer(p["queue"], true, requests.Add);
+                var request = new Props();
+                request.Fields["replyTo"] = "amq.rabbitmq.reply-to";
+                request.Fields["correlationId"] = "rpc-1";
+                await Amqp.Publish("", p["queue"], false, request, Encoding.UTF8.GetBytes(P("body")));
+                if (!requests.TryTake(out var got, TimeSpan.FromSeconds(10))) throw new Exception("the request never reached " + p["queue"]);
+                var replyTo = got.Props.TryGetValue("replyTo", out var rt) ? (string)rt : "";
+                var answer = new Props();
+                if (got.Props.TryGetValue("correlationId", out var cid)) answer.Fields["correlationId"] = (string)cid;
+                await Amqp.Publish("", replyTo, false, answer, Encoding.UTF8.GetBytes("re:" + Encoding.UTF8.GetString(got.Body)));
+                r["replyTo"] = replyTo;
+                r["reply"] = "";
+                r["correlation"] = "";
+                if (replies.TryTake(out var reply, TimeSpan.FromSeconds(10)))
+                {
+                    r["reply"] = Encoding.UTF8.GetString(reply.Body);
+                    r["correlation"] = reply.Props.TryGetValue("correlationId", out var rc) ? (string)rc : "";
+                }
+                await Amqp.CancelConsumer(requestTag);
+                await Amqp.CancelConsumer(replyTag);
+                return r;
+            }
             case "publishBig":
                 return await PublishOne(P("exchange"), P("key"), Enumerable.Repeat((byte)'x', int.Parse(p["size"])).ToArray(), PropsOf(p, raw, vars), false);
             case "publishMany":

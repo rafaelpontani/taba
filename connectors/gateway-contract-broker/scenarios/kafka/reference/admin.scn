@@ -1,0 +1,12 @@
+# Administration (PRB-145, D366): the configurations of a topic as the admin clients describe and change them, and a
+# group as they list and describe it once its member left (it has committed offsets and no member: Empty).
+createTopic name={p}-adm partitions=2 config=retention.ms:3600000
+describeConfig topic={p}-adm key=retention.ms => value=3600000
+describeConfig topic={p}-adm key=cleanup.policy => value=delete
+alterConfig topic={p}-adm key=retention.ms value=7200000
+describeConfig topic={p}-adm key=retention.ms => value=7200000
+produce topic={p}-adm partition=0 value=a => offset=0
+groupConsume topic={p}-adm group={p}-adm-grp count=1 => values=a
+listGroups group={p}-adm-grp => listed=yes
+describeGroup group={p}-adm-grp => state=empty members=0
+deleteTopic name={p}-adm

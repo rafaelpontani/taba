@@ -65,6 +65,10 @@ utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
 mimalloc = { version = "0.1.52", default-features = false }
 md5 = "0.8.1"
 crc-fast = { version = "1.10.0", default-features = false, features = ["std"] }
+flate2 = "1.1.11"
+snap = "1.1.2"
+lz4_flex = "0.14.2"
+ruzstd = "0.9.1"
 
 [dev-dependencies]
 # `test-util`: the tests that pause tokio's clock (`start_paused`).

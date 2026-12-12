@@ -537,6 +537,56 @@ public class Main {
         return got;
     }
 
+    /** A request and its answer through direct reply-to: the channel consumes `amq.rabbitmq.reply-to` (no ack),
+     *  publishes the request with that reply-to, takes it from `queue` as a server would and answers to the
+     *  reply-to it carries, then waits for the answer on the reply consumer. */
+    static Map<String, Object> directReply(String queue, String body) throws Exception {
+        Channel c = channel();
+        LinkedBlockingQueue<Delivery> replies = new LinkedBlockingQueue<>();
+        LinkedBlockingQueue<Delivery> requests = new LinkedBlockingQueue<>();
+        String replyTag = amqp(() -> c.basicConsume("amq.rabbitmq.reply-to", true, new DefaultConsumer(c) {
+            @Override
+            public void handleDelivery(String consumerTag, Envelope envelope, AMQP.BasicProperties properties, byte[] b) {
+                replies.add(new Delivery(envelope, properties, b));
+            }
+        }));
+        String requestTag = amqp(() -> c.basicConsume(queue, true, new DefaultConsumer(c) {
+            @Override
+            public void handleDelivery(String consumerTag, Envelope envelope, AMQP.BasicProperties properties, byte[] b) {
+                requests.add(new Delivery(envelope, properties, b));
+            }
+        }));
+        AMQP.BasicProperties request = new AMQP.BasicProperties.Builder().replyTo("amq.rabbitmq.reply-to").correlationId("rpc-1").build();
+        amqp(() -> {
+            c.basicPublish("", queue, request, body.getBytes(StandardCharsets.UTF_8));
+            return null;
+        });
+        Delivery got = requests.poll(10, TimeUnit.SECONDS);
+        if (got == null) {
+            throw new IllegalStateException("the request never reached " + queue);
+        }
+        String replyTo = got.props.getReplyTo();
+        AMQP.BasicProperties answer = new AMQP.BasicProperties.Builder().correlationId(got.props.getCorrelationId()).build();
+        byte[] text = ("re:" + new String(got.body, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
+        amqp(() -> {
+            c.basicPublish("", replyTo, answer, text);
+            return null;
+        });
+        Delivery reply = replies.poll(10, TimeUnit.SECONDS);
+        if (c.isOpen()) {
+            amqp(() -> {
+                c.basicCancel(requestTag);
+                c.basicCancel(replyTag);
+                return null;
+            });
+        }
+        Map<String, Object> r = result();
+        r.put("replyTo", replyTo == null ? "" : replyTo);
+        r.put("reply", reply == null ? "" : new String(reply.body, StandardCharsets.UTF_8));
+        r.put("correlation", reply == null || reply.props.getCorrelationId() == null ? "" : reply.props.getCorrelationId());
+        return r;
+    }
+
     static Map<String, Object> consumed(List<Delivery> got) {
         Map<String, Object> r = result();
         List<String> bodies = new ArrayList<>();
@@ -657,6 +707,8 @@ public class Main {
                         : p.getOrDefault("body", "").getBytes(StandardCharsets.UTF_8);
                 return publishOne(p.getOrDefault("exchange", ""), p.getOrDefault("key", ""), body, properties(p, raw, vars), flag(p, "mandatory"));
             }
+            case "directReply":
+                return directReply(p.get("queue"), p.getOrDefault("body", ""));
             case "publishBig": {
                 byte[] body = new byte[Integer.parseInt(p.get("size"))];
                 java.util.Arrays.fill(body, (byte) 'x');

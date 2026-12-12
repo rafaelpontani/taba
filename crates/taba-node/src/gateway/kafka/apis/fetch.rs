@@ -314,3 +314,48 @@ pub fn first_offset_at(batches: &[u8], timestamp: i64) -> i64 {
     }
     -1
 }
+
+/// `OffsetForLeaderEpoch` v0 to v3: the end of each partition. The metadata gives every partition the leader epoch
+/// `0`, so the end of the epoch a client asks about is the end of the partition (the committed offset), and a client
+/// that checks its position after a change of leader finds no truncation (PRB-145, D366).
+pub async fn offset_for_leader_epoch(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
+    let v = ctx.version();
+    let mut r = Reader::new(body);
+    if v >= 3 {
+        let _replica = r.i32()?;
+    }
+    let topics = r.array(false, |r| {
+        let name = r.string(false)?;
+        let partitions = r.array(false, |r| {
+            let partition = r.i32()?;
+            if v >= 2 {
+                let _current_leader_epoch = r.i32()?;
+            }
+            let _leader_epoch = r.i32()?;
+            Ok(partition)
+        })?;
+        Ok((name, partitions))
+    })?;
+    let calls = topics.iter().map(|(name, partitions)| async move {
+        let ends = partitions.iter().map(|partition| async move {
+            (*partition, offset_for(ctx, name, *partition, LATEST).await)
+        });
+        (name, futures_util::future::join_all(ends).await)
+    });
+    let results = futures_util::future::join_all(calls).await;
+    let mut w = Writer::new();
+    if v >= 2 {
+        w.i32(0);
+    }
+    w.array(&results, false, |w, (name, partitions)| {
+        w.string(name, false);
+        w.array(partitions, false, |w, (partition, (code, offset))| {
+            w.i16(*code).i32(*partition);
+            if v >= 1 {
+                w.i32(if *code == error::NONE { 0 } else { -1 });
+            }
+            w.i64(*offset);
+        });
+    });
+    Ok(w.buf)
+}

@@ -301,13 +301,28 @@ pub fn queue_spec(durable: bool, auto_delete: bool, args: &Table) -> Result<Queu
     })
 }
 
-/// The kind of an exchange, checked: the four of AMQP; the plugins' are refused at the channel, anything else closes the
-/// connection (`503 COMMAND_INVALID`, as RabbitMQ).
-pub fn exchange_kind(kind: &str, args: &Table) -> Result<(), AmqpError> {
-    match kind {
-        "fanout" | "direct" | "topic" | "headers" => {}
-        "x-consistent-hash" | "x-delayed-message" | "x-modulus-hash" | "x-random"
-        | "x-jms-topic" => {
+/// The exchange types a distributor routes as.
+const ROUTING_KINDS: [&str; 4] = ["fanout", "direct", "topic", "headers"];
+
+/// The type of the delayed-message plugin (D355): routed as its `x-delayed-type`, each publication held `x-delay` ms.
+pub const DELAYED: &str = "x-delayed-message";
+
+/// The kind of an exchange, checked, as the kind its bindings route by: the four of AMQP, and `x-delayed-message`
+/// with the `x-delayed-type` it routes as; the other plugins' types are refused at the channel, anything else closes
+/// the connection (`503 COMMAND_INVALID`, as RabbitMQ).
+pub fn exchange_kind(kind: &str, args: &Table) -> Result<String, AmqpError> {
+    let routing = match kind {
+        k if ROUTING_KINDS.contains(&k) => k.to_owned(),
+        DELAYED => match str_arg(args, "x-delayed-type")? {
+            Some(t) if ROUTING_KINDS.contains(&t) => t.to_owned(),
+            _ => {
+                return Err(refuse(
+                    "x-delayed-type",
+                    "an x-delayed-message exchange needs x-delayed-type fanout, direct, topic or headers",
+                ));
+            }
+        },
+        "x-consistent-hash" | "x-modulus-hash" | "x-random" | "x-jms-topic" => {
             return Err(refuse(
                 "type",
                 &format!("the exchange type {kind} is not supported"),
@@ -319,11 +334,32 @@ pub fn exchange_kind(kind: &str, args: &Table) -> Result<(), AmqpError> {
                 &format!("COMMAND_INVALID - unknown exchange type '{kind}'"),
             ));
         }
-    }
+    };
     if args.contains_key("alternate-exchange") {
         return Err(refuse("alternate-exchange", "not supported by Taba"));
     }
-    Ok(())
+    Ok(routing)
+}
+
+/// The `delaySeconds` of a publication to a delayed exchange: its `x-delay` header in milliseconds, rounded up to
+/// whole seconds; none, zero, negative or not an integer is no delay, as the plugin does.
+pub fn delay_secs(headers: Option<&Table>) -> u64 {
+    headers
+        .and_then(|h| h.get("x-delay"))
+        .and_then(Field::as_i64)
+        .filter(|ms| *ms > 0)
+        .map_or(0, |ms| ms.unsigned_abs().div_ceil(1000))
+}
+
+/// An exchange as the gateway reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExchangeInfo {
+    /// Its distributor.
+    pub topic: String,
+    /// The kind its bindings route by (`x-delayed-type` for a delayed one).
+    pub kind: String,
+    /// An `x-delayed-message` exchange: each publication waits its `x-delay`.
+    pub delayed: bool,
 }
 
 /// The target of a binding, as the client API takes it.
@@ -683,17 +719,31 @@ impl Api<'_> {
     }
 
     /// The distributor of an exchange and its kind; the standard `amq.*` ones are created when first used.
-    pub async fn exchange(&self, name: &str) -> Result<(String, String), AmqpError> {
+    pub async fn exchange(&self, name: &str) -> Result<ExchangeInfo, AmqpError> {
         let topic = self.names.exchange(name);
         if let Some(value) = self.topic(&topic).await? {
             let tags = tags_of(&value);
             if let Some(kind) = tags.get("amqp.type") {
-                return Ok((topic, kind.clone()));
+                let delayed = kind == DELAYED;
+                let kind = if delayed {
+                    tags.get("amqp.delayed-type").cloned().unwrap_or_default()
+                } else {
+                    kind.clone()
+                };
+                return Ok(ExchangeInfo {
+                    topic,
+                    kind,
+                    delayed,
+                });
             }
         }
         if let Some((_, kind)) = STANDARD_EXCHANGES.iter().find(|(n, _)| *n == name) {
-            self.create_exchange(name, kind, "standard").await?;
-            return Ok((topic, (*kind).to_owned()));
+            self.create_exchange(name, kind, None, "standard").await?;
+            return Ok(ExchangeInfo {
+                topic,
+                kind: (*kind).to_owned(),
+                delayed: false,
+            });
         }
         Err(AmqpError::channel(
             code::NOT_FOUND,
@@ -701,18 +751,23 @@ impl Api<'_> {
         ))
     }
 
+    /// Creates the distributor of an exchange; `delayed_type` is the `x-delayed-type` of an `x-delayed-message` one.
     async fn create_exchange(
         &self,
         name: &str,
         kind: &str,
+        delayed_type: Option<&str>,
         fingerprint: &str,
     ) -> Result<bool, AmqpError> {
         let topic = self.names.exchange(name);
-        let body = json!({
+        let mut body = json!({
             "name": topic,
             "type": "distributor",
             "tags": { "amqp.exchange": naming::name_tag(name), "amqp.type": kind, "amqp.args": fingerprint },
         });
+        if let Some(routing) = delayed_type {
+            body["tags"]["amqp.delayed-type"] = json!(routing);
+        }
         let reply = self.call(Method::POST, "/topics", Some(&body)).await?;
         if reply.is_success() {
             return Ok(true);
@@ -731,7 +786,7 @@ impl Api<'_> {
         durable: bool,
         args: &Table,
     ) -> Result<(), AmqpError> {
-        exchange_kind(kind, args)?;
+        let routing = exchange_kind(kind, args)?;
         let standard = STANDARD_EXCHANGES.iter().find(|(n, _)| *n == name);
         if name.starts_with("amq.") && standard.is_none_or(|(_, k)| *k != kind) {
             return Err(AmqpError::channel(
@@ -744,8 +799,16 @@ impl Api<'_> {
         if name.is_empty() || standard.is_some() {
             return Ok(());
         }
-        let fingerprint = naming::fingerprint(&format!("durable={durable};{}", canonical(args)));
-        if self.create_exchange(name, kind, &fingerprint).await? {
+        // RabbitMQ compares only the type and the flags of a redeclared exchange (and alternate-exchange, refused
+        // above): its other arguments, x-delayed-type included, do not make it inequivalent, and the first ones stay.
+        let fingerprint = naming::fingerprint(&format!("durable={durable};"));
+        // An exchange declared before this rule has the arguments in its fingerprint.
+        let with_args = naming::fingerprint(&format!("durable={durable};{}", canonical(args)));
+        let delayed_type = (kind == DELAYED).then_some(routing.as_str());
+        if self
+            .create_exchange(name, kind, delayed_type, &fingerprint)
+            .await?
+        {
             return Ok(());
         }
         let existing = self
@@ -754,7 +817,9 @@ impl Api<'_> {
             .unwrap_or(Value::Null);
         let tags = tags_of(&existing);
         if tags.get("amqp.type").map(String::as_str) != Some(kind)
-            || tags.get("amqp.args").is_some_and(|f| *f != fingerprint)
+            || tags
+                .get("amqp.args")
+                .is_some_and(|f| *f != fingerprint && *f != with_args)
         {
             return Err(AmqpError::channel(
                 code::PRECONDITION_FAILED,
@@ -802,15 +867,19 @@ impl Api<'_> {
                 "ACCESS_REFUSED - operation not permitted on the default exchange",
             ));
         }
-        let (source, kind) = self.exchange(exchange).await?;
+        let source = self.exchange(exchange).await?;
         let to = match destination {
             Destination::Queue(name) => ("queue", self.queue(name).await?.topic),
-            Destination::Exchange(name) => ("distributor", self.exchange(name).await?.0),
+            Destination::Exchange(name) => ("distributor", self.exchange(name).await?.topic),
         };
-        let target = binding_target(&kind, (to.0, &to.1), routing_key, args)?;
+        let target = binding_target(&source.kind, (to.0, &to.1), routing_key, args)?;
         let method = if add { Method::POST } else { Method::DELETE };
         let reply = self
-            .call(method, &format!("/topics/{source}/targets"), Some(&target))
+            .call(
+                method,
+                &format!("/topics/{}/targets", source.topic),
+                Some(&target),
+            )
             .await?;
         if reply.is_success() || (!add && reply.status == 404) {
             Ok(())
@@ -951,6 +1020,8 @@ struct Page {
 /// A publication on its way to the client API: what the item of a batch carries.
 pub struct Outgoing {
     pub routing_key: String,
+    /// The `delaySeconds` of the publication (an `x-delayed-message` exchange, D355); `0` is none.
+    pub delay_secs: u64,
     pub headers: Option<Table>,
     pub stored: super::message::Stored,
 }
@@ -977,6 +1048,9 @@ fn batch_item(out: &mut Vec<u8>, routed: bool, item: &Outgoing) {
     }
     out.extend_from_slice(b",\"contentType\":");
     out.extend_from_slice(Value::from(content_type).to_string().as_bytes());
+    if item.delay_secs > 0 {
+        out.extend_from_slice(format!(",\"delaySeconds\":{}", item.delay_secs).as_bytes());
+    }
     if routed {
         out.extend_from_slice(b",\"routingKey\":");
         out.extend_from_slice(

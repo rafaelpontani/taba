@@ -520,6 +520,40 @@ def op_drainAll(p, raw, v):
     return consumed(got)
 
 
+def op_directReply(p, raw, v):
+    """An RPC with direct reply-to on one channel: the requester consumes amq.rabbitmq.reply-to (no ack) and publishes
+    the request; the server takes it from the queue and answers to its reply_to; the requester receives the answer."""
+    ch = channel()
+    replies, requests = [], []
+    reply_tag = amqp_call(lambda: ch.basic_consume("amq.rabbitmq.reply-to", lambda c, m, pr, bd: replies.append((pr, bd)),
+                                                   auto_ack=True))
+    request_tag = amqp_call(lambda: ch.basic_consume(p["queue"], lambda c, m, pr, bd: requests.append((pr, bd)),
+                                                     auto_ack=True))
+    request = pika.BasicProperties(reply_to="amq.rabbitmq.reply-to", correlation_id="rpc-1")
+    amqp_call(lambda: ch.basic_publish("", p["queue"], p.get("body", "").encode("utf-8"), properties=request))
+
+    def wait(box):
+        deadline = time.time() + 10
+        while not box and time.time() < deadline:
+            amqp_call(lambda: STATE["conn"].process_data_events(time_limit=min(0.2, max(0.0, deadline - time.time()))))
+        return box[0] if box else None
+
+    got = wait(requests)
+    if got is None:
+        raise RuntimeError("the request never reached " + p["queue"])
+    props, body = got
+    answer = pika.BasicProperties(correlation_id=props.correlation_id)
+    amqp_call(lambda: ch.basic_publish("", props.reply_to, b"re:" + body, properties=answer))
+    result = {"replyTo": props.reply_to or "", "reply": "", "correlation": ""}
+    reply = wait(replies)
+    if reply is not None:
+        result.update(reply=reply[1].decode("utf-8", errors="replace"), correlation=reply[0].correlation_id or "")
+    if STATE["ch"] is ch and ch.is_open:
+        amqp_call(lambda: ch.basic_cancel(request_tag))
+        amqp_call(lambda: ch.basic_cancel(reply_tag))
+    return result
+
+
 def ack_like(fn):
     amqp_call(fn)
     barrier()

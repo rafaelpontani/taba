@@ -543,6 +543,44 @@ impl State {
         Ok(r)
     }
 
+    /// An RPC with direct reply-to on one channel: the requester consumes `amq.rabbitmq.reply-to` (no ack) and publishes
+    /// the request; the server takes it from `queue` and answers to its reply_to; the requester receives the answer.
+    async fn direct_reply(&mut self, queue: &str, body: &str) -> Res<Fields> {
+        let ch = self.channel().await?;
+        let no_ack = BasicConsumeOptions { no_ack: true, ..Default::default() };
+        let mut replies = ch.basic_consume(sn("amq.rabbitmq.reply-to"), sn(""), no_ack, FieldTable::default()).await.map_err(|e| self.lost(e))?;
+        let mut requests = ch.basic_consume(sn(queue), sn(""), no_ack, FieldTable::default()).await.map_err(|e| self.lost(e))?;
+        let request = BasicProperties::default().with_reply_to(sn("amq.rabbitmq.reply-to")).with_correlation_id(sn("rpc-1"));
+        let sent = ch.basic_publish(sn(""), sn(queue), BasicPublishOptions::default(), body.as_bytes(), request).await;
+        sent.map_err(|e| self.lost(e))?.await.map_err(|e| self.lost(e))?;
+        let got = match tokio::time::timeout(Duration::from_secs(10), requests.next()).await {
+            Ok(Some(Ok(d))) => d,
+            Ok(Some(Err(e))) => return Err(self.lost(e)),
+            _ => return Err(Failure::Other(format!("the request never reached {queue}"))),
+        };
+        let reply_to = got.properties.reply_to().as_ref().map(|s| s.as_str().to_string()).unwrap_or_default();
+        let mut answer = BasicProperties::default();
+        if let Some(c) = got.properties.correlation_id() {
+            answer = answer.with_correlation_id(c.clone());
+        }
+        let answer_body = format!("re:{}", text(&got.data));
+        let sent = ch.basic_publish(sn(""), sn(&reply_to), BasicPublishOptions::default(), answer_body.as_bytes(), answer).await;
+        sent.map_err(|e| self.lost(e))?.await.map_err(|e| self.lost(e))?;
+        let mut r = Fields::new();
+        r.insert("replyTo".into(), reply_to);
+        r.insert("reply".into(), String::new());
+        r.insert("correlation".into(), String::new());
+        if let Ok(Some(Ok(d))) = tokio::time::timeout(Duration::from_secs(10), replies.next()).await {
+            r.insert("reply".into(), text(&d.data));
+            r.insert("correlation".into(), d.properties.correlation_id().as_ref().map(|s| s.as_str().to_string()).unwrap_or_default());
+        }
+        if ch.status().connected() {
+            ch.basic_cancel(requests.tag(), BasicCancelOptions::default()).await.map_err(|e| self.lost(e))?;
+            ch.basic_cancel(replies.tag(), BasicCancelOptions::default()).await.map_err(|e| self.lost(e))?;
+        }
+        Ok(r)
+    }
+
     /// Consumes until `count` deliveries arrive or `timeout` passes; the consumer is cancelled at the end and the deliveries
     /// stay unacknowledged (RabbitMQ does not requeue what a cancelled consumer holds).
     async fn collect(&mut self, queue: &str, count: usize, timeout: Duration, no_ack: bool, args: FieldTable) -> Res<Vec<Message>> {
@@ -711,6 +749,9 @@ async fn run(st: &mut State, ctx: &Ctx, op: &str, p: &HashMap<String, String>, r
             };
             let props = properties(p, raw, ctx, vars)?;
             r = st.publish_one(get(p, "exchange"), get(p, "key"), &body, props, flag(p, "mandatory")).await?;
+        }
+        "directReply" => {
+            r = st.direct_reply(get(p, "queue"), get(p, "body")).await?;
         }
         "publishBig" => {
             let size: usize = get(p, "size").parse().map_err(|_| Failure::Other("bad size".into()))?;

@@ -1,0 +1,15 @@
+# Request and reply with direct reply-to (amq.rabbitmq.reply-to): the requester consumes the pseudo-queue with no ack,
+# publishes the request with that reply-to, and the server answers to the name it received, on the default exchange.
+declareQueue name={p}-rpc durable=true
+# A request with the reply-to and no reply consumer on the channel closes it with 406.
+publish exchange= key={p}-rpc body=orphan props=replyTo:amq.rabbitmq.reply-to => error=406 closed=channel
+# The reply consumer must be no-ack.
+consume queue=amq.rabbitmq.reply-to count=1 timeout=1 noAck=false => error=406 closed=channel
+# The round trip: the server sees a reply-to of its own (amq.rabbitmq.reply-to.<name>) and the answer reaches the
+# requester with the correlation id of the request.
+directReply queue={p}-rpc body=ping as=r => reply=re:ping correlation=rpc-1 replyTo~amq.rabbitmq.reply-to.
+# An answer that comes after the requester left is dropped, not refused.
+confirmSelect
+publish exchange= key=$r.replyTo body=late => confirmed=true
+get queue={p}-rpc => empty=true
+deleteQueue queue={p}-rpc

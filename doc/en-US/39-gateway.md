@@ -3,8 +3,8 @@ title: Gateways for the AWS SDKs, AMQP 0-9-1 and Kafka
 summary: "The SQS, SNS, AMQP 0-9-1 and Kafka gateways inside the node: an application that uses the AWS SDK points its endpoint at a Taba port and keeps its code. What is supported (standard and FIFO queues, JSON and Query protocols, SNS topics that publish to queues, SigV4), how a call becomes a call to the client API, how the credentials file and the permissions work, where the message attributes live, how a topic and a subscription are stored, and every difference from SQS and SNS that the application must know; and the AMQP 0-9-1 gateway for RabbitMQ clients: the token as password, names, the tabaAmqp envelope, exchanges as distributors with exact targets, pushed consumption by the stream core, what is refused, dead-letter, order and check-amqp; and the Kafka gateway over the stream topics: one advertised broker, SASL/PLAIN with the token, the APIs and versions served, consumer groups on the Taba groups, names with dots, errors and the differences from Kafka."
 type: guide
 status: partial
-verified-on: 2026-12-07
-sources: [crates/taba-node/src/gateway/mod.rs, crates/taba-node/src/gateway/stats/mod.rs, crates/taba-node/src/gateway/backend/mod.rs, crates/taba-node/src/gateway/aws/envelope/mod.rs, crates/taba-node/src/gateway/aws/naming/mod.rs, crates/taba-node/src/gateway/aws/sigv4/mod.rs, crates/taba-node/src/gateway/aws/credentials/mod.rs, crates/taba-node/src/gateway/aws/errors/mod.rs, crates/taba-node/src/gateway/sqs/mod.rs, crates/taba-node/src/gateway/sqs/queues/mod.rs, crates/taba-node/src/gateway/sqs/messages/mod.rs, crates/taba-node/src/gateway/dispatch/mod.rs, crates/taba-node/src/gateway/sns/mod.rs, crates/taba-node/src/gateway/sns/protocol/mod.rs, crates/taba-node/src/gateway/sns/topics/mod.rs, crates/taba-node/src/gateway/sns/publish/mod.rs, crates/taba-node/src/gateway/sns/subscriptions/mod.rs, crates/taba-node/src/gateway/aws/auth/mod.rs, crates/taba-node/src/gateway/connection/mod.rs, crates/taba-node/src/gateway/connection/auth/mod.rs, crates/taba-node/src/gateway/connection/session/mod.rs, crates/taba-node/src/gateway/routing/mod.rs, crates/taba-node/src/gateway/amqp/mod.rs, crates/taba-node/src/gateway/amqp/codec/mod.rs, crates/taba-node/src/gateway/amqp/connection/mod.rs, crates/taba-node/src/gateway/amqp/naming/mod.rs, crates/taba-node/src/gateway/amqp/message/mod.rs, crates/taba-node/src/gateway/amqp/resources/mod.rs, crates/taba-node/src/gateway/amqp/check/mod.rs, crates/taba-node/tests/gateway_sqs.rs, crates/taba-node/tests/gateway_sns.rs, crates/taba-node/tests/gateway_amqp.rs, crates/taba-node/src/gateway/kafka/mod.rs, crates/taba-node/src/gateway/kafka/codec/mod.rs, crates/taba-node/src/gateway/kafka/apis/mod.rs, crates/taba-node/src/gateway/kafka/groups.rs, crates/taba-node/src/gateway/kafka/connection.rs, crates/taba-node/tests/gateway_kafka.rs, connectors/gateway-contract/README.md, connectors/gateway-contract-broker/README.md]
+verified-on: 2026-12-11
+sources: [crates/taba-node/src/gateway/mod.rs, crates/taba-node/src/gateway/stats/mod.rs, crates/taba-node/src/gateway/backend/mod.rs, crates/taba-node/src/gateway/aws/envelope/mod.rs, crates/taba-node/src/gateway/aws/naming/mod.rs, crates/taba-node/src/gateway/aws/sigv4/mod.rs, crates/taba-node/src/gateway/aws/credentials/mod.rs, crates/taba-node/src/gateway/aws/errors/mod.rs, crates/taba-node/src/gateway/sqs/mod.rs, crates/taba-node/src/gateway/sqs/queues/mod.rs, crates/taba-node/src/gateway/sqs/messages/mod.rs, crates/taba-node/src/gateway/dispatch/mod.rs, crates/taba-node/src/gateway/sns/mod.rs, crates/taba-node/src/gateway/sns/protocol/mod.rs, crates/taba-node/src/gateway/sns/topics/mod.rs, crates/taba-node/src/gateway/sns/publish/mod.rs, crates/taba-node/src/gateway/sns/subscriptions/mod.rs, crates/taba-node/src/gateway/aws/auth/mod.rs, crates/taba-node/src/gateway/connection/mod.rs, crates/taba-node/src/gateway/connection/auth/mod.rs, crates/taba-node/src/gateway/connection/session/mod.rs, crates/taba-node/src/gateway/routing/mod.rs, crates/taba-node/src/gateway/amqp/mod.rs, crates/taba-node/src/gateway/amqp/codec/mod.rs, crates/taba-node/src/gateway/amqp/connection/mod.rs, crates/taba-node/src/gateway/amqp/naming/mod.rs, crates/taba-node/src/gateway/amqp/message/mod.rs, crates/taba-node/src/gateway/amqp/resources/mod.rs, crates/taba-node/src/gateway/amqp/check/mod.rs, crates/taba-node/tests/gateway_sqs.rs, crates/taba-node/tests/gateway_sns.rs, crates/taba-node/tests/gateway_amqp.rs, crates/taba-node/src/gateway/kafka/mod.rs, crates/taba-node/src/gateway/kafka/codec/mod.rs, crates/taba-node/src/gateway/kafka/apis/mod.rs, crates/taba-node/src/gateway/kafka/apis/configs.rs, crates/taba-node/src/gateway/kafka/apis/describe.rs, crates/taba-node/src/gateway/kafka/apis/coordinated.rs, crates/taba-node/src/engine/log/coordinated.rs, crates/taba-node/src/gateway/kafka/groups.rs, crates/taba-node/src/gateway/kafka/connection.rs, crates/taba-node/tests/gateway_kafka.rs, connectors/gateway-contract/README.md, connectors/gateway-contract-broker/README.md]
 ---
 
 # Gateways for the AWS SDKs, AMQP 0-9-1 and Kafka
@@ -161,7 +161,7 @@ An application written for a RabbitMQ client (AMQP 0-9-1: `RabbitMQ.Client`, `am
 amqp://any-user:<Taba token>@taba.example.com:5672/
 ```
 
-**The profile it serves:** work queues (the default exchange), `fanout`, routing by key (`direct`, `topic`, `headers`, `exchange.bind`), dead-letter and TTL, with publisher confirms, `basic.qos`, `basic.get` and `basic.consume`. RabbitMQ stream queues are Taba stream topics ([below](#stream-queues)). What has no faithful translation (strict order, priorities, direct reply-to, transactions) is **refused when it is declared**, with a message that names the argument: failing at start is better than degrading in production.
+**The profile it serves:** work queues (the default exchange), `fanout`, routing by key (`direct`, `topic`, `headers`, `exchange.bind`), dead-letter and TTL, with publisher confirms, `basic.qos`, `basic.get` and `basic.consume`. RabbitMQ stream queues are Taba stream topics ([below](#stream-queues)). Request and reply with direct reply-to are served ([below](#direct-reply-to)). What has no faithful translation (strict order, priorities, transactions) is **refused when it is declared**, with a message that names the argument: failing at start is better than degrading in production.
 
 ### How a connection is served
 
@@ -211,9 +211,12 @@ A Taba message has a body, a `contentType` and, on a FIFO queue, a group and a d
 | `amq.direct`, `amq.fanout`, `amq.topic`, `amq.headers`, `amq.match` | Exist from the start (created on first use); `amq.*` cannot be declared |
 | `fanout`, `direct`, `topic`, `headers` | A distributor; `queue.bind` adds an **exact target** with `match` `all`, `exact`, `topic` or `headers` ([09-topics.md](09-topics.md#exact-targets-of-a-distributor)); `queue.unbind` removes it |
 | `exchange.bind` | A target that is another distributor (cycles refused, at most 8 levels) |
-| Plugin types (`x-delayed-message`, `x-consistent-hash`, ...), `alternate-exchange` | Refused, `406` |
+| `x-delayed-message` (the delayed-message plugin) with `x-delayed-type` | A distributor that routes as its `x-delayed-type` (without it, `406`); the `x-delay` header of each publication becomes the [`delaySeconds`](12-delivery.md#delayed-publication) of the publication, in milliseconds **rounded up to whole seconds**: it is stored and routed at once and stays invisible in every queue until the delay passes (D355). Without `x-delay` (or with zero or a negative value) it is delivered at once |
+| Other plugin types (`x-consistent-hash`, `x-modulus-hash`, `x-random`, ...), `alternate-exchange` | Refused, `406` |
 
 The publication to a distributor carries the routing key (and the headers, for `match: headers`), which only choose the targets and are not stored ([10-publishing.md](10-publishing.md#routing-by-key)). A publication that matches no queue is dropped and confirmed, or returned with `mandatory`, as RabbitMQ. Targets need every node on this version ([09-topics.md](09-topics.md#exact-targets-of-a-distributor)): during a rolling upgrade, a `queue.bind` to an exchange other than the default is refused.
+
+**A delayed exchange routes when the message is published, not when the delay ends** (the plugin routes when it ends): a binding added or removed during the wait does not change where the message goes. A FIFO queue refuses a delay ([12-delivery.md](12-delivery.md#delayed-publication)), so its copy fails on its own. The plugin keeps the waiting messages on one RabbitMQ node; Taba stores them replicated like any other message.
 
 ### Consuming and acknowledging
 
@@ -245,10 +248,22 @@ The publication to a distributor carries the routing key (and the headers, for `
 | `x-dead-letter-exchange` `""` with `x-dead-letter-routing-key` naming a queue | The dead-letter alias (below) |
 | Any other `x-dead-letter-exchange` | Refused (`406`) |
 | `x-max-priority`, `x-max-length`, `x-max-length-bytes`, `x-overflow`, `x-single-active-consumer`, `x-dead-letter-strategy` | Refused (`406`) |
-| Redeclared with other flags or arguments | `406 PRECONDITION_FAILED`, as RabbitMQ |
-| `tx.select`, `amq.rabbitmq.reply-to` | `540 NOT_IMPLEMENTED`, closes the connection; a server-named queue serves the classic RPC |
+| A queue redeclared with other flags or arguments, an exchange with another type or other flags | `406 PRECONDITION_FAILED`, as RabbitMQ |
+| An exchange redeclared with other arguments (`x-delayed-type` included) | The same exchange, which keeps the first ones: RabbitMQ compares only the type and the flags of an exchange |
+| `tx.select` | `540 NOT_IMPLEMENTED`, closes the connection |
+| `amq.rabbitmq.reply-to` | Direct reply-to ([below](#direct-reply-to)); a passive `queue.declare` of the name answers `declare-ok` |
 
 The counts of `queue.declare-ok` are approximate: the messages come from the queue's statistics, the consumers are the ones on the node of the connection.
+
+### Direct reply-to
+
+The RPC pattern of RabbitMQ without a queue declared by the requester (D357), the one MassTransit, NServiceBus, Celery and Spring AMQP use for a request and its answer:
+
+1. The requester consumes `amq.rabbitmq.reply-to` with **automatic acknowledgement** on a channel. The gateway creates a server-named volatile queue owned by the connection (as `queue.declare` with an empty name) and the consumer reads it. Manual acknowledgement, or a second reply consumer on the same channel, is `406 PRECONDITION_FAILED` and closes the channel, as in RabbitMQ.
+2. The requester publishes the request with `reply_to: amq.rabbitmq.reply-to` on that channel. The gateway rewrites it to `amq.rabbitmq.reply-to.<queue>`, the name the server sees. A request with that `reply_to` on a channel with no reply consumer is `406` and closes the channel.
+3. The server publishes the answer on the default exchange with that name as the routing key. The gateway strips the prefix and stores the answer in the requester's queue, **from any node**: it is a queue of the cluster, so the server's connection can be on another node than the requester's. The requester receives it with the routing key the server used.
+
+When the requester's connection closes, the queue is deleted with it and an answer that comes later is dropped (confirmed, not returned), as in RabbitMQ.
 
 ### Stream queues
 
@@ -289,7 +304,8 @@ Taba sends a message to `{queue}-dead-letter` when it passes `maxDeliveries`, an
 | Default delivery limit | 20 (quorum, 4.x) | 1000 |
 | Dead-letter | Any exchange, on reject, expiry and overflow | One queue, on reject and over the limit; expiry deletes |
 | Policies | Apply arguments to queues by pattern | Not read: declare the arguments |
-| Priorities, length limits of a queue, transactions, direct reply-to | Supported | Refused |
+| Priorities, length limits of a queue, transactions | Supported | Refused |
+| Direct reply-to | A pseudo-queue of the channel; an answer to a requester that cancelled its consumer is dropped | A volatile queue of the connection; an answer that comes after the consumer was cancelled, while the connection is open, stays in that queue until the connection closes (D357) |
 | Stream queues | Their own protocol (port 5552) and AMQP | AMQP only ([above](#stream-queues)) |
 | `queue.declare-ok` counts | Exact | Approximate |
 
@@ -301,6 +317,7 @@ The ones with a task are in the [roadmap](32-roadmap.md#gateways); the others ar
 - A revoked token keeps its connection for up to 30 seconds (PRB-116); a renewed AMQPS certificate needs a restart of the node (PRB-117).
 - A dead-letter queue is declared before its source and serves one source (PRB-119).
 - The ceilings of `gateway.amqp.*` are first values (PRB-121), and a message published through SQS is read through AMQP with the SQS envelope as its body (PRB-122).
+- The queue of a direct reply-to lives until the connection closes, not until its consumer is cancelled: a connection that opens many channels, each with a reply consumer, keeps one queue per channel until it closes (D357).
 
 ### Before migrating: check-amqp
 
@@ -319,7 +336,6 @@ bootstrap.servers=taba.example.com:9092
 security.protocol=SASL_PLAINTEXT          # SASL_SSL through a balancer with TLS
 sasl.mechanism=PLAIN
 sasl.jaas.config=... username="any" password="<Taba token>";
-compression.type=none
 ```
 
 **A Kafka topic is a Taba stream**, and only a stream: the queues and the distributors are not seen through this port. A record produced by a Kafka client is read by a native consumer of the stream, and the other way round, because the stream keeps Kafka's RecordBatch v2 byte for byte (D291).
@@ -355,6 +371,9 @@ Kafka client ──Kafka protocol──▶ gateway.kafka.port ──▶ gateway/
 | `JoinGroup`, `SyncGroup`, `Heartbeat`, `LeaveGroup` | 0 to 5; 0 to 3; 0 to 3; 0 to 3 | The stream engine's groups (below) |
 | `OffsetCommit`, `OffsetFetch` | 2 to 7; 1 to 5 | The committed offset of the Taba group |
 | `CreateTopics`, `DeleteTopics`, `CreatePartitions` | 0 to 4; 0 to 3; 0 to 1 | A stream: created, removed (never a queue or a distributor), grown |
+| `ListGroups`, `DescribeGroups` | 0 to 2; 0 to 4 | The groups the partitions know, with their live members and shares ([below](#consumer-groups)) |
+| `DescribeConfigs`, `AlterConfigs`, `IncrementalAlterConfigs` | 0 to 3; 0 to 1; 0 | The configurations of a topic are the stream's fields ([below](#topic-configurations)) |
+| `OffsetForLeaderEpoch` | 0 to 3 | The confirmed end of the partition: every partition has the leader epoch `0` |
 
 **Only the versions before the flexible encoding** (KIP-482) are served, plus `ApiVersions` v3 (D323). Every client of the suite negotiates them: the client takes, for each API, the highest version both sides know. There are no fetch sessions (KIP-227): every `Fetch` is a full one, which the clients accept.
 
@@ -368,7 +387,19 @@ A Kafka consumer group is the Taba consumer group of each topic it subscribes to
 - **`SyncGroup` gives each member the share of the Taba group** (partition `p` to member `p % n`, members in order), whatever assignment the client computed. The client's assignor (`range`, `cooperative-sticky`...) does not choose.
 - **A change of the members or of the partitions** is answered with `REBALANCE_IN_PROGRESS` at the next heartbeat, and the members join again.
 - **The members are known on the node that received the `JoinGroup`.** A heartbeat that reaches another node (a new connection through the balancer) is `UNKNOWN_MEMBER_ID`, and the member joins again: a rebalance, never a loss (PRB-144).
+- **A group of another protocol type is led by a member** (D367). The protocol `consumer` is the Taba group above; any other (`connect` of Kafka Connect, `sr` of Schema Registry, a client's own) is a group the gateway only coordinates, as Kafka does: `JoinGroup` makes the first member, by id, the leader, gives it the members with their metadata and the first of its protocols that every member supports, and `SyncGroup` hands each member the assignment the leader sent (the followers wait for it, up to 10 s, then `REBALANCE_IN_PROGRESS`). A member that joins or leaves, or a heartbeat of an older generation, is a rebalance. The group is kept in memory by the primary of partition 0 of the anchor `coordinated:<group>`, so every node reaches the same one; the `consume` permission is needed. These groups commit no offsets in Taba (Connect and Schema Registry keep theirs in their own topics).
 - **`OffsetCommit` and `OffsetFetch` are the group's committed offset** of each partition (`GET /topics/{topic}/partitions` shows it). `OffsetFetch` with a null list answers every partition where the group has an offset.
+- **`ListGroups` and `DescribeGroups` read the partitions of every stream the token reaches** (D366): a group exists where it has a committed offset or a live member (the list partition 0's primary keeps). `DescribeGroups` answers `Stable` with live members, `Empty` with only committed offsets and `Dead` when no partition knows it; each member with its client id (what comes before the UUID of an id the gateway generated), a subscription to the topics where it is a member and its share of each as the assignment, the one a `SyncGroup` gives. So `kafka-consumer-groups.sh --list` and `--describe` (with the lag from `OffsetFetch` and `ListOffsets`) work. The token needs the `consume` permission; without it the list is empty.
+
+### Topic configurations
+
+`DescribeConfigs` describes six configurations of a topic, the fields `CreateTopics` translates (D366): `cleanup.policy`, `retention.ms`, `retention.bytes`, `max.message.bytes`, `local.retention.ms` and `local.retention.bytes`. A field without a value is described with the value that applies and the source `DEFAULT_CONFIG`: `retention.ttl.default` for `retention.ms`, `message.max-bytes` for `max.message.bytes`, `-1` (no limit) for `retention.bytes` and `-2` (as the retention) for the local ones. The broker (resource type 4) is described with no configuration; any other resource type is `INVALID_REQUEST`.
+
+`IncrementalAlterConfigs` sets (`SET`) or clears (`DELETE`) one configuration at a time, and `AlterConfigs` replaces the set (what it leaves out returns to its default, but `cleanup.policy`): both are a `PATCH /topics/{topic}` of the stream, with the token's permissions. `cleanup.policy` is chosen when the stream is created: another value is `INVALID_CONFIG`. `APPEND` and `SUBTRACT` are `INVALID_CONFIG`; the other configurations are accepted and ignored, as on creation.
+
+### Kafka Connect and Schema Registry
+
+Kafka Connect in distributed mode and a schema registry need only what the gateway serves (D351): compacted topics created with `cleanup.policy=compact` (the configurations, the offsets and the status of Connect; the schemas of the registry), `DescribeConfigs` to check that policy, the idempotent producer, and a group of their own protocol type to divide the work or elect the leader ([above](#consumer-groups)). `connectors/gateway-contract-broker/ecosystem.sh` proves it: it starts Apache Kafka's own Connect worker (4.1) and the Confluent Schema Registry (8.1) with the gateway as their only Kafka, over SASL/PLAIN with a token, registers schemas (the same schema is the same id, a compatible change is a new version, an incompatible one is `409`), runs a file source and a file sink connector that copy a file through a topic, and restarts the worker to check that it reads its connectors back from the compacted topics. The same script runs against Apache Kafka 4.1 (`--target reference`), which proves the checks right.
 
 ### Kafka names
 
@@ -376,7 +407,7 @@ A Kafka topic name can have dots, which a Taba topic name cannot. The gateway us
 
 ### Records and errors
 
-The batch the client wrote is checked (CRC-32C, sizes) and stored as it came. **A compressed batch is refused** (`UNSUPPORTED_COMPRESSION_TYPE`, D307): set `compression.type=none` (`franz-go` and some frameworks compress by default). The errors of Taba become the Kafka codes:
+The batch the client wrote is checked (CRC-32C, sizes) and stored as it came. **A compressed batch** (gzip, snappy, lz4 or zstd, D349) is checked by its CRC, decompressed and stored **without compression**: the same header, offsets, producer and sequence, with the records written out, so the disk, the reads by offset, the native consumers and the compaction never see a codec. The client sets `compression.type` as it likes; a fetch returns the batch uncompressed, which every client reads. The node spends CPU to decompress and disk to keep the records as they are (Kafka keeps the compressed batch); a batch larger than `api.batch.max-bytes` once decompressed is `MESSAGE_TOO_LARGE`, and a codec Kafka does not have is `UNSUPPORTED_COMPRESSION_TYPE`. The errors of Taba become the Kafka codes:
 
 | Taba | Kafka |
 |---|---|
@@ -396,11 +427,12 @@ The batch the client wrote is checked (CRC-32C, sizes) and stored as it came. **
 |---|---|---|
 | Brokers | Each one in `Metadata`, the client connects to the leader | One broker at the advertised address; the node hands the partition to its primary |
 | Authentication | SASL (PLAIN, SCRAM, OAUTHBEARER), mTLS, ACLs | SASL/PLAIN with a token; the token's permissions and prefixes |
-| Compression | gzip, snappy, lz4, zstd | Refused (`compression.type=none`) |
+| Compression | gzip, snappy, lz4, zstd, kept compressed on disk | The same codecs, decompressed when produced and kept uncompressed (D349) |
 | Transactions, exactly-once | Supported | Refused (idempotent producer only) |
-| Assignment of a group | Chosen by the leader member's assignor | The Taba share (`p % n`) |
+| Assignment of a group | Chosen by the leader member's assignor | The Taba share (`p % n`) for the protocol `consumer`; the leader member's for any other (D367) |
 | Automatic topic creation | On by default | Off by default (`gateway.kafka.auto-create-topics`) |
-| `DescribeGroups`, `ListGroups`, `DescribeConfigs`, `DeleteRecords`, ACL and quota APIs | Supported | Not served: `kafka-consumer-groups.sh` and similar tools do not work (PRB-145) |
+| `ListGroups`, `DescribeGroups`, `DescribeConfigs`, `AlterConfigs` | Supported | Supported over the stream's groups and fields; six configurations of a topic (D366) |
+| `DescribeCluster`, `DeleteRecords`, ACL and quota APIs | Supported | Not served (PRB-145): the Java admin client falls back to `Metadata` to describe the cluster |
 | Compaction (`cleanup.policy=compact`) | Supported | Supported ([53](53-streams.md#compaction)) |
 
 ### Known limits of the Kafka gateway
@@ -408,8 +440,10 @@ The batch the client wrote is checked (CRC-32C, sizes) and stored as it came. **
 The ones with a task are in the [roadmap](32-roadmap.md#gateways); the others are in milestone 8 of the roadmap:
 
 - A heartbeat through another node is a rebalance (PRB-144), and a commit from a Kafka member ends the leases of the native members of the same group on that partition (PRB-146).
-- The administration and monitoring APIs of the groups and the configurations are not served (PRB-145), and there are no fetch sessions or flexible versions (PRB-143).
+- `DescribeCluster` and `DeleteRecords` are not served (PRB-145), and there are no fetch sessions or flexible versions (PRB-143).
+- `ListGroups` and `DescribeGroups` ask every partition of every stream the token reaches, one call to each primary: with thousands of partitions a listing takes a while. A member of a group is only seen on partition 0 of its topics, the same list that divides them.
 - A Kafka client cannot produce to a distributor yet (D303, PRB-147).
+- A group of another protocol type (Connect, Schema Registry) lives in the memory of one node: when that node leaves, its members get `UNKNOWN_MEMBER_ID` and join again, a rebalance with no loss. `ListGroups` and `DescribeGroups` do not show these groups (D367).
 
 ### The Compose example and Kubernetes for Kafka
 
@@ -423,7 +457,7 @@ The same numbers are read as JSON, per node, at `GET /nodes/{nodeId}/gateways` (
 
 ## Tests
 
-The native AWS SDKs of six languages (C#, Java v1 and v2, Rust, Go, Python, Node.js; a current and an older Query-protocol version of each) run the same scenario files against the gateway, and against emulators to prove the scenarios right: [connectors/gateway-contract/README.md](../../connectors/gateway-contract/README.md). The native AMQP 0-9-1 clients of six languages (C#, Java, Rust, Go, Python, Node.js; a current and an older version where both are in use) run the same AMQP scenarios against the gateway and against the real RabbitMQ (3.13 and 4.x), which proves the scenarios right: [connectors/gateway-contract-broker/README.md](../../connectors/gateway-contract-broker/README.md). The same suite runs the native Kafka clients of six languages (Java `kafka-clients` 4.x and 3.x, librdkafka through `Confluent.Kafka` and `rdkafka`, `franz-go`, `kafka-python`, `kafkajs`) against the gateway and against Apache Kafka 3.9 and 4.1 (`--protocol kafka`). The node's own tests are in `crates/taba-node/src/gateway/**/tests.rs` (units) and `crates/taba-node/tests/gateway_sqs.rs` and `crates/taba-node/tests/gateway_sns.rs` and `crates/taba-node/tests/gateway_amqp.rs` and `crates/taba-node/tests/gateway_kafka.rs` (a real node, requests written by hand).
+The native AWS SDKs of six languages (C#, Java v1 and v2, Rust, Go, Python, Node.js; a current and an older Query-protocol version of each) run the same scenario files against the gateway, and against emulators to prove the scenarios right: [connectors/gateway-contract/README.md](../../connectors/gateway-contract/README.md). The native AMQP 0-9-1 clients of six languages (C#, Java, Rust, Go, Python, Node.js; a current and an older version where both are in use) run the same AMQP scenarios against the gateway and against the real RabbitMQ (3.13 and 4.x), which proves the scenarios right: [connectors/gateway-contract-broker/README.md](../../connectors/gateway-contract-broker/README.md). The same suite runs the native Kafka clients of six languages (Java `kafka-clients` 4.x and 3.x, librdkafka through `Confluent.Kafka` and `rdkafka`, `franz-go`, `kafka-python`, `kafkajs`) against the gateway and against Apache Kafka 3.9 and 4.1 (`--protocol kafka`), and `ecosystem.sh` runs Kafka Connect and Schema Registry against both ([above](#kafka-connect-and-schema-registry)). The node's own tests are in `crates/taba-node/src/gateway/**/tests.rs` (units) and `crates/taba-node/tests/gateway_sqs.rs` and `crates/taba-node/tests/gateway_sns.rs` and `crates/taba-node/tests/gateway_amqp.rs` and `crates/taba-node/tests/gateway_kafka.rs` (a real node, requests written by hand).
 
 ## Sources and evidence
 

@@ -7,8 +7,8 @@
 
 GW_LANGUAGES=(csharp java rust go python node)
 
-GW_REFERENCE_FILES=(reference/topics.scn reference/produce-fetch.scn reference/groups.scn)
-GW_TABA_FILES=("${GW_REFERENCE_FILES[@]}" taba/limits.scn taba/native.scn)
+GW_REFERENCE_FILES=(reference/topics.scn reference/produce-fetch.scn reference/compression.scn reference/groups.scn reference/admin.scn)
+GW_TABA_FILES=("${GW_REFERENCE_FILES[@]}" taba/native.scn)
 GW_CROSS=(reference/cross-setup.scn reference/cross-publish.scn reference/cross-drain.scn)
 
 gw_taba_env() {

@@ -23,6 +23,5 @@ confirmSelect
 publishMany exchange= key={p}-order bodies=o01,o02,o03,o04,o05,o06,o07,o08,o09,o10,o11,o12,o13,o14,o15,o16,o17,o18,o19,o20 => ok=20
 drainAll queue={p}-order count=20 timeout=20 => count=20 sorted=o01,o02,o03,o04,o05,o06,o07,o08,o09,o10,o11,o12,o13,o14,o15,o16,o17,o18,o19,o20
 deleteQueue queue={p}-order
-# Transactions and direct reply-to are not implemented (540 closes the connection).
+# Transactions are not implemented (540 closes the connection).
 txSelect => error=540 closed=connection
-consume queue=amq.rabbitmq.reply-to count=1 timeout=1 noAck=true => error=540 closed=connection

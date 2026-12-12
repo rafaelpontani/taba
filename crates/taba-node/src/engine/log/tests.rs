@@ -266,24 +266,56 @@ async fn acks_none_answers_without_offsets() {
     );
 }
 
-/// UC: UC-LOG-002
-#[tokio::test]
-async fn a_compressed_batch_is_refused_as_not_applicable() {
-    let tmp = tempfile::tempdir().unwrap();
-    let s = streams(tmp.path());
-    let mut bytes = encode_json_records(&[json("x", None)], 1);
-    bytes[21..23].copy_from_slice(&1i16.to_be_bytes());
+/// The batch `plain` with its records gzipped, as a Kafka client writes it.
+fn gzipped(plain: &[u8], codec: i16) -> Vec<u8> {
+    use std::io::Write;
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    e.write_all(&plain[batch::HEADER_LEN..]).unwrap();
+    let mut bytes = plain[..batch::HEADER_LEN].to_vec();
+    bytes.extend_from_slice(&e.finish().unwrap());
+    let length = i32::try_from(bytes.len() - batch::LENGTH_PREFIX).unwrap();
+    bytes[8..12].copy_from_slice(&length.to_be_bytes());
+    bytes[21..23].copy_from_slice(&codec.to_be_bytes());
     let crc = batch::crc32c(&bytes[21..]);
     bytes[17..21].copy_from_slice(&crc.to_be_bytes());
-    let request = ProduceRequest {
+    bytes
+}
+
+fn produce_bytes(bytes: Vec<u8>) -> ProduceRequest {
+    ProduceRequest {
         topic: "orders".into(),
         topic_id: "t1".into(),
         partition: 0,
         batches: bytes,
         acks: Acks::Quorum,
         require_key: false,
-    };
-    let error = s.produce(request).await.unwrap_err();
+    }
+}
+
+/// UC: UC-LOG-002, UC-LOG-049
+#[tokio::test]
+async fn a_compressed_batch_is_stored_written_out_and_an_unknown_codec_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let s = streams(tmp.path());
+    let plain = encode_json_records(&[json("x", None), json("y", None)], 1);
+    let produced = s.produce(produce_bytes(gzipped(&plain, 1))).await.unwrap();
+    assert_eq!(produced.offsets.len(), 1);
+    let stored = s.read(read(0, Position::Earliest, 0)).await.unwrap();
+    // The log holds the batch as if the client had not compressed it.
+    let records = stored.records(10).unwrap();
+    assert_eq!(records.len(), 2);
+    let raw = &stored.batches;
+    let header = batch::parse_header(raw).unwrap();
+    assert_eq!(header.attributes & 0x07, 0, "stored without a codec");
+    assert_eq!(
+        &raw[batch::HEADER_LEN..header.size],
+        &plain[batch::HEADER_LEN..]
+    );
+
+    let error = s
+        .produce(produce_bytes(gzipped(&plain, 6)))
+        .await
+        .unwrap_err();
     assert_eq!(error.code, ErrorCode::ValidationNotApplicable);
 }
 
@@ -404,4 +436,244 @@ fn a_replica_keeps_the_groups_its_primary_reports_and_a_restore_counts_them_as_m
     restored.reset("billing", 1, now_ms);
     restored.restore(&saved, false, now_ms);
     assert_eq!(restored.committed("billing").map(|c| c.offset), Some(1));
+}
+
+/// UC: UC-GTW-054
+#[test]
+fn the_live_members_of_each_group_are_the_ones_whose_lease_has_not_run_out() {
+    use super::groups::Groups;
+    let mut groups = Groups::default();
+    let now = tokio::time::Instant::now();
+    let lease = Duration::from_secs(10);
+    groups.heartbeat("billing", "b", lease, now);
+    groups.heartbeat("billing", "a", lease, now);
+    groups.heartbeat("audit", "c", Duration::from_secs(1), now);
+    groups.heartbeat("gone", "d", lease, now);
+    groups.leave("gone", "d");
+    assert_eq!(
+        groups.live_members(now),
+        vec![
+            ("audit".to_owned(), vec!["c".to_owned()]),
+            ("billing".to_owned(), vec!["a".to_owned(), "b".to_owned()]),
+        ]
+    );
+    // After a second, the member of `audit` is no longer live, and a group with none is left out.
+    assert_eq!(
+        groups.live_members(now + Duration::from_secs(2)),
+        vec![("billing".to_owned(), vec!["a".to_owned(), "b".to_owned()])]
+    );
+}
+
+mod coordinated_groups {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use super::super::coordinated::{
+        Assignment, CoordinateReply, CoordinateRequest, Coordinated, Protocol,
+    };
+    use tokio::time::Instant;
+
+    fn join(member: &str, protocols: &[(&str, &str)]) -> CoordinateRequest {
+        CoordinateRequest::Join {
+            group: "workers".into(),
+            member: member.into(),
+            protocol_type: "connect".into(),
+            protocols: protocols
+                .iter()
+                .map(|(name, meta)| Protocol {
+                    name: (*name).into(),
+                    metadata: meta.as_bytes().to_vec(),
+                })
+                .collect(),
+            session_ms: 10_000,
+        }
+    }
+
+    fn joined(reply: CoordinateReply) -> (i32, String, String, Vec<(String, String)>) {
+        match reply {
+            CoordinateReply::Joined {
+                generation,
+                protocol,
+                leader,
+                members,
+            } => (
+                generation,
+                protocol,
+                leader,
+                members
+                    .into_iter()
+                    .map(|p| (p.name, String::from_utf8(p.metadata).unwrap()))
+                    .collect(),
+            ),
+            other => panic!("not joined: {other:?}"),
+        }
+    }
+
+    fn heartbeat(member: &str, generation: i32) -> CoordinateRequest {
+        CoordinateRequest::Heartbeat {
+            group: "workers".into(),
+            member: member.into(),
+            generation,
+        }
+    }
+
+    fn sync(
+        member: &str,
+        generation: i32,
+        assignments: &[(&str, &str)],
+        wait_ms: u64,
+    ) -> CoordinateRequest {
+        CoordinateRequest::Sync {
+            group: "workers".into(),
+            member: member.into(),
+            generation,
+            assignments: assignments
+                .iter()
+                .map(|(m, a)| Assignment {
+                    member: (*m).into(),
+                    assignment: a.as_bytes().to_vec(),
+                })
+                .collect(),
+            wait_ms,
+        }
+    }
+
+    /// UC: UC-GTW-057
+    #[test]
+    fn the_first_member_leads_sees_every_members_metadata_and_a_new_member_is_a_new_generation() {
+        let groups = Coordinated::default();
+        let now = Instant::now();
+        let (alone, protocol, leader, members) =
+            joined(groups.handle_now(join("b", &[("sessioned", "mb"), ("default", "mb0")]), now));
+        assert_eq!((protocol.as_str(), leader.as_str()), ("sessioned", "b"));
+        assert_eq!(members, vec![("b".into(), "mb".into())]);
+        // `a` joins: it sorts first and leads; the protocol is the first of the leader's that both have.
+        let (both, protocol, leader, members) =
+            joined(groups.handle_now(join("a", &[("default", "ma"), ("sessioned", "ma1")]), now));
+        assert_ne!(alone, both);
+        assert_eq!((protocol.as_str(), leader.as_str()), ("default", "a"));
+        assert_eq!(
+            members,
+            vec![("a".into(), "ma".into()), ("b".into(), "mb0".into())]
+        );
+        // `b` finds out at its heartbeat and joins again: a follower's answer has no member.
+        assert_eq!(
+            groups.handle_now(heartbeat("b", alone), now),
+            CoordinateReply::Rebalance
+        );
+        let (again, _, leader, members) =
+            joined(groups.handle_now(join("b", &[("sessioned", "mb"), ("default", "mb0")]), now));
+        assert_eq!((again, leader.as_str(), members.len()), (both, "a", 0));
+        assert_eq!(
+            groups.handle_now(heartbeat("b", both), now),
+            CoordinateReply::Done
+        );
+        // New metadata of a member is a new generation (a worker that read a new configuration).
+        let (changed, ..) = joined(groups.handle_now(join("a", &[("default", "ma2")]), now));
+        assert_ne!(changed, both);
+    }
+
+    /// UC: UC-GTW-057
+    #[test]
+    fn the_followers_get_the_part_the_leader_gave_them_and_an_old_generation_joins_again() {
+        let groups = Coordinated::default();
+        let now = Instant::now();
+        groups.handle_now(join("a", &[("default", "x")]), now);
+        let (generation, ..) = joined(groups.handle_now(join("b", &[("default", "y")]), now));
+        // Before the leader's sync, a follower that cannot wait is told to join again.
+        assert_eq!(
+            groups.handle_now(sync("b", generation, &[], 0), now),
+            CoordinateReply::Rebalance
+        );
+        assert_eq!(
+            groups.handle_now(
+                sync("a", generation, &[("a", "task-0"), ("b", "task-1")], 0),
+                now
+            ),
+            CoordinateReply::Synced {
+                assignment: b"task-0".to_vec()
+            }
+        );
+        assert_eq!(
+            groups.handle_now(sync("b", generation, &[], 0), now),
+            CoordinateReply::Synced {
+                assignment: b"task-1".to_vec()
+            }
+        );
+        assert_eq!(
+            groups.handle_now(sync("b", generation + 1, &[], 0), now),
+            CoordinateReply::Rebalance
+        );
+        // A member that left, or whose session ran out, is unknown; the rest is a new generation.
+        assert_eq!(
+            groups.handle_now(
+                CoordinateRequest::Leave {
+                    group: "workers".into(),
+                    member: "b".into()
+                },
+                now
+            ),
+            CoordinateReply::Done
+        );
+        assert_eq!(
+            groups.handle_now(heartbeat("b", generation), now),
+            CoordinateReply::UnknownMember
+        );
+        assert_eq!(
+            groups.handle_now(heartbeat("a", generation), now),
+            CoordinateReply::Rebalance
+        );
+        let later = now + Duration::from_secs(11);
+        assert_eq!(
+            groups.handle_now(heartbeat("a", generation), later),
+            CoordinateReply::UnknownMember
+        );
+    }
+
+    /// UC: UC-GTW-057
+    #[tokio::test]
+    async fn a_follower_waits_for_the_leaders_sync() {
+        let groups = Arc::new(Coordinated::default());
+        let now = Instant::now();
+        groups.handle_now(join("a", &[("default", "x")]), now);
+        let (generation, ..) = joined(groups.handle_now(join("b", &[("default", "y")]), now));
+        let waiting = tokio::spawn({
+            let groups = Arc::clone(&groups);
+            async move { groups.handle(sync("b", generation, &[], 60_000)).await }
+        });
+        // The follower's sync is parked; the leader's wakes it with its part.
+        groups
+            .handle(sync("a", generation, &[("b", "yours")], 0))
+            .await;
+        assert_eq!(
+            waiting.await.unwrap(),
+            CoordinateReply::Synced {
+                assignment: b"yours".to_vec()
+            }
+        );
+    }
+
+    /// UC: UC-GTW-057
+    #[test]
+    fn a_member_of_another_protocol_type_or_with_no_common_protocol_is_refused() {
+        let groups = Coordinated::default();
+        let now = Instant::now();
+        groups.handle_now(join("a", &[("default", "x")]), now);
+        let mut other = join("b", &[("default", "y")]);
+        if let CoordinateRequest::Join { protocol_type, .. } = &mut other {
+            *protocol_type = "sr".into();
+        }
+        assert_eq!(
+            groups.handle_now(other, now),
+            CoordinateReply::InconsistentProtocol
+        );
+        assert_eq!(
+            groups.handle_now(join("b", &[("v2", "y")]), now),
+            CoordinateReply::InconsistentProtocol
+        );
+        // The refused member is not kept: the group is still `a` alone.
+        let (_, _, leader, members) =
+            joined(groups.handle_now(join("a", &[("default", "x")]), now));
+        assert_eq!((leader.as_str(), members.len()), ("a", 1));
+    }
 }

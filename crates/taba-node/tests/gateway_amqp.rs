@@ -409,6 +409,140 @@ async fn a_message_published_by_amqp_is_read_by_amqp_and_by_the_native_api() {
     assert_eq!(got[1], (b"rich".to_vec(), with_headers));
 }
 
+/// UC: UC-GTW-052
+#[tokio::test]
+async fn a_delayed_exchange_holds_each_publication_for_its_x_delay() {
+    let node = amqp_node().await;
+    let mut client = Client::connect(&node).await;
+    assert_eq!(client.open("guest", "/").await.method, 41);
+    client.channel(1).await;
+    let mut declare = Writer::method(40, 10);
+    let mut args = Table::new();
+    args.insert("x-delayed-type".into(), Field::string("direct"));
+    declare
+        .short(0)
+        .shortstr("later")
+        .shortstr("x-delayed-message")
+        .bit(false)
+        .bit(true)
+        .bit(false)
+        .bit(false)
+        .bit(false)
+        .table(&args);
+    client.send(1, declare).await;
+    let ok = client.method().await;
+    assert_eq!((ok.class, ok.method), (40, 11), "exchange.declare-ok");
+    client.declare(1, "held").await;
+    let mut bind = Writer::method(50, 20);
+    bind.short(0)
+        .shortstr("held")
+        .shortstr("later")
+        .shortstr("k")
+        .bit(false)
+        .table(&Table::new());
+    client.send(1, bind).await;
+    let ok = client.method().await;
+    assert_eq!((ok.class, ok.method), (50, 21), "queue.bind-ok");
+
+    client.confirms(1).await;
+    let mut headers = Table::new();
+    headers.insert("x-delay".into(), Field::I32(3000));
+    let delayed = Properties {
+        headers: Some(headers),
+        ..Properties::default()
+    };
+    client
+        .publish_to(1, "later", "k", b"in-three-seconds", delayed)
+        .await;
+    let ack = client.method().await;
+    assert_eq!((ack.class, ack.method), (60, 80), "confirmed when stored");
+    client
+        .publish_to(1, "later", "k", b"now", Properties::default())
+        .await;
+    let ack = client.method().await;
+    assert_eq!((ack.class, ack.method), (60, 80));
+
+    // Stored and routed, but invisible until its delay passes: only the one without x-delay is there now.
+    let (tag, _, _, body) = client.get(1, "held").await.expect("the undelayed one");
+    assert_eq!(body, b"now");
+    let mut ack = Writer::method(60, 80);
+    ack.longlong(tag).bit(false);
+    client.send(1, ack).await;
+    assert!(client.get(1, "held").await.is_none(), "still waiting");
+    // The node's clock is manual: two seconds are not enough (3000 ms is 3 s), three are.
+    node.advance_and_wait(std::time::Duration::from_secs(2), "taba.retention.swept")
+        .await;
+    assert!(client.get(1, "held").await.is_none(), "rounded up to 3 s");
+    node.advance_and_wait(std::time::Duration::from_secs(1), "taba.retention.swept")
+        .await;
+    let (_, redelivered, _, body) = client.get(1, "held").await.expect("after its delay");
+    assert_eq!(
+        (body.as_slice(), redelivered),
+        (&b"in-three-seconds"[..], false)
+    );
+}
+
+/// `exchange.declare` (not passive) of the `x-delayed-message` exchange `name`, routed as `routing`; the answer.
+async fn declare_delayed(client: &mut Client, name: &str, durable: bool, routing: &str) -> Got {
+    let mut args = Table::new();
+    args.insert("x-delayed-type".into(), Field::string(routing));
+    let mut declare = Writer::method(40, 10);
+    declare
+        .short(0)
+        .shortstr(name)
+        .shortstr("x-delayed-message")
+        .bit(false)
+        .bit(durable)
+        .bit(false)
+        .bit(false)
+        .bit(false)
+        .table(&args);
+    client.send(1, declare).await;
+    client.method().await
+}
+
+/// UC: UC-GTW-059
+#[tokio::test]
+async fn an_exchange_redeclared_with_other_arguments_is_the_same_one_and_another_flag_is_refused() {
+    let node = amqp_node().await;
+    let mut client = Client::connect(&node).await;
+    assert_eq!(client.open("guest", "/").await.method, 41);
+    client.channel(1).await;
+    let ok = declare_delayed(&mut client, "later", true, "direct").await;
+    assert_eq!((ok.class, ok.method), (40, 11), "exchange.declare-ok");
+    for (queue, key) in [("held", "k"), ("other", "elsewhere")] {
+        client.declare(1, queue).await;
+        let mut bind = Writer::method(50, 20);
+        bind.short(0)
+            .shortstr(queue)
+            .shortstr("later")
+            .shortstr(key)
+            .bit(false)
+            .table(&Table::new());
+        client.send(1, bind).await;
+        let ok = client.method().await;
+        assert_eq!((ok.class, ok.method), (50, 21), "queue.bind-ok");
+    }
+
+    // RabbitMQ compares only the type and the flags of an exchange: another x-delayed-type is the same exchange,
+    // which keeps routing as direct.
+    let ok = declare_delayed(&mut client, "later", true, "fanout").await;
+    assert_eq!((ok.class, ok.method), (40, 11), "the same exchange");
+    client.confirms(1).await;
+    client
+        .publish_to(1, "later", "k", b"again", Properties::default())
+        .await;
+    let ack = client.method().await;
+    assert_eq!((ack.class, ack.method), (60, 80));
+    let (_, _, _, body) = client.get(1, "held").await.expect("routed by key");
+    assert_eq!(body, b"again");
+    assert!(client.get(1, "other").await.is_none(), "still direct");
+
+    let closed = declare_delayed(&mut client, "later", false, "direct").await;
+    assert_eq!((closed.class, closed.method), (20, 40), "channel.close");
+    assert_eq!(closed.args().short().unwrap(), 406);
+}
+
 /// A `basic.consume` of a stream queue from `first`, after a `basic.qos`.
 async fn consume_from_first(client: &mut Client, queue: &str, prefetch: u16) {
     let mut qos = Writer::method(60, 10);
@@ -578,4 +712,113 @@ async fn a_frame_that_is_not_amqp_closes_the_connection_with_an_error() {
     assert_eq!((close.class, close.method), (10, 50));
     assert_eq!(close.args().short().unwrap(), 501);
     let _ = Method::decode(&close.payload);
+}
+
+/// `basic.consume` of the direct reply-to pseudo-queue; the server's first answer.
+async fn consume_replies(client: &mut Client, channel: u16, no_ack: bool) -> Got {
+    let mut consume = Writer::method(60, 20);
+    consume
+        .short(0)
+        .shortstr("amq.rabbitmq.reply-to")
+        .shortstr("")
+        .bit(false)
+        .bit(no_ack)
+        .bit(false)
+        .bit(false)
+        .table(&Table::new());
+    client.send(channel, consume).await;
+    client.method().await
+}
+
+/// UC: UC-GTW-058
+#[tokio::test]
+async fn a_direct_reply_reaches_the_channel_that_asked_and_one_without_a_requester_is_dropped() {
+    let node = amqp_node().await;
+    let mut requester = Client::connect(&node).await;
+    requester.open("guest", "/").await;
+    requester.channel(1).await;
+    let mut server = Client::connect(&node).await;
+    server.open("guest", "/").await;
+    server.channel(1).await;
+    server.declare(1, "rpc").await;
+    server.confirms(1).await;
+
+    // A request that asks for a direct reply before the reply consumer exists closes the channel with 406.
+    let ask = Properties {
+        reply_to: Some("amq.rabbitmq.reply-to".into()),
+        correlation_id: Some("c-1".into()),
+        ..Properties::default()
+    };
+    requester.publish(1, "rpc", b"too soon", ask.clone()).await;
+    let closed = requester.method().await;
+    assert_eq!((closed.class, closed.method), (20, 40));
+    assert_eq!(closed.args().short().unwrap(), 406);
+    requester.send(1, Writer::method(20, 41)).await;
+    requester.channel(2).await;
+    // The reply consumer acknowledges automatically, or the channel closes with 406.
+    let refused = consume_replies(&mut requester, 2, false).await;
+    assert_eq!(
+        (
+            refused.class,
+            refused.method,
+            refused.args().short().unwrap()
+        ),
+        (20, 40, 406)
+    );
+    requester.send(2, Writer::method(20, 41)).await;
+    requester.channel(3).await;
+    let ok = consume_replies(&mut requester, 3, true).await;
+    assert_eq!((ok.class, ok.method), (60, 21));
+    requester.confirms(3).await;
+    requester.publish_confirmed(3, "rpc", b"2+2", ask).await;
+
+    // The server reads the request: its reply_to names the requester's queue, and the reply goes there by name.
+    let (tag, _, properties, body) = server.get(1, "rpc").await.expect("the request");
+    assert_eq!(body, b"2+2");
+    let reply_to = properties.reply_to.clone().unwrap();
+    assert!(reply_to.starts_with("amq.rabbitmq.reply-to."), "{reply_to}");
+    let mut ack = Writer::method(60, 80);
+    ack.longlong(tag).bit(false);
+    server.send(1, ack).await;
+    let answer = Properties {
+        correlation_id: properties.correlation_id.clone(),
+        ..Properties::default()
+    };
+    server
+        .publish_confirmed(1, &reply_to, b"4", answer.clone())
+        .await;
+    let deliver = requester.method().await;
+    assert_eq!((deliver.class, deliver.method), (60, 60));
+    let mut args = deliver.args();
+    args.shortstr().unwrap();
+    args.longlong().unwrap();
+    args.bit().unwrap();
+    assert_eq!(args.shortstr().unwrap(), "");
+    assert_eq!(args.shortstr().unwrap(), reply_to);
+    let header = ContentHeader::decode(&requester.frame().await.unwrap().payload).unwrap();
+    assert_eq!(header.properties.correlation_id.as_deref(), Some("c-1"));
+    assert_eq!(requester.frame().await.unwrap().payload, b"4");
+
+    // The requester leaves: its queue goes with the connection, and a late reply is confirmed and dropped.
+    let mut close = Writer::method(10, 50);
+    close.short(200).shortstr("bye").short(0).short(0);
+    requester.send(0, close).await;
+    let close_ok = requester.method().await;
+    assert_eq!((close_ok.class, close_ok.method), (10, 51));
+    server
+        .publish_confirmed(1, &reply_to, b"late", answer)
+        .await;
+    let queues: Value = node
+        .client_get("/topics?limit=100")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        !queues["items"].as_array().unwrap().iter().any(|t| t["name"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("amq_gen")),
+        "{queues}"
+    );
 }

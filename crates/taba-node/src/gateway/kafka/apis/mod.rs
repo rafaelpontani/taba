@@ -5,11 +5,18 @@
 //!
 //! * [`meta`]: `ApiVersions`, `Metadata`, `FindCoordinator`, `InitProducerId` and the SASL requests.
 //! * [`produce`]: the `Produce` request.
-//! * [`fetch`]: `Fetch` and `ListOffsets`.
+//! * [`fetch`]: `Fetch`, `ListOffsets` and `OffsetForLeaderEpoch`.
 //! * [`group`]: `JoinGroup`, `SyncGroup`, `Heartbeat`, `LeaveGroup`, `OffsetCommit` and `OffsetFetch`.
+//! * [`coordinated`]: the same requests for a group whose protocol type is not `consumer` (Kafka Connect, Schema
+//!   Registry).
 //! * [`admin`]: `CreateTopics`, `DeleteTopics` and `CreatePartitions`.
+//! * [`configs`]: `DescribeConfigs`, `AlterConfigs` and `IncrementalAlterConfigs`.
+//! * [`describe`]: `ListGroups` and `DescribeGroups`.
 
 pub mod admin;
+pub mod configs;
+pub mod coordinated;
+pub mod describe;
 pub mod fetch;
 pub mod group;
 pub mod meta;
@@ -33,13 +40,19 @@ pub mod key {
     pub const HEARTBEAT: i16 = 12;
     pub const LEAVE_GROUP: i16 = 13;
     pub const SYNC_GROUP: i16 = 14;
+    pub const DESCRIBE_GROUPS: i16 = 15;
+    pub const LIST_GROUPS: i16 = 16;
     pub const SASL_HANDSHAKE: i16 = 17;
     pub const API_VERSIONS: i16 = 18;
     pub const CREATE_TOPICS: i16 = 19;
     pub const DELETE_TOPICS: i16 = 20;
     pub const INIT_PRODUCER_ID: i16 = 22;
+    pub const OFFSET_FOR_LEADER_EPOCH: i16 = 23;
+    pub const DESCRIBE_CONFIGS: i16 = 32;
+    pub const ALTER_CONFIGS: i16 = 33;
     pub const SASL_AUTHENTICATE: i16 = 36;
     pub const CREATE_PARTITIONS: i16 = 37;
+    pub const INCREMENTAL_ALTER_CONFIGS: i16 = 44;
 }
 
 /// Each API the gateway answers, with its lowest and highest version.
@@ -55,13 +68,19 @@ pub const SUPPORTED: &[(i16, i16, i16)] = &[
     (key::HEARTBEAT, 0, 3),
     (key::LEAVE_GROUP, 0, 3),
     (key::SYNC_GROUP, 0, 3),
+    (key::DESCRIBE_GROUPS, 0, 4),
+    (key::LIST_GROUPS, 0, 2),
     (key::SASL_HANDSHAKE, 1, 1),
     (key::API_VERSIONS, 0, 3),
     (key::CREATE_TOPICS, 0, 4),
     (key::DELETE_TOPICS, 0, 3),
     (key::INIT_PRODUCER_ID, 0, 1),
+    (key::OFFSET_FOR_LEADER_EPOCH, 0, 3),
+    (key::DESCRIBE_CONFIGS, 0, 3),
+    (key::ALTER_CONFIGS, 0, 1),
     (key::SASL_AUTHENTICATE, 0, 1),
     (key::CREATE_PARTITIONS, 0, 1),
+    (key::INCREMENTAL_ALTER_CONFIGS, 0, 0),
 ];
 
 /// Whether the gateway answers this version of this API.
@@ -112,6 +131,12 @@ pub async fn handle(ctx: &Ctx<'_>, body: &[u8]) -> Result<Option<Vec<u8>>, Codec
         key::CREATE_TOPICS => admin::create_topics(ctx, body).await?,
         key::DELETE_TOPICS => admin::delete_topics(ctx, body).await?,
         key::CREATE_PARTITIONS => admin::create_partitions(ctx, body).await?,
+        key::LIST_GROUPS => describe::list_groups(ctx, body).await?,
+        key::DESCRIBE_GROUPS => describe::describe_groups(ctx, body).await?,
+        key::DESCRIBE_CONFIGS => configs::describe_configs(ctx, body).await?,
+        key::ALTER_CONFIGS => configs::alter_configs(ctx, body).await?,
+        key::INCREMENTAL_ALTER_CONFIGS => configs::incremental_alter_configs(ctx, body).await?,
+        key::OFFSET_FOR_LEADER_EPOCH => fetch::offset_for_leader_epoch(ctx, body).await?,
         _ => return Err(CodecError::Invalid("api key")),
     };
     Ok(Some(response))

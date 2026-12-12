@@ -115,6 +115,7 @@ fn wait_of(call: &StreamCall) -> Duration {
     match call {
         StreamCall::Read(request) => Duration::from_millis(request.wait_ms),
         StreamCall::GroupRead(request) => Duration::from_millis(request.wait_ms),
+        StreamCall::Coordinate(request) => request.wait(),
         _ => Duration::ZERO,
     }
 }

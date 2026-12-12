@@ -2,7 +2,8 @@
 # six languages (C#, Java, Rust, Go, Python, Node.js; a current and an older version where both are in use) against one
 # Taba node built from this commit with gateway.amqp on, then each language reading what the previous one sent.
 # The same reference scenarios (scenarios/amqp/reference/) also run on the real RabbitMQ, in every pinned version: that
-# is what shows that the tests are right. Called by ci.yml (pull requests to release). Publishes nothing.
+# is what shows that the tests are right. The Kafka jobs also run Kafka Connect and Schema Registry against each target
+# (ecosystem.sh). Called by ci.yml (pull requests to release). Publishes nothing.
 name: Broker gateway contract tests
 
 on:
@@ -100,6 +101,11 @@ jobs:
         env:
           TABA_M2_DIR: ${{ runner.temp }}/m2
         run: connectors/gateway-contract-broker/run.sh --protocol kafka --target reference
+      # Kafka Connect (distributed) and Schema Registry with Apache Kafka 4.1 as their only Kafka (D351): proves the
+      # checks of ecosystem.sh right.
+      - name: Kafka Connect and Schema Registry (Apache Kafka)
+        if: ${{ !cancelled() }}
+        run: connectors/gateway-contract-broker/ecosystem.sh --target reference
       # Saved even when the job fails, so the next run does not download everything again from a Maven Central
       # that answers 429 (KI-040): a failed run saves under a partial key, which the next run restores and
       # completes; only a run that passes saves the exact key, which is then never saved again.
@@ -131,6 +137,10 @@ jobs:
         env:
           TABA_M2_DIR: ${{ runner.temp }}/m2
         run: connectors/gateway-contract-broker/run.sh --protocol kafka
+      # The same Connect and Schema Registry checks with the Kafka gateway of a Taba node as their only Kafka (D351).
+      - name: Kafka Connect and Schema Registry (native ecosystem against the gateway)
+        if: ${{ !cancelled() }}
+        run: connectors/gateway-contract-broker/ecosystem.sh
       # Saved even when the job fails, so the next run does not download everything again from a Maven Central
       # that answers 429 (KI-040): a failed run saves under a partial key, which the next run restores and
       # completes; only a run that passes saves the exact key, which is then never saved again.
