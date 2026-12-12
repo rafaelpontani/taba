@@ -437,7 +437,7 @@ O lote que o client escreveu é conferido (CRC-32C, tamanhos) e guardado como ch
 
 ### Limites conhecidos do gateway Kafka
 
-Os que têm tarefa estão no [roadmap](32-roadmap.md#gateways); os outros estão no marco 8 do roadmap:
+Os que têm tarefa (um código) estão no [roadmap](32-roadmap.md#gateways); os outros são limites aceitos:
 
 - Um heartbeat por outro nó é um rebalanceamento (PRB-144), e um commit de um membro Kafka encerra as concessões dos membros nativos do mesmo grupo naquela partição (PRB-146).
 - `DescribeCluster` e `DeleteRecords` não são atendidas (PRB-145), e não há sessões de fetch nem versões flexíveis (PRB-143).

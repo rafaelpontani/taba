@@ -1,230 +1,658 @@
 ---
 título: Roadmap
-resumo: O que já está pronto (a versão 0.1) e o que vem a seguir, em marcos — versionamento do contrato de cliente, demais conectores, publicação, Kubernetes, operação, desempenho, os recursos mais usados do RabbitMQ e do Kafka — e as tarefas abertas de cada área, cada uma com o seu código.
+resumo: "O que falta fazer, em duas partes: o que tem data de lançamento e o que é vontade, ainda sem data. Cada item tem código, título, dificuldade e valor estimados de 0 a 10 e o objetivo em poucas linhas."
 tipo: referência
 status: parcial
-verificado-em: 2026-12-11
+verificado-em: 2026-12-12
 fontes: [connectors/README.md, doc/pt-BR/30-decisoes.md]
 ---
 
 # Roadmap
 
-> Este é o **plano de próximos passos**, só com o que está **aberto** (o feito está resumido em "Onde estamos"). Cada tarefa tem um código (`PRB-…` para um problema ou limite com proposta, `D…` para uma escolha de desenho ainda por fazer), que os documentos técnicos citam; o que já foi decidido está em [30-decisoes.md](30-decisoes.md). Regra do projeto: uma tarefa concluída sai daqui no mesmo commit, e o que ela decidiu vai para o 30 e para o documento técnico; um limite que fica é escrito no documento técnico da funcionalidade. O código nunca é reaproveitado.
+> Só o que **falta**. O que já foi feito e decidido está em [30-decisoes.md](30-decisoes.md), e o que cada versão trouxe em [54-novidades.md](54-novidades.md).
+>
+> - **Código:** `PRB-…` para um problema ou limite com proposta, `D…` para uma escolha de desenho ainda por fazer. Os documentos técnicos citam esses códigos, e um código nunca é reaproveitado.
+> - **Dificuldade** (0 a 10): 2 são dias num módulo, 5 são uma a duas semanas com os testes de contrato, 8 são semanas no motor ou no cluster, 10 são meses e um subsistema novo.
+> - **Valor** (0 a 10): o quanto o item pesa para quem usa ou contrata o Taba (10: sem ele a maioria não adota). As duas notas são estimativas e mudam com o que aprendermos.
+> - Um item começa com um plano em `doc/plans/` na sua branch de trabalho. Quando termina, sai daqui no mesmo commit, e o que ele decidiu vai para o 30 e para o documento técnico.
 
-## Onde estamos: a versão 0.1
+## Ordem sugerida
 
-A **0.1 fecha** quando uma pessoa sobe um cluster de três nós com um comando, usa a API pelo `taba-cli` num terminal e por um aplicativo de console em C#. Os cinco primeiros passos a fecharam (um sexto, o contrato OpenAPI, veio depois); todos estão **feitos**:
+Todos os itens sem data, do maior valor para o menor; no empate, o mais fácil primeiro. Um item que depende de outro vem logo depois dele (coluna "Depois de"). É uma sugestão: a ordem real é decidida quando um item ganha data.
 
-| Passo | Estado |
-|---|---|
-| 1 — `taba-cli`, o primeiro conector (comandos, perfis, TUI, imagem Docker, binários para 6 plataformas) | ✅ |
-| 2 — Docker e Compose (`Dockerfile`, `docker-compose.yml` de três nós, HAProxy de exemplo, `taba init`) | ✅ |
-| 3 — Conector C# (nove operações, `subscribe`, injeção de dependência, testes unitários e de integração) | ✅ |
-| 4 — Exemplo de console em C# (`examples/csharp-console/`) | ✅ |
-| 5 — Validação de ponta a ponta (`docker/validate.sh`: cluster, `taba-cli`, queda e volta de nós, sem perda de mensagem) | ✅ |
-| 6 — Contrato OpenAPI (APIs de cliente e de monitoramento), gerado das rotas, servido por cada nó com uma interface em `/docs` e publicado em `openapi/` | ✅ |
-
-Também está pronto o **servidor** inteiro (nó, cluster, FIFO, volátil, distribuidor, tokens, mTLS, observabilidade) e o **CI/CD** com versionamento automático ([27-ci-cd.md](27-ci-cd.md)).
-
-> ⚠️ **Ressalvas** (achadas ao documentar): perder **dois nós seguidos** trava o cluster (a exclusão forçada do marco 4 é a saída); o `scope=cluster` das métricas de tópico da API de operação não agrega entre nós (a agregação do marco 4).
-
-## Marcos
-
-A ordem é uma **proposta**; os marcos 1 e 2 não dependem um do outro.
-
-### Marco 1 — Contrato da API de cliente
-
-| Item | Detalhe | Fecha |
-|---|---|---|
-| **Política de versionamento nos caminhos** ⬜ | Os documentos OpenAPI existem ([15](15-api-visao-geral.md)); falta decidir a política do prefixo (hoje não há `/v1`) **antes** de os outros conectores fixarem os caminhos | RF-22 |
-| **Suíte de conformidade** 🟡 | `connectors/contract/` ✅: os cenários (`core.scn` e os entre linguagens), os drivers dos oito conectores e um Taba de um nó no Docker ([21-conectores.md](21-conectores.md#os-testes-de-contrato), D183). Faltam ⬜: as fixtures (pares requisição/resposta) e os documentos de teste do leitor de JSON | UC-CNT (nível `K`) |
-
-### Marco 2 — Os demais conectores
-
-Em fases ([21-conectores.md](21-conectores.md)); as fases 2, 3 e 4 **não dependem entre si**, só da 1:
-
-| Fase | Linguagens | Observação |
-|---|---|---|
-| 1 — Referência | **Python** (a mais legível) e **Java** (a base mais antiga) ✅ | Estressam o desenho nas duas pontas. Prontos (D68.2) com os testes de contrato (D183); publicados no PyPI (D230) e no Maven Central (D242) |
-| 2 — Núcleo C | **C** (`libtaba`) e **C++** (cabeçalho C++03 sobre a `libtaba`) ⏸ | Adiado, sem data (D68.4); veja "Fora do escopo (por enquanto)" |
-| 3 — Plataformas | **Node.js** ✅ e **Go** ✅ | Node.js pronto (D68.2); Go pronto (D68.3) |
-| 4 — Restantes | **PHP** ✅ e **Ruby** ✅; no **Rust**, a forma `async` | PHP e Ruby prontos (D68.3); falta a publicação (PRB-079) |
-| 5 — Integração | Os cenários passam em **todos** contra o Taba real ✅ (`connectors/contract/run.sh`, D183); exemplos de uso preenchem a tabela do README ⬜ | Depende do marco 1 |
-
-Ao retomar a fase 2: confirmar as versões-base que a regra de [21-conectores.md](21-conectores.md) dá para o C (C89 com `libcurl` 7.34) e o C++ (C++03), e fechar no protótipo a do Rust `async` (1.70 é uma estimativa) (D68).
-
-### Marco 3 — Publicação
-
-| Item | Detalhe |
-|---|---|
-| Pacotes 🟡 (PRB-079) | nuget.org (`Taba.*`), crates.io (`taba-client`, `taba-cli`) npm (`taba-client`, D229), PyPI (`taba-client`, D230) e RubyGems (`taba-client`, D232) automatizados no `release.yml` por Trusted Publishing, o Maven Central (`io.github.rafaelpontani:taba-client`, D242) por um token e uma assinatura GPG, e o módulo Go por uma tag `connectors/go/vX.Y.Z` (D231), ligados pelas variáveis `PUBLISH_CRATES`, `NUGET_USER`, `CONNECTOR_NPM`, `CONNECTOR_PYPI`, `CONNECTOR_RUBYGEMS`, `CONNECTOR_MAVEN` e `CONNECTOR_GO` ([27-ci-cd.md](27-ci-cd.md#publicação-e-metadados)); falta o Packagist (PHP, `taba/client`): um repositório espelho somente leitura com o `composer.json` na raiz, feito por `git subtree split` a cada Release, e o pacote com a versão da Release, como os outros (D70.1, D70.2); criar o espelho e o pacote é do dono; enquanto isso os arquivos são anexados à Release (D70.3). **Não podem ser apagados** |
-| Imagens ✅ | Docker Hub e GHCR, com o mesmo digest em todas as tags ([27-ci-cd.md](27-ci-cd.md#tags-docker-e-tags-flutuantes)) |
-| Repositório público ⬜ | Hoje privado; a publicação definitiva é uma decisão do dono |
-
-### Marco 4 — Operação em produção
-
-| Item | Detalhe | Fecha |
-|---|---|---|
-| **Kubernetes** 🟡 | Chart Helm pronto, testado em kind ([34-chart-helm.md](34-chart-helm.md)) e publicado como OCI no GHCR a cada versão ([27-ci-cd.md](27-ci-cd.md)); falta a validação em um cluster de verdade (sondas, parada com drain, `Service` interno da porta do cluster) | RNF-10 |
-| **Backup e restauração** 🟡 | ✅ Feito: backup opcional em S3 (segmentos, diário, definições, batimento, restauração, evicção, flush, parada do cluster; [33-backup-s3.md](33-backup-s3.md)). ⬜ Falta: compactar o diário com um *snapshot* periódico por tópico (PRB-053), recuperar mais cedo os segmentos de um primário que deixou de sê-lo, calculando a vida pelos rodapés e diários (PRB-054), restaurar por tópico em paralelo, filtrando pelo anel na leitura (PRB-055), gravar a lápide e a revogação num `outbox` durável para não ressuscitar definições removidas com o gestor fora do ar (PRB-056), um índice leve de ids por segmento para a busca depois de uma exclusão por morte e para a varredura na partida, que hoje leem todo o bucket do tópico (PRB-057, PRB-065), validar contra um MinIO e um AWS S3 reais (o SeaweedFS já é validado pelo `docker/validate.sh` e pelos testes `uc-05` e `uc-06` do chart; o teste de integração do cliente S3 usa um S3 de mentira em HTTP) e medir a latência de publicação com e sem S3 | Descoberta J |
-| **Benchmarks** 🟡 | ✅ Feito: o script comparativo local `bench/run.sh` (OMB em Docker contra Kafka, Redpanda, RabbitMQ e NATS JetStream; [38-benchmarks.md](38-benchmarks.md)). ⬜ Falta: uma rodada `standard` publicada, a medição do cluster de três nós e o benchmark de regressão no CI | RNF-02 |
-
-### Marco 5 — Desempenho e custo por mensagem
-
-A meta é o dobro da vazão dos brokers da mesma classe (RabbitMQ, NATS) na mesma máquina, com o Kafka só como referência (D195); medido com `bench/run.sh` ([38-benchmarks.md](38-benchmarks.md)). Cada item é medido antes e depois:
-
-| Código | Tarefa |
-|---|---|
-| **PRB-087** | Em três nós o Taba consome 1,8 vez o RabbitMQ (meta: 2 vezes; em um nó já chega). Perfilar a CPU por mensagem num nó de um cluster; baratear a entrega (escolher, aplicar e contar um `GET` numa só tomada do tópico; o log de mensagens excluídas sem índice aleatório por linha); depois os workloads `backlog-1kb` e `failover-1kb` contra o RabbitMQ, e o NATS numa máquina cujo disco faça um fsync barato |
-| **PRB-082** | Num nó saturado, o `consume` e o `ack` esperam atrás das publicações (cada mensagem custa três requisições HTTP, um `ack` por mensagem). Medir, uma por vez: um `ack` de várias mensagens numa requisição (aditivo), a publicação em lote, e a precedência do `consume`/`ack` sobre as publicações quando o nó satura (`bench/run.sh --systems taba --workloads simple-1kb`) |
-| **PRB-086** | Uma mensagem de 1 KB custa de 900 a 1 060 bytes além do corpo (`tests/memory_cost.rs`), e o `memory.limit` conta só o corpo. Uma cópia só do id compartilhada pelos mapas, o tipo de conteúdo internado, os campos pouco usados do `MessageMeta` fora do registro quente, um mapa com as folhas mais cheias; o `memory.limit` contar o custo inteiro; rodar de novo o perfil `consume` (backlog de um milhão de mensagens) |
-| **PRB-083** | As chamadas entre nós que não são operações sobre mensagens ainda são JSON (repasse de chamadas, listas de sincronização, recuperação e restauração em NDJSON com base64, rotas de controle, o canal). Passá-las a protobuf (decidido, D186), primeiro as listas, por último o canal |
-| **PRB-091** | Numa máquina pequena, três nós na taxa máxima levam o host ao limite e a máquina virtual do Docker para por um segundo. Deixar núcleos para o host no plano do `bench/run.sh` (no máximo os núcleos físicos menos um, ou um aviso); achar a rajada de escritas por volta de 140 s (suspeito: o checkpoint do WAL do banco do tópico) |
-| **PRB-019** | Rebaixar a mensagem do meio (`nth(len/2)`) e conferir as prontas quando o `maxDeliveries` muda varrem a memória do tópico, com a trava presa: uma estrutura ordenada com posição |
-| **PRB-025** | `diskBytes` soma os corpos com uma consulta por tópico a cada leitura de `/metrics/topics*` (e a cada raspagem no modo `by-tags` e `per-topic`): a soma em memória por tópico, atualizada na escrita e na remoção; depois `taba.storage.disk.usage` |
-| **PRB-039** | A listagem de ids de um bloco varre o mapa em memória do tópico inteiro a cada trecho: um índice por posição em memória |
-| **PRB-093** | Uma mensagem atrasada conta como em processamento até ser liberada (pesa na entrega justa e some de `visibleMessages`): contá-la à parte no índice e nas estatísticas, como o `ApproximateNumberOfMessagesDelayed` do SQS, quando uma carga real publicar muitas atrasadas |
-
-### Marco 6 — Documentação e repositório
-
-| Item | Detalhe |
-|---|---|
-| **Idioma da raiz** ✅ | `README.md` e `AGENTS.md` em **en-US**, apontando para `doc/README.md` (que lista a documentação de cada idioma) |
-| **`uc_coverage` lendo os catálogos novos** ✅ | Lê os cartões de `26a`/`26b` |
-| **Gerador dos catálogos** ⬜ (E) | Os catálogos de casos de uso (26a/26b) e as decisões (30) são mantidos à mão, e o placar só muda quando alguém o atualiza: um gerador que leia os cartões e as linhas `/// UC:` e regenere os dois catálogos nas duas línguas |
-| **Casos de uso dos tutoriais** ⬜ (PRB-124) | Os programas dos tutoriais 47 a 51 rodam contra um nó, mas nenhum cartão os descreve: um cartão por tutorial, numa área nova, citado por uma linha do `connectors/examples/run.sh`, com o `uc_coverage` lendo os `.sh` de `connectors/examples/` |
-| **VitePress sem `overrides`** ⬜ (PRB-125) | O site força o Vite 6.4.6 sob o VitePress 1.6.4 (o Vite 5 tem avisos abertos): tirar o `overrides` quando sair um VitePress 2 final e conferir no navegador o build, a troca de idioma e as abas de código |
-| **Diagramas desta documentação** ✅ | Os 31 pontos estão desenhados (índice em [24-convencoes.md](24-convencoes.md#índice-dos-diagramas)); a fonte é o JSON do Archify |
-| **Verificação automática** ⬜ (F) | O `verificar.mjs` só conhece `doc/pt-BR/` (rotas, chaves e códigos citados só no texto en-US não são conferidos): rodá-lo por idioma e pôr os dois verificadores num job de PR ([27-ci-cd.md](27-ci-cd.md)) |
-| **Job de integração no CI** 🟡 | Os testes de contrato dos conectores rodam no `ci.yml` em todo pull request para `release` ✅; o `validate.sh` roda no `release.yml` antes da tag de cada versão (D365) ✅; `connectors/csharp/scripts/integration.sh` continua só à mão ⬜ |
-| **Traduções** 🟡 | ✅ `doc/en-US/` espelha `doc/pt-BR/`. ⬜ Outras pastas de idioma ao lado delas; toda mudança vale para todas ([24-convencoes.md](24-convencoes.md#documentação-em-vários-idiomas)) |
-
-### Marco 7 — Tópicos do tipo stream
-
-O tipo stream ([53-streams.md](53-streams.md), D287 a D309). As fases 1 a 5 estão feitas no servidor ✅: o log das partições em disco, publicação e leitura por offset num nó e por um distribuidor, réplica por fetch com o quórum, o anel (entradas, drain, reinício) e os grupos de consumidores. As fases 6 a 9 estão feitas ✅: os conectores Rust e C# e as ferramentas, o gateway Kafka ([39-gateway.md](39-gateway.md#kafka), D321 a D325) e as filas stream do RabbitMQ ([39-gateway.md](39-gateway.md#filas-do-tipo-stream), D326). O que falta, em ordem:
-
-| Fase | Detalhe | Fecha |
-|---|---|---|
-| 6 — Conectores e ferramentas ✅ | Conectores Rust e C# (D294), `taba-cli`, Terraform, Pulumi, o chart Helm e o `validate.sh` | — |
-| 7 — Gateway Kafka ✅ | O protocolo do Kafka numa porta do nó, com o contrato de seis linguagens rodado contra o Kafka 3.9 e 4.1 e contra o Taba; produzir num distribuidor continua aberto (D303, PRB-147) | — |
-| 8 — Streams do RabbitMQ ✅ | `x-queue-type: stream` no gateway AMQP (D302, D326), com o `streams.scn` no contrato das seis linguagens | PRB-148 |
-| 9 — Backup em S3 e camadas ✅ | Os streams no backup, o armazenamento em camadas e a compactação por chave (D327 a D330) | PRB-149, PRB-150, PRB-151, PRB-152 |
-| 10 — Benchmark final 🟡 | ✅ O OMB contra o gateway Kafka e contra o Kafka, com um e três nós ([38-benchmarks.md](38-benchmarks.md)). ⬜ O driver OMB do Taba em modo stream e as operações de stream nos outros seis conectores | PRB-131, PRB-135, PRB-136, PRB-137, PRB-155 |
-
-### Marco 8 — Os recursos mais usados do RabbitMQ e do Kafka
-
-O que uma aplicação escrita para o RabbitMQ ou o Kafka mais usa e os gateways ainda recusam ou não atendem ([39-gateway.md](39-gateway.md#diferenças-do-rabbitmq), [39-gateway.md](39-gateway.md#diferenças-do-kafka)), a partir de um levantamento de 2026-12-08 (RabbitMQ 4.3/4.4, Kafka 4.2). Não há pesquisa pública com o uso de cada recurso, então o **valor** é um julgamento a partir do que os frameworks e as ferramentas comuns pedem por padrão: **0 a 10** para quem usa ou contrata o Taba (10: sem ele a maioria das aplicações daquele protocolo não migra). A **dificuldade** é uma primeira estimativa: **baixa** (dias, um módulo), **média** (uma a duas semanas, alguns módulos e os testes de contrato), **alta** (semanas, o motor ou o cluster) ou **muito alta** (meses, um subsistema novo). Cada item vira um plano em `doc/plans/` na sua branch de trabalho antes de começar; a coluna "Código" é o identificador do item, e o que ainda está em aberto em cada um está [abaixo da tabela](#em-aberto-nos-itens-do-marco-8).
-
-| # | Item | Protocolo | Dificuldade | Valor | Plano | Código |
+| # | Código | Item | Área | Valor | Dificuldade | Depois de |
 |---|---|---|---|---|---|---|
-| 2 | **Guardar o lote comprimido** ⬜ | Kafka | Média | 4 | Um lote comprimido é descomprimido e guardado sem compressão (D349); guardá-lo comprimido e descomprimir só para a API JSON e a compactação, se o OMB com `compression.type=lz4` e `zstd` mostrar que o disco pesa mais que a CPU | D349.1 |
-| 3 | **`DescribeCluster` e `DeleteRecords`** 🟡 | Kafka | Média | 5 | ✅ `ListGroups`, `DescribeGroups`, `DescribeConfigs`, `AlterConfigs`, `IncrementalAlterConfigs` e `OffsetForLeaderEpoch` (D366). ⬜ `DescribeCluster` (só existe em versões flexíveis, depois do item 10) e `DeleteRecords` (um offset inicial lógico no motor, acima do primeiro segmento guardado) | PRB-145 |
-| 4 | **Retry atrasado com TTL e dead-letter** ⬜ | AMQP | Média | 8 | `x-message-ttl` abaixo de 60 s e o `expiration` por mensagem; uma mensagem expirada vai para a fila de dead-letter (`x-dead-letter-exchange` na expiração) em vez de ser apagada; o padrão clássico da "fila de espera" como cenário | D354 |
-| 7 | **Vários virtual hosts** ⬜ | AMQP | Média | 5 | Um vhost vira um prefixo dos nomes dos tópicos (`<vhost>.` com a regra dos [nomes](39-gateway.md#nomes)), e um token só alcança os vhosts que seus prefixos permitem; `/` continua sem prefixo | D360 |
-| 8 | **Limite de tamanho da fila** (`x-max-length`, `x-max-length-bytes`, `x-overflow`) ⬜ | AMQP | Média | 5 | A contagem da fila (aproximada num cluster) conferida na publicação: `reject-publish` recusa (`basic.nack`), `drop-head` remove a mais antiga; a tolerância da contagem escrita | D359 |
-| 9 | **SASL/SCRAM, OAUTHBEARER e mTLS** ⬜ | Kafka | Média | 4 | SCRAM-SHA-256/512 com chaves derivadas do token quando ele é criado (só tokens novos); mTLS ligando um certificado a um token; OAUTHBEARER junto com o OIDC (hoje fora do escopo) | D352 |
-| 10 | **Versões flexíveis e sessões de fetch** ⬜ | Kafka | Média | 5 | A codificação flexível (KIP-482) em toda API atendida e as sessões de fetch (KIP-227); pré-requisito do item 12 e proteção contra clientes que larguem as versões antigas | PRB-143 |
-| 11 | **Consumidor ativo único** ⬜ | AMQP | Alta | 5 | Uma concessão por fila no cluster: um consumidor recebe, os outros esperam e assumem quando ele sai | D358 |
-| 12 | **Share groups (KIP-932)** ⬜ | Kafka | Alta | 5 | `ShareGroupHeartbeat`, `ShareFetch` e `ShareAcknowledge` sobre um stream, com uma trava de aquisição por offset e a contagem de tentativas; depois do item 10 | D353 |
-| 13 | **Prioridade das mensagens** ⬜ | AMQP | Alta | 6 | `x-max-priority` até 32 níveis (como as quorum queues do RabbitMQ 4.3): o índice de entrega ordenado por prioridade e depois por idade, em cada dono; não em FIFO | D356 |
-| 14 | **MQTT 3.1.1 e 5.0** ⬜ | MQTT | Alta | 6 | Um gateway sobre a base do AMQP (D250): sessões, QoS 0 e 1, mensagens retidas, curingas sobre distribuidores | D362 |
-| 15 | **Transações e exactly-once** ⬜ | Kafka | Muito alta | 7 | Coordenador de transações, lotes de controle, `read_committed`, commit de offset transacional; Kafka Streams `exactly_once_v2`, Flink e Debezium no contrato | D350 (D295) |
-| 16 | **Shovel e federation** | AMQP | Muito alta | 3 | Depende de multi-região (fora do escopo, abaixo) | D361 |
+| 1 | D354 | Retry atrasado com TTL e dead-letter (AMQP) | Gateways | 8 | 6 |  |
+| 2 | PRB-087 | Consumo em três nós no dobro do RabbitMQ | Desempenho | 8 | 7 |  |
+| 3 | PRB-123 | Frameworks AMQP na suíte de contrato | Gateways | 7 | 4 |  |
+| 4 | PRB-170 | Chart Helm validado num cluster de verdade | Operação e infraestrutura como código | 7 | 4 |  |
+| 5 | PRB-150 | Operações de stream em todos os conectores | Streams | 7 | 5 |  |
+| 6 | PRB-082 | `consume` e `ack` sem fila atrás das publicações | Desempenho | 7 | 6 |  |
+| 7 | PRB-156 | Latência de stream em três nós pelo Kafka | Streams | 7 | 6 |  |
+| 8 | D350 | Transações e exactly-once (Kafka) | Gateways | 7 | 9 |  |
+| 9 | PRB-171 | Validar contra MinIO e AWS S3 | Backup em S3 | 6 | 3 |  |
+| 10 | PRB-166 | Política de versão nos caminhos da API | Conectores e contrato da API | 6 | 3 |  |
+| 11 | PRB-172 | Benchmark publicado, em um e em três nós | Desempenho | 6 | 4 |  |
+| 12 | PRB-056 | Lápide e revogação num `outbox` durável | Backup em S3 | 6 | 5 |  |
+| 13 | PRB-086 | Custo de memória por mensagem | Desempenho | 6 | 6 |  |
+| 14 | D356 | Prioridade das mensagens (AMQP) | Gateways | 6 | 7 |  |
+| 15 | D362 | Gateway MQTT 3.1.1 e 5.0 | Gateways | 6 | 8 |  |
+| 16 | PRB-162 | Mensagens no status dos gateways | Observabilidade e API | 5 | 3 |  |
+| 17 | PRB-079 | Conector PHP no Packagist | Conectores e contrato da API | 5 | 3 |  |
+| 18 | PRB-138 | Estatísticas próprias de stream | Streams | 5 | 4 |  |
+| 19 | D360 | Vários virtual hosts (AMQP) | Gateways | 5 | 5 |  |
+| 20 | D359 | Limite de tamanho da fila (AMQP) | Gateways | 5 | 5 |  |
+| 21 | PRB-152 | Não liderar abaixo do fim do bucket | Streams | 5 | 5 |  |
+| 22 | PRB-053 | Snapshot periódico do diário | Backup em S3 | 5 | 5 |  |
+| 23 | PRB-055 | Restauração paralela por tópico | Backup em S3 | 5 | 5 |  |
+| 24 | PRB-168 | Forma `async` do conector Rust | Conectores e contrato da API | 5 | 5 |  |
+| 25 | PRB-173 | Benchmark de regressão no CI | Testes, CI e segurança | 5 | 5 |  |
+| 26 | PRB-143 | Versões flexíveis e sessões de fetch (Kafka) | Gateways | 5 | 6 |  |
+| 27 | D353 | Share groups, KIP-932 (Kafka) | Gateways | 5 | 8 | PRB-143 |
+| 28 | PRB-145 | `DescribeCluster` e `DeleteRecords` (Kafka) | Gateways | 5 | 5 | PRB-143 |
+| 29 | PRB-144 | Heartbeat Kafka por qualquer nó | Gateways | 5 | 6 |  |
+| 30 | PRB-063 | Deduplicação da FIFO na liberação | Cluster e entrega | 5 | 6 |  |
+| 31 | PRB-064 | Partida a frio mais segura | Cluster e entrega | 5 | 6 |  |
+| 32 | D358 | Consumidor ativo único (AMQP) | Gateways | 5 | 7 |  |
+| 33 | PRB-083 | Chamadas entre nós em protobuf | Desempenho | 5 | 7 |  |
+| 34 | PRB-136 | Primário novo liderando enquanto copia | Streams | 5 | 7 |  |
+| 35 | PRB-112 | Capacidade do volume no Kubernetes | Operação e infraestrutura como código | 4 | 2 |  |
+| 36 | PRB-117 | Trocar o certificado do AMQPS sem reiniciar | Gateways | 4 | 3 |  |
+| 37 | PRB-121 | Calibrar os tetos do gateway AMQP | Gateways | 4 | 3 |  |
+| 38 | PRB-025 | `diskBytes` sem consulta por leitura | Desempenho | 4 | 3 |  |
+| 39 | PRB-066 | Grupos separados que se juntam sozinhos | Cluster e entrega | 4 | 3 |  |
+| 40 | PRB-050 | Mais variáveis `OTEL_*` | Observabilidade e API | 4 | 3 |  |
+| 41 | PRB-109 | Administração de tokens em todos os conectores | Conectores e contrato da API | 4 | 3 |  |
+| 42 | PRB-167 | Fixtures da suíte de conformidade | Conectores e contrato da API | 4 | 3 |  |
+| 43 | PRB-081 | Repetição segura com `ECONNRESET` | Conectores e contrato da API | 4 | 3 |  |
+| 44 | PRB-175 | Verificação da documentação por idioma no CI | Documentação | 4 | 3 |  |
+| 45 | PRB-155 | Modo stream no driver OMB | Streams | 4 | 4 |  |
+| 46 | PRB-131 | Limite de banda da cópia de um nó que entra | Streams | 4 | 4 |  |
+| 47 | D352 | SASL/SCRAM, OAUTHBEARER e mTLS (Kafka) | Gateways | 4 | 5 |  |
+| 48 | D349.1 | Guardar comprimido o lote Kafka | Gateways | 4 | 5 |  |
+| 49 | PRB-137 | Fetch entre nós em binário | Streams | 4 | 5 |  |
+| 50 | PRB-151 | Leitura do bucket por `Range` | Streams | 4 | 5 |  |
+| 51 | PRB-057, PRB-065 | Índice de ids por segmento | Backup em S3 | 4 | 5 |  |
+| 52 | PRB-147 | Produzir num distribuidor pelo Kafka | Gateways | 4 | 6 |  |
+| 53 | PRB-148 | Sessão de stream para consumidores AMQP | Gateways | 4 | 6 |  |
+| 54 | PRB-120 | Entregas AMQP como uso de fila volátil | Gateways | 3 | 2 |  |
+| 55 | PRB-071 | Permissão de cada rota no OpenAPI | Observabilidade e API | 3 | 2 |  |
+| 56 | D224 | Provider no Pulumi Registry | Operação e infraestrutura como código | 3 | 2 |  |
+| 57 | PRB-115 | Entregas AMQP no limite de taxa | Gateways | 3 | 3 |  |
+| 58 | PRB-039 | Listar os ids de um bloco sem varrer o tópico | Desempenho | 3 | 3 |  |
+| 59 | PRB-091 | Benchmark sem saturar o host | Desempenho | 3 | 3 |  |
+| 60 | PRB-130 | Medir a volta de um nó com o disco vazio | Streams | 3 | 3 |  |
+| 61 | PRB-139 | Limpar streams apagados com o nó fora | Streams | 3 | 3 |  |
+| 62 | PRB-101 | Renovação da invisibilidade no PHP | Conectores e contrato da API | 3 | 3 |  |
+| 63 | D223 | SDK Java do provider Pulumi | Operação e infraestrutura como código | 3 | 3 |  |
+| 64 | PRB-176 | Integração do conector C# no CI | Testes, CI e segurança | 3 | 3 |  |
+| 65 | PRB-146 | Commit Kafka sem encerrar concessões nativas | Gateways | 3 | 4 |  |
+| 66 | PRB-093 | Mensagens atrasadas contadas à parte | Desempenho | 3 | 4 |  |
+| 67 | PRB-135 | Equilíbrio dos primários com poucas partições | Streams | 3 | 4 |  |
+| 68 | PRB-024 | Taxas por grupo | Cluster e entrega | 3 | 4 |  |
+| 69 | PRB-102 | Timeout da chamada inteira no Ruby | Conectores e contrato da API | 3 | 4 |  |
+| 70 | PRB-110 | Provas do provider Pulumi | Operação e infraestrutura como código | 3 | 4 |  |
+| 71 | PRB-019 | Rebaixar e reconferir sem varrer o tópico | Desempenho | 3 | 5 |  |
+| 72 | PRB-149 | Compactar também no bucket | Streams | 3 | 5 |  |
+| 73 | PRB-054 | Recuperar antes os segmentos de um ex-primário | Backup em S3 | 3 | 5 |  |
+| 74 | PRB-080 | `asyncio` do Python sem threads | Conectores e contrato da API | 3 | 5 |  |
+| 75 | PRB-174 | Gerador dos catálogos | Documentação | 3 | 5 |  |
+| 76 | D361 | Shovel e federation (AMQP) | Gateways | 3 | 9 |  |
+| 77 | PRB-169 | Exemplos na tabela dos conectores | Conectores e contrato da API | 2 | 1 |  |
+| 78 | PRB-073 | Tirar a exceção do `cargo audit` | Testes, CI e segurança | 2 | 1 |  |
+| 79 | PRB-125 | VitePress sem `overrides` | Documentação | 2 | 1 |  |
+| 80 | PRB-157 | Início da fase medida do benchmark | Streams | 2 | 2 |  |
+| 81 | PRB-072 | Esquemas do backup e dos `signals` no OpenAPI | Observabilidade e API | 2 | 2 |  |
+| 82 | PRB-154 | Drivers AMQP sem espera fixa | Testes, CI e segurança | 2 | 2 |  |
+| 83 | PRB-124 | Casos de uso dos tutoriais | Documentação | 2 | 2 |  |
+| 84 | PRB-061 | Lembrar os nós que saíram por drain | Cluster e entrega | 2 | 3 |  |
+| 85 | PRB-177 | Outras línguas na documentação | Documentação | 2 | 6 |  |
 
-Ordem sugerida: 3 e 4 primeiro (o maior valor por esforço: o retry atrasado do RabbitMQ, que a maioria das aplicações usa, e o que ainda trava quem opera uma aplicação Kafka), depois o 2 e de 7 a 10, depois os itens que mudam o motor (11 a 15).
+## Com data de lançamento
 
-#### Em aberto nos itens do marco 8
+_Nada com data por enquanto._ Um item vem para cá quando ganha uma versão e uma data, e sai de "Sem data".
 
-- **2 (D349.1):** um lote comprimido no disco muda a compactação (ela reescreve registros) e as leituras JSON, que descomprimiriam a cada leitura.
-- **4 (D354):** o retry clássico é um ciclo de duas filas (trabalho → `reject` → espera, sem consumidor → o `x-message-ttl` vence → trabalho), e o alias de dead-letter do gateway não o atende: uma mensagem rejeitada vai para `{fila}-dead-letter`, que o alias só *lê* como a fila de espera, então ela nunca pega o TTL nem a dead-letter da fila de espera (não há dead-letter da dead-letter). Precisa de um movimento real para a fila de destino: um `deadLetterTarget` do tópico (o movimento com o mesmo `id` já cai nos mesmos nós, porque a posição vem do `id`), um `deadLetterOnExpiry` em que só o dono move a mensagem vencida, um `ttl` a partir de 1 s e o `expiration` por mensagem no motor (uma coluna nova no SQLite). Deixado fora do marco em 2026-12-11; até lá, `x-message-ttl` abaixo de 60 s e a dead-letter ao vencer continuam recusados.
-- **9 (D352):** SCRAM só para tokens criados depois (as chaves derivam do token na criação); OAUTHBEARER espera o OIDC.
-- **11 (D358):** como uma concessão por fila combina com a entrega de uma fila espalhada por vários donos.
-- **12 (D353):** as APIs de share só existem em versões flexíveis (item 10).
-- **13 (D356):** cada dono entrega primeiro a sua mensagem de maior prioridade, não a do cluster (a mesma aproximação da ordem de uma fila).
-- **15 (D350):** um plano só para ele; os produtores transacionais costumam comprimir (item 2).
-- **16 (D361):** decidido junto com a multi-região; até lá, um consumidor que republica em outro cluster faz o mesmo.
+## Sem data
 
-## Tarefas abertas por área
-
-O que não está num marco. Cada limite que a tarefa resolveria já está descrito no documento técnico da funcionalidade.
-
-### Cluster e entrega
-
-| Código | Tarefa |
-|---|---|
-| **PRB-061** | Um nó que saiu por drain só é listado e endereçável enquanto o nó que recebe se lembra dele (até 64, em memória): guardá-los no banco do nó, ou derivá-los da lista de parada e dos batimentos do S3, para poder devolvê-lo pela API depois de um reinício |
-| **PRB-063** | Deduplicação da FIFO na liberação ([07-cluster.md](07-cluster.md), seção 10.9): (a) ampliar `fifo.dedup.window` enquanto o cluster restaura, ou restaurar as vidas antes do fim da janela; (b) reconstruir a lista provisória a partir das mensagens acima da marca d'água quando um novo primário assume o grupo; (c) reter as publicações FIFO até a primeira consulta responder |
-| **PRB-064** | Partida a frio ([07-cluster.md](07-cluster.md), seção 10.5): (a) o desempate do reencontro de grupos quando dois nós partem sozinhos; (b) conferir o `last_seen` das vidas dos nós presentes antes de recuar a data do log de excluídos; (c) guardar as lápides por mais tempo que a ausência esperada de um nó |
-| **PRB-066** | Sondagem dos IPs antigos ([07-cluster.md](07-cluster.md), seção 10.11): continuar sondando num intervalo maior depois de `cluster.restore.probe.timeout`, para dois grupos que se encontram depois se juntarem sozinhos |
-| **PRB-024** | Taxas por grupo (`publishRate`, `consumeRate`, `ackRate` em `GroupStats`): uma janela só para os `stats.topics.top-groups` maiores grupos de cada tópico, recalculados na leitura de `/groups?top=N`, e as taxas ausentes nos demais (D92) |
-
-### Observabilidade e API
-
-| Código | Tarefa |
-|---|---|
-| **PRB-050** | A exportação OTLP lê só o essencial das variáveis `OTEL_*`: ler `OTEL_EXPORTER_OTLP_TIMEOUT` e `OTEL_EXPORTER_OTLP_COMPRESSION` no `config/otlp`, as variáveis por sinal nas métricas, e pôr `trace_id` e `span_id` no log JSON quando o span for amostrado |
-| **PRB-071** | A permissão de cada rota só está na descrição do OpenAPI: uma extensão `x-required-permission` em cada operação, com um teste que a confira com o `need()` de `http/auth` |
-| **PRB-072** | Os relatórios do backup em S3 e os `signals` do status de um nó são `object` sem campos no OpenAPI: uma `struct` (ou um gêmeo em `http/openapi/schemas.rs`) para cada um |
-| **PRB-162** | O status dos gateways não conta mensagens, só conexões e chamadas: contá-las onde o gancho de cada protocolo for barato e acrescentar `messagesIn`/`messagesOut` ao `GET /nodes/{nodeId}/gateways` |
-
-### Conectores e ferramentas
-
-| Código | Tarefa |
-|---|---|
-| **PRB-080** | O cliente `asyncio` do Python roda o transporte em threads de trabalho: medir com muitos long pollings concorrentes; se importar, um HTTP/1.1 próprio sobre os *streams* do `asyncio` |
-| **PRB-081** | Node.js e Python repetem uma chamada que falhou com `ECONNRESET` numa conexão do pool fechada pelo servidor, então uma publicação não-FIFO já aplicada poderia ser entregue duas vezes: medir a frequência; se importar, `Connection: close` nas publicações sem `deduplicationId`, ou repetir só verbos idempotentes |
-| **PRB-101** | O conector PHP não renova a invisibilidade enquanto um handler roda (uma thread só): uma renovação opcional por `pcntl_alarm` com `pcntl_async_signals` (PHP 7.1+, não no Windows) |
-| **PRB-102** | O `request_timeout` do Ruby limita cada espera pela resposta, não a chamada inteira: um HTTP/1.1 próprio sobre `TCPSocket`, como o conector Rust tem |
-| **PRB-109** | Só o conector Go administra tokens: as cinco chamadas de `/tokens` em todos os conectores e um cenário de contrato com a autenticação ligada, quando um segundo conector precisar |
-| **PRB-110** | Parte do provider Pulumi não é provada por um programa: um programa mínimo em .NET e em Go em `examples/`, um passo no `verify` que instala os pacotes publicados (npm, PyPI, NuGet) e roda `pulumi preview`, e os cenários num executor que o `uc_coverage` leia (UC-IAC-025, 026, 030 a 034) |
-| **D223** | O SDK Java do provider Pulumi, no primeiro pedido: `java` no `generate.sh` e no `package.sh`, um job de publicação no Maven Central (a conta e o namespace já existem, D242) e a configuração em [27-ci-cd.md](27-ci-cd.md#provider-pulumi) |
-| **D224** | A listagem no Pulumi Registry, depois da primeira versão final publicada e conferida: `docs/_index.md` e `docs/installation-configuration.md` no espelho e o pull request para o `pulumi/registry` |
-| **PRB-112** | Com `emptyDir`, o nó mede o disco da máquina, não o limite do volume: uma chave com a capacidade do volume (por exemplo `storage.capacity`), que o chart preencheria com o `sizeLimit` |
+O que queremos fazer e ainda não tem data, por área. Dentro de cada área, a ordem é a do valor.
 
 ### Gateways
 
-| Código | Tarefa |
-|---|---|
-| **PRB-115** | As entregas empurradas do AMQP (`basic.consume`) não contam no limite de taxa: contar cada entrega no balde do token, com o crédito esperando fichas |
-| **PRB-117** | O certificado do AMQPS é lido só na partida: observar os arquivos e trocar o acceptor |
-| **PRB-120** | As entregas de um consumidor AMQP não contam como uso de uma fila volátil: o núcleo de stream tocar a fila a cada retirada |
-| **PRB-121** | Os tetos de `gateway.amqp.*` são valores iniciais: medir com o sistema `taba-amqp` do benchmark e ajustar os padrões |
-| **PRB-123** | Os frameworks sobre os clients AMQP (Spring AMQP, MassTransit, Celery) fora da suíte de broker: `frameworks/amqp/` em `connectors/gateway-contract-broker`, um teste curto por framework, no RabbitMQ e no Taba |
-| **PRB-144** | Um heartbeat Kafka por outro nó é um rebalanceamento: guardar os membros Kafka no grupo do motor de streams (no primário da partição 0), para qualquer nó responder |
-| **PRB-146** | Um commit de um membro Kafka encerra as concessões dos membros nativos do mesmo grupo: uma rota de commit do motor que move o offset confirmado sem encerrar as concessões |
-| **PRB-147** | Um client Kafka não produz num distribuidor: mostrar um distribuidor cujos alvos são todos streams como um tópico com as partições de um alvo, e mandar o lote a cada alvo |
-| **PRB-148** | Cada consumidor AMQP de uma fila stream é um leitor próprio da API de cliente: uma sessão do motor de stream com entrega empurrada, como a das filas, e os registros contados no `queue.declare-ok` |
+#### D354 — Retry atrasado com TTL e dead-letter (AMQP)
+
+**Dificuldade:** 6/10 · **Valor:** 8/10
+
+Atender o padrão clássico de retry do RabbitMQ: `x-message-ttl` abaixo de 60 s, o `expiration` por mensagem e a mensagem vencida indo para a fila de dead-letter, em vez de ser apagada. Exige mover a mensagem de verdade para o destino (`deadLetterTarget`, `deadLetterOnExpiry`), porque o alias de dead-letter de hoje só lê.
+
+#### D350 — Transações e exactly-once (Kafka)
+
+**Dificuldade:** 9/10 · **Valor:** 7/10
+
+Coordenador de transações, lotes de controle, `read_committed` e commit de offset transacional, para o Kafka Streams com `exactly_once_v2`, o Flink e o Debezium rodarem sobre o Taba (D295). Pede um plano só para ele.
+
+#### PRB-123 — Frameworks AMQP na suíte de contrato
+
+**Dificuldade:** 4/10 · **Valor:** 7/10
+
+Provar que o Spring AMQP, o MassTransit e o Celery funcionam sobre o gateway: `frameworks/amqp/` em `connectors/gateway-contract-broker`, com um teste curto por framework, rodado no RabbitMQ e no Taba.
+
+#### D356 — Prioridade das mensagens (AMQP)
+
+**Dificuldade:** 7/10 · **Valor:** 6/10
+
+`x-max-priority` com até 32 níveis: em cada dono, o índice de entrega ordenado por prioridade e depois por idade. Cada dono entrega primeiro a sua mensagem de maior prioridade, não a do cluster. Não vale para FIFO.
+
+#### D362 — Gateway MQTT 3.1.1 e 5.0
+
+**Dificuldade:** 8/10 · **Valor:** 6/10
+
+Um gateway MQTT sobre a mesma base do AMQP (D250): sessões, QoS 0 e 1, mensagens retidas e curingas sobre distribuidores.
+
+#### PRB-145 — `DescribeCluster` e `DeleteRecords` (Kafka)
+
+**Dificuldade:** 5/10 · **Valor:** 5/10
+
+Fechar as APIs de administração que faltam. `DescribeCluster` só existe em versões flexíveis (depende do PRB-143). `DeleteRecords` pede um offset inicial lógico no motor, acima do primeiro segmento guardado.
+
+#### PRB-143 — Versões flexíveis e sessões de fetch (Kafka)
+
+**Dificuldade:** 6/10 · **Valor:** 5/10
+
+A codificação flexível (KIP-482) em toda API atendida e as sessões de fetch (KIP-227). É pré-requisito do PRB-145 e do D353, e protege contra clientes que larguem as versões antigas.
+
+#### D360 — Vários virtual hosts (AMQP)
+
+**Dificuldade:** 5/10 · **Valor:** 5/10
+
+Um vhost vira um prefixo dos nomes dos tópicos (`<vhost>.`, com a regra dos [nomes](39-gateway.md#nomes)), e um token só alcança os vhosts que os seus prefixos permitem. O vhost `/` continua sem prefixo.
+
+#### D359 — Limite de tamanho da fila (AMQP)
+
+**Dificuldade:** 5/10 · **Valor:** 5/10
+
+Atender `x-max-length`, `x-max-length-bytes` e `x-overflow`, conferindo a contagem da fila na publicação: `reject-publish` recusa com `basic.nack`, e `drop-head` remove a mais antiga. Num cluster a contagem é aproximada, e essa tolerância fica escrita.
+
+#### D358 — Consumidor ativo único (AMQP)
+
+**Dificuldade:** 7/10 · **Valor:** 5/10
+
+Uma concessão por fila no cluster: um consumidor recebe, os outros esperam e assumem quando ele sai. Falta definir como isso combina com uma fila espalhada por vários donos.
+
+#### D353 — Share groups, KIP-932 (Kafka)
+
+**Dificuldade:** 8/10 · **Valor:** 5/10
+
+`ShareGroupHeartbeat`, `ShareFetch` e `ShareAcknowledge` sobre um stream, com uma trava de aquisição por offset e a contagem de tentativas. Vem depois do PRB-143.
+
+#### PRB-144 — Heartbeat Kafka por qualquer nó
+
+**Dificuldade:** 6/10 · **Valor:** 5/10
+
+Hoje um heartbeat que chega por outro nó é um rebalanceamento. O objetivo é guardar os membros Kafka no grupo do motor de streams (no primário da partição 0), para qualquer nó responder.
+
+#### D352 — SASL/SCRAM, OAUTHBEARER e mTLS (Kafka)
+
+**Dificuldade:** 5/10 · **Valor:** 4/10
+
+SCRAM-SHA-256/512, com as chaves derivadas do token quando ele é criado (só tokens novos), e mTLS ligando um certificado a um token. O OAUTHBEARER espera o OIDC, hoje fora do escopo.
+
+#### D349.1 — Guardar comprimido o lote Kafka
+
+**Dificuldade:** 5/10 · **Valor:** 4/10
+
+Guardar o lote comprimido e descomprimir só para a API JSON e para a compactação. Só faz sentido se o OMB com `compression.type=lz4` e `zstd` mostrar que o disco pesa mais que a CPU (D349).
+
+#### PRB-147 — Produzir num distribuidor pelo Kafka
+
+**Dificuldade:** 6/10 · **Valor:** 4/10
+
+Mostrar ao client Kafka um distribuidor cujos alvos são todos streams como um tópico com as partições de um alvo, e mandar cada lote a todos os alvos (D303).
+
+#### PRB-148 — Sessão de stream para consumidores AMQP
+
+**Dificuldade:** 6/10 · **Valor:** 4/10
+
+Hoje cada consumidor AMQP de uma fila stream é um leitor próprio da API de cliente. O objetivo é uma sessão do motor de stream com entrega empurrada, como a das filas, e os registros contados no `queue.declare-ok`.
+
+#### PRB-117 — Trocar o certificado do AMQPS sem reiniciar
+
+**Dificuldade:** 3/10 · **Valor:** 4/10
+
+Observar os arquivos do certificado e trocar o acceptor quando eles mudam. Hoje o certificado só é lido na partida.
+
+#### PRB-121 — Calibrar os tetos do gateway AMQP
+
+**Dificuldade:** 3/10 · **Valor:** 4/10
+
+Medir com o sistema `taba-amqp` do benchmark e ajustar os padrões de `gateway.amqp.*`, que hoje são valores iniciais.
+
+#### PRB-115 — Entregas AMQP no limite de taxa
+
+**Dificuldade:** 3/10 · **Valor:** 3/10
+
+Contar cada entrega empurrada (`basic.consume`) no balde do token, com o crédito esperando fichas.
+
+#### PRB-120 — Entregas AMQP como uso de fila volátil
+
+**Dificuldade:** 2/10 · **Valor:** 3/10
+
+Fazer o núcleo de stream tocar a fila volátil a cada retirada, para que um consumidor AMQP conte como uso dela.
+
+#### PRB-146 — Commit Kafka sem encerrar concessões nativas
+
+**Dificuldade:** 4/10 · **Valor:** 3/10
+
+Uma rota de commit do motor que move o offset confirmado sem encerrar as concessões dos membros nativos do mesmo grupo.
+
+#### D361 — Shovel e federation (AMQP)
+
+**Dificuldade:** 9/10 · **Valor:** 3/10
+
+Decidido junto com a multi-região, que está fora do escopo. Até lá, um consumidor que republica em outro cluster faz o mesmo papel.
+
+### Desempenho
+
+A meta é o dobro da vazão dos brokers da mesma classe (RabbitMQ, NATS) na mesma máquina, com o Kafka só como referência (D195), medida com o `bench/run.sh` ([38-benchmarks.md](38-benchmarks.md)) antes e depois de cada item.
+
+#### PRB-087 — Consumo em três nós no dobro do RabbitMQ
+
+**Dificuldade:** 7/10 · **Valor:** 8/10
+
+Em três nós o Taba consome 1,8 vez o RabbitMQ; a meta é 2 vezes (num nó já chega). Perfilar a CPU por mensagem, baratear a entrega (escolher, aplicar e contar um `GET` numa só tomada do tópico) e depois medir `backlog-1kb` e `failover-1kb`.
+
+#### PRB-082 — `consume` e `ack` sem fila atrás das publicações
+
+**Dificuldade:** 6/10 · **Valor:** 7/10
+
+Num nó saturado, o consumo espera atrás das publicações. Medir, uma de cada vez: um `ack` de várias mensagens numa requisição, a publicação em lote e a precedência do `consume`/`ack` quando o nó satura.
+
+#### PRB-086 — Custo de memória por mensagem
+
+**Dificuldade:** 6/10 · **Valor:** 6/10
+
+Uma mensagem de 1 KB custa de 900 a 1 060 bytes além do corpo, e o `memory.limit` só conta o corpo. Encolher o registro em memória (o id compartilhado, os campos raros fora do registro quente) e fazer o `memory.limit` contar o custo inteiro.
+
+#### PRB-172 — Benchmark publicado, em um e em três nós
+
+**Dificuldade:** 4/10 · **Valor:** 6/10
+
+Uma rodada `standard` do `bench/run.sh` publicada em [38-benchmarks.md](38-benchmarks.md), com a medição do cluster de três nós contra os outros brokers.
+
+#### PRB-083 — Chamadas entre nós em protobuf
+
+**Dificuldade:** 7/10 · **Valor:** 5/10
+
+Passar a protobuf as chamadas entre nós que ainda são JSON (repasse, listas de sincronização, recuperação e restauração, rotas de controle, o canal), como decidido na D186: primeiro as listas, por último o canal.
+
+#### PRB-025 — `diskBytes` sem consulta por leitura
+
+**Dificuldade:** 3/10 · **Valor:** 4/10
+
+Manter em memória a soma dos corpos de cada tópico, atualizada na escrita e na remoção, em vez de uma consulta por tópico a cada leitura de `/metrics/topics*`. Depois, `taba.storage.disk.usage`.
+
+#### PRB-019 — Rebaixar e reconferir sem varrer o tópico
+
+**Dificuldade:** 5/10 · **Valor:** 3/10
+
+Uma estrutura ordenada com posição para que rebaixar a mensagem do meio e reconferir as prontas quando o `maxDeliveries` muda não varram a memória do tópico com a trava presa.
+
+#### PRB-039 — Listar os ids de um bloco sem varrer o tópico
+
+**Dificuldade:** 3/10 · **Valor:** 3/10
+
+Um índice por posição em memória, para a listagem de ids de um bloco não varrer o mapa do tópico inteiro a cada trecho.
+
+#### PRB-093 — Mensagens atrasadas contadas à parte
+
+**Dificuldade:** 4/10 · **Valor:** 3/10
+
+Contar as mensagens atrasadas à parte no índice e nas estatísticas (como o `ApproximateNumberOfMessagesDelayed` do SQS), para não pesarem na entrega justa nem sumirem de `visibleMessages`. Quando uma carga real publicar muitas delas.
+
+#### PRB-091 — Benchmark sem saturar o host
+
+**Dificuldade:** 3/10 · **Valor:** 3/10
+
+Deixar núcleos para o host no plano do `bench/run.sh` (no máximo os núcleos físicos menos um, ou um aviso) e achar a rajada de escritas por volta de 140 s (suspeito: o checkpoint do WAL).
 
 ### Streams
 
-| Código | Tarefa |
-|---|---|
-| **PRB-136** | Um primário novo copia antes de liderar, então as escritas das suas partições esperam a cópia (a D290 previa o dono anterior liderando até o novo alcançar). Decidir com o benchmark de uma entrada sob carga: um passo "líder até ficar pronto" por partição no anel, ou manter a cópia e torná-la rápida (PRB-130, PRB-131) |
-| **PRB-130** | Um nó que volta com o disco vazio copia de novo todas as partições que possui, ao mesmo tempo: um teste medido com um log de 1 GB do que trafega entre os nós |
-| **PRB-131** | A cópia de um nó que entra disputa disco e rede com os clientes: um limite de cópia (`stream.replica.catch-up.*`), medido com o benchmark |
-| **PRB-135** | Com poucas partições, um nó pode liderar mais que os outros: medir no benchmark e rever a escolha dos primários se for o gargalo |
-| **PRB-137** | O fetch entre nós trafega como JSON com base64: um corpo binário com os lotes como estão em disco |
-| **PRB-138** | `/stats/topics` e as métricas de tópico veem um stream como distribuidor: os contadores do stream (fim, confirmado, atraso dos grupos) e uma resposta própria na rota de grupos |
-| **PRB-139** | As pastas de um stream apagado com o nó fora ficam no disco dele: limpá-las na partida e um teste de partida a frio com streams em `tests/stream_cluster.rs` |
-| **PRB-149** | O bucket de um stream compactado guarda todas as versões: compactar também no bucket, reescrevendo os objetos antigos a partir dos segmentos compactados |
-| **PRB-151** | Uma leitura do bucket baixa o objeto inteiro e o nó guarda só os quatro últimos: leitura por `Range` com um índice pequeno por objeto, ou um cache com tamanho na configuração |
-| **PRB-152** | Uma partição escrita de novo com o S3 fora, depois de perdidas todas as cópias, fica abaixo do fim do bucket: guardar o fim do bucket no cluster e recusar liderar abaixo dele enquanto o S3 não responder |
-| **PRB-150**, **PRB-155** | As operações de stream (leitura por offset, grupos, `cleanupPolicy`, `localTtl`, `localMaxBytes`, tombstone pelo nome) nos conectores Java, Node.js, Python, Go, PHP e Ruby, no Terraform e no Pulumi, sobre `connectors/contract/scenarios/stream.scn`; depois o modo stream do driver em `connectors/omb` (marco 7, fase 10) |
-| **PRB-156** | A latência de um stream em três nós pelo gateway Kafka é alta (p50 121 ms contra 10 ms do Kafka a 10 000 msg/s), com causa não identificada: medir com `bench/profile.sh` num cluster e repetir com três rodadas antes de mudar algo |
-| **PRB-157** | O benchmark às vezes não registra o início da fase medida (`raw/<célula>.t0` vazio): ver em `bench_wait_measure_start` (`bench/lib.sh`) por que o marcador não é achado |
+#### PRB-150 — Operações de stream em todos os conectores
+
+**Dificuldade:** 5/10 · **Valor:** 7/10
+
+Leitura por offset, grupos, `cleanupPolicy`, `localTtl`, `localMaxBytes` e tombstone pelo nome nos conectores Java, Node.js, Python, Go, PHP e Ruby, no Terraform e no Pulumi, sobre `connectors/contract/scenarios/stream.scn`.
+
+#### PRB-156 — Latência de stream em três nós pelo Kafka
+
+**Dificuldade:** 6/10 · **Valor:** 7/10
+
+O p50 em três nós pelo gateway Kafka é de 121 ms, contra 10 ms do Kafka, a 10 000 msg/s, com causa não identificada. Medir com `bench/profile.sh` num cluster, com três rodadas, antes de mudar algo.
+
+#### PRB-136 — Primário novo liderando enquanto copia
+
+**Dificuldade:** 7/10 · **Valor:** 5/10
+
+Hoje um primário novo copia antes de liderar, e as escritas das suas partições esperam (a D290 previa o dono anterior liderando até o novo alcançar). Decidir pelo benchmark de uma entrada sob carga: um passo "líder até ficar pronto" no anel, ou uma cópia rápida (PRB-130, PRB-131).
+
+#### PRB-152 — Não liderar abaixo do fim do bucket
+
+**Dificuldade:** 5/10 · **Valor:** 5/10
+
+Guardar no cluster o fim de cada partição no bucket e recusar liderar abaixo dele enquanto o S3 não responder, para uma partição escrita de novo depois de perdidas todas as cópias não ficar atrás do backup.
+
+#### PRB-138 — Estatísticas próprias de stream
+
+**Dificuldade:** 4/10 · **Valor:** 5/10
+
+`/stats/topics` e as métricas de tópico mostrarem os contadores do stream (fim, confirmado, atraso dos grupos), e uma resposta própria na rota de grupos, em vez de tratar o stream como um distribuidor.
+
+#### PRB-155 — Modo stream no driver OMB
+
+**Dificuldade:** 4/10 · **Valor:** 4/10
+
+O modo stream no driver de `connectors/omb`, para comparar o Taba com o Kafka pela API nativa e não só pelo gateway.
+
+#### PRB-131 — Limite de banda da cópia de um nó que entra
+
+**Dificuldade:** 4/10 · **Valor:** 4/10
+
+Um limite de cópia (`stream.replica.catch-up.*`), medido com o benchmark, para a cópia de um nó que entra não disputar disco e rede com os clientes.
+
+#### PRB-137 — Fetch entre nós em binário
+
+**Dificuldade:** 5/10 · **Valor:** 4/10
+
+Trocar o JSON com base64 do fetch entre nós por um corpo binário com os lotes como estão em disco.
+
+#### PRB-151 — Leitura do bucket por `Range`
+
+**Dificuldade:** 5/10 · **Valor:** 4/10
+
+Ler do bucket só o trecho pedido (`Range` com um pequeno índice por objeto), ou um cache com o tamanho na configuração, em vez de baixar o objeto inteiro e guardar só os quatro últimos.
+
+#### PRB-130 — Medir a volta de um nó com o disco vazio
+
+**Dificuldade:** 3/10 · **Valor:** 3/10
+
+Um teste medido, com um log de 1 GB, do que trafega entre os nós quando um nó volta sem disco e copia todas as suas partições de uma vez.
+
+#### PRB-135 — Equilíbrio dos primários com poucas partições
+
+**Dificuldade:** 4/10 · **Valor:** 3/10
+
+Medir no benchmark se um nó que lidera mais partições que os outros vira gargalo e, se virar, rever a escolha dos primários.
+
+#### PRB-139 — Limpar streams apagados com o nó fora
+
+**Dificuldade:** 3/10 · **Valor:** 3/10
+
+Apagar na partida as pastas de um stream removido enquanto o nó estava fora, com um teste de partida a frio em `tests/stream_cluster.rs`.
+
+#### PRB-149 — Compactar também no bucket
+
+**Dificuldade:** 5/10 · **Valor:** 3/10
+
+Reescrever os objetos antigos do bucket a partir dos segmentos compactados, para um stream compactado não guardar todas as versões no S3.
+
+#### PRB-157 — Início da fase medida do benchmark
+
+**Dificuldade:** 2/10 · **Valor:** 2/10
+
+Descobrir por que o `bench_wait_measure_start` (`bench/lib.sh`) às vezes não acha o marcador e deixa `raw/<célula>.t0` vazio.
+
+### Backup em S3
+
+#### PRB-056 — Lápide e revogação num `outbox` durável
+
+**Dificuldade:** 5/10 · **Valor:** 6/10
+
+Gravar a lápide e a revogação num `outbox` durável, para que uma definição removida com o gestor fora do ar não volte numa restauração.
+
+#### PRB-171 — Validar contra MinIO e AWS S3
+
+**Dificuldade:** 3/10 · **Valor:** 6/10
+
+Rodar o backup e a restauração contra um MinIO e um AWS S3 reais (hoje só o SeaweedFS é validado) e medir a latência de publicação com e sem S3.
+
+#### PRB-053 — Snapshot periódico do diário
+
+**Dificuldade:** 5/10 · **Valor:** 5/10
+
+Compactar o diário de cada tópico com um *snapshot* periódico, para a restauração não reler o histórico inteiro.
+
+#### PRB-055 — Restauração paralela por tópico
+
+**Dificuldade:** 5/10 · **Valor:** 5/10
+
+Restaurar os tópicos em paralelo, filtrando pelo anel já na leitura, para reduzir o tempo de volta de um cluster.
+
+#### PRB-057, PRB-065 — Índice de ids por segmento
+
+**Dificuldade:** 5/10 · **Valor:** 4/10
+
+Um índice leve de ids por segmento no bucket, para a busca depois de uma exclusão por morte e a varredura na partida não lerem todo o bucket do tópico.
+
+#### PRB-054 — Recuperar antes os segmentos de um ex-primário
+
+**Dificuldade:** 5/10 · **Valor:** 3/10
+
+Calcular a vida dos segmentos de um primário que deixou de sê-lo pelos rodapés e diários, para recuperá-los antes do `ttl`.
+
+### Cluster e entrega
+
+#### PRB-063 — Deduplicação da FIFO na liberação
+
+**Dificuldade:** 6/10 · **Valor:** 5/10
+
+Fechar as brechas da deduplicação FIFO durante a restauração e a troca de primário ([07-cluster.md](07-cluster.md), seção 10.9): ampliar a janela enquanto o cluster restaura, reconstruir a lista provisória num primário novo e reter as publicações FIFO até a primeira consulta responder.
+
+#### PRB-064 — Partida a frio mais segura
+
+**Dificuldade:** 6/10 · **Valor:** 5/10
+
+Resolver os casos da partida a frio ([07-cluster.md](07-cluster.md), seção 10.5): o desempate quando dois nós partem sozinhos, conferir o `last_seen` antes de recuar o log de excluídos e guardar as lápides por mais tempo que a ausência esperada de um nó.
+
+#### PRB-066 — Grupos separados que se juntam sozinhos
+
+**Dificuldade:** 3/10 · **Valor:** 4/10
+
+Continuar sondando os IPs antigos num intervalo maior depois de `cluster.restore.probe.timeout`, para dois grupos que se encontram mais tarde se juntarem sozinhos ([07-cluster.md](07-cluster.md), seção 10.11).
+
+#### PRB-024 — Taxas por grupo
+
+**Dificuldade:** 4/10 · **Valor:** 3/10
+
+`publishRate`, `consumeRate` e `ackRate` em `GroupStats`, com uma janela só para os `stats.topics.top-groups` maiores grupos de cada tópico (D92).
+
+#### PRB-061 — Lembrar os nós que saíram por drain
+
+**Dificuldade:** 3/10 · **Valor:** 2/10
+
+Guardar no banco do nó (ou derivar da lista de parada e dos batimentos do S3) os nós que saíram por drain, para a API continuar a mostrá-los depois de um reinício.
+
+### Observabilidade e API
+
+#### PRB-162 — Mensagens no status dos gateways
+
+**Dificuldade:** 3/10 · **Valor:** 5/10
+
+Contar as mensagens onde o gancho de cada protocolo for barato e acrescentar `messagesIn`/`messagesOut` ao `GET /nodes/{nodeId}/gateways`.
+
+#### PRB-050 — Mais variáveis `OTEL_*`
+
+**Dificuldade:** 3/10 · **Valor:** 4/10
+
+Ler `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_COMPRESSION` e as variáveis por sinal, e pôr `trace_id` e `span_id` no log JSON quando o span for amostrado.
+
+#### PRB-071 — Permissão de cada rota no OpenAPI
+
+**Dificuldade:** 2/10 · **Valor:** 3/10
+
+Uma extensão `x-required-permission` em cada operação, com um teste que a confira com o `need()` de `http/auth`.
+
+#### PRB-072 — Esquemas do backup e dos `signals` no OpenAPI
+
+**Dificuldade:** 2/10 · **Valor:** 2/10
+
+Uma `struct` (ou um gêmeo em `http/openapi/schemas.rs`) para os relatórios do backup em S3 e os `signals` do status de um nó, que hoje são `object` sem campos.
+
+### Conectores e contrato da API
+
+#### PRB-166 — Política de versão nos caminhos da API
+
+**Dificuldade:** 3/10 · **Valor:** 6/10
+
+Decidir se a API ganha um prefixo de versão (`/v1`) e como uma versão nova convive com a antiga, antes de mais conectores fixarem os caminhos.
+
+#### PRB-168 — Forma `async` do conector Rust
+
+**Dificuldade:** 5/10 · **Valor:** 5/10
+
+A *feature* `async` (`tokio`) do `taba-client`, com as nove operações e o `subscribe` (D135), e a versão mínima do Rust fechada no protótipo (1.70 é uma estimativa, D68).
+
+#### PRB-079 — Conector PHP no Packagist
+
+**Dificuldade:** 3/10 · **Valor:** 5/10
+
+Publicar `taba/client` no Packagist por um repositório espelho somente leitura, com o `composer.json` na raiz, feito por `git subtree split` a cada Release (D70.1, D70.2). Criar o espelho e o pacote é do dono; até lá os arquivos vão anexados à Release (D70.3). Uma versão publicada não pode ser apagada.
+
+#### PRB-109 — Administração de tokens em todos os conectores
+
+**Dificuldade:** 3/10 · **Valor:** 4/10
+
+As cinco chamadas de `/tokens` em todos os conectores (hoje só o Go as tem) e um cenário de contrato com a autenticação ligada.
+
+#### PRB-167 — Fixtures da suíte de conformidade
+
+**Dificuldade:** 3/10 · **Valor:** 4/10
+
+Pares requisição/resposta e documentos de teste do leitor de JSON, ao lado dos cenários de `connectors/contract/` (D183), para cada conector conferir o formato sem um nó.
+
+#### PRB-081 — Repetição segura com `ECONNRESET`
+
+**Dificuldade:** 3/10 · **Valor:** 4/10
+
+Medir com que frequência o Node.js e o Python repetem uma publicação já aplicada depois de um `ECONNRESET`; se importar, `Connection: close` nas publicações sem `deduplicationId`, ou repetir só verbos idempotentes.
+
+#### PRB-080 — `asyncio` do Python sem threads
+
+**Dificuldade:** 5/10 · **Valor:** 3/10
+
+Medir o cliente `asyncio` com muitos long pollings concorrentes; se as threads de trabalho pesarem, um HTTP/1.1 próprio sobre os *streams* do `asyncio`.
+
+#### PRB-101 — Renovação da invisibilidade no PHP
+
+**Dificuldade:** 3/10 · **Valor:** 3/10
+
+Uma renovação opcional por `pcntl_alarm` com `pcntl_async_signals` (PHP 7.1+, não no Windows) enquanto um handler roda.
+
+#### PRB-102 — Timeout da chamada inteira no Ruby
+
+**Dificuldade:** 4/10 · **Valor:** 3/10
+
+Um HTTP/1.1 próprio sobre `TCPSocket`, como o do conector Rust, para o `request_timeout` limitar a chamada inteira e não cada espera.
+
+#### PRB-169 — Exemplos na tabela dos conectores
+
+**Dificuldade:** 1/10 · **Valor:** 2/10
+
+Um link para o exemplo de cada linguagem na tabela de `connectors/README.md`, como o C# já tem.
+
+### Operação e infraestrutura como código
+
+#### PRB-170 — Chart Helm validado num cluster de verdade
+
+**Dificuldade:** 4/10 · **Valor:** 7/10
+
+Validar o chart ([34-chart-helm.md](34-chart-helm.md)) num Kubernetes gerenciado, e não só no kind: sondas, parada com drain e o `Service` interno da porta do cluster.
+
+#### PRB-112 — Capacidade do volume no Kubernetes
+
+**Dificuldade:** 2/10 · **Valor:** 4/10
+
+Uma chave com a capacidade do volume (por exemplo `storage.capacity`), que o chart preencha com o `sizeLimit`, porque com `emptyDir` o nó mede o disco da máquina.
+
+#### PRB-110 — Provas do provider Pulumi
+
+**Dificuldade:** 4/10 · **Valor:** 3/10
+
+Um programa mínimo em .NET e em Go em `examples/`, um passo no `verify` que instale os pacotes publicados e rode `pulumi preview`, e os cenários num executor que o `uc_coverage` leia (UC-IAC-025, 026, 030 a 034).
+
+#### D223 — SDK Java do provider Pulumi
+
+**Dificuldade:** 3/10 · **Valor:** 3/10
+
+No primeiro pedido: `java` no `generate.sh` e no `package.sh`, um job de publicação no Maven Central (a conta já existe, D242) e a configuração em [27-ci-cd.md](27-ci-cd.md#provider-pulumi).
+
+#### D224 — Provider no Pulumi Registry
+
+**Dificuldade:** 2/10 · **Valor:** 3/10
+
+Depois da primeira versão final conferida: `docs/_index.md` e `docs/installation-configuration.md` no espelho e o pull request para o `pulumi/registry`.
 
 ### Testes, CI e segurança
 
-| Código | Tarefa |
-|---|---|
-| **PRB-154** | Os drivers de contrato AMQP em Go e C# dormem 50 ms depois de um erro do broker antes de perguntar à biblioteca se o canal ou a conexão fechou: esperar o aviso de fechamento da biblioteca em cada driver, verificado com as suítes de broker contra o RabbitMQ e o Taba ([KI-046](36f-problemas-conhecidos.md#ki-046-testes-que-ainda-dependiam-de-tempo)) |
-| **PRB-073** | O `cargo audit` ignora o `RUSTSEC-2026-0387` (`crypto-bigint` 0.5.5, que só o SigV4a alcança; o backup assina com SigV4): quando o `aws-sigv4` depender de `crypto-bigint` >= 0.7.6, `cargo update -p aws-sigv4` e apagar a linha de `.cargo/audit.toml` |
+#### PRB-173 — Benchmark de regressão no CI
+
+**Dificuldade:** 5/10 · **Valor:** 5/10
+
+Um benchmark curto e estável no CI que acuse uma queda de vazão ou de latência antes de um merge.
+
+#### PRB-176 — Integração do conector C# no CI
+
+**Dificuldade:** 3/10 · **Valor:** 3/10
+
+Rodar `connectors/csharp/scripts/integration.sh` no CI, como já rodam os testes de contrato e o `validate.sh` (D365).
+
+#### PRB-154 — Drivers AMQP sem espera fixa
+
+**Dificuldade:** 2/10 · **Valor:** 2/10
+
+Nos drivers de contrato AMQP em Go e C#, trocar a espera de 50 ms depois de um erro do broker pelo aviso de fechamento da biblioteca ([KI-046](36f-problemas-conhecidos.md#ki-046-testes-que-ainda-dependiam-de-tempo)).
+
+#### PRB-073 — Tirar a exceção do `cargo audit`
+
+**Dificuldade:** 1/10 · **Valor:** 2/10
+
+Quando o `aws-sigv4` depender de `crypto-bigint` >= 0.7.6: `cargo update -p aws-sigv4` e apagar o `RUSTSEC-2026-0387` de `.cargo/audit.toml`.
+
+### Documentação
+
+#### PRB-175 — Verificação da documentação por idioma no CI
+
+**Dificuldade:** 3/10 · **Valor:** 4/10
+
+Rodar o `verificar.mjs` em cada pasta de idioma (hoje só lê `doc/pt-BR/`) e pôr os dois verificadores num job de pull request ([27-ci-cd.md](27-ci-cd.md)).
+
+#### PRB-174 — Gerador dos catálogos
+
+**Dificuldade:** 5/10 · **Valor:** 3/10
+
+Um gerador que leia os cartões e as linhas `/// UC:` e regenere os catálogos de casos de uso (26a/26b) nas duas línguas, em vez de mantê-los à mão.
+
+#### PRB-124 — Casos de uso dos tutoriais
+
+**Dificuldade:** 2/10 · **Valor:** 2/10
+
+Um cartão por tutorial (47 a 51), numa área nova, citado por uma linha do `connectors/examples/run.sh`, com o `uc_coverage` lendo os `.sh` de `connectors/examples/`.
+
+#### PRB-125 — VitePress sem `overrides`
+
+**Dificuldade:** 1/10 · **Valor:** 2/10
+
+Tirar o `overrides` que força o Vite 6.4.6 quando sair um VitePress 2 final, e conferir no navegador o build, a troca de idioma e as abas de código.
+
+#### PRB-177 — Outras línguas na documentação
+
+**Dificuldade:** 6/10 · **Valor:** 2/10
+
+Novas pastas de idioma ao lado de `doc/pt-BR/` e `doc/en-US/`, seguindo a regra de que toda mudança vale para todas ([24-convencoes.md](24-convencoes.md#documentação-em-vários-idiomas)).
 
 ## Fora do escopo (por enquanto)
 
-Interface gráfica de administração; autenticação avançada (OAuth/OIDC, política por operação); processamento de streams (ler o histórico de novo é o que um tópico stream faz, marco 7); **multi-região** (e com ela shovel e federation, D361); os conectores **C** e **C++** (fase 2 do marco 2, D68.4); o **ID estável entre vidas** e a **escrita em disco no commit**, descartados na retomada do cluster (D176): o primeiro traria de volta o nó desatualizado que reaparece, e o segundo custaria uma escrita em disco por confirmação, quando o backup em S3 já cobre a queda total. Itens fora do escopo podem ser reavaliados.
+Interface gráfica de administração; autenticação avançada (OAuth/OIDC, política por operação); processamento de streams (ler o histórico de novo é o que um tópico stream faz, [53-streams.md](53-streams.md), D287 a D309, D321 a D330); **multi-região** (e com ela shovel e federation, D361); os conectores **C** e **C++** (D68.4; as versões-base, C89 com `libcurl` 7.34 e C++03, são confirmadas quando forem retomados); o **ID estável entre vidas** e a **escrita em disco no commit**, descartados na retomada do cluster (D176): o primeiro traria de volta o nó desatualizado que reaparece, e o segundo custaria uma escrita em disco por confirmação, quando o backup em S3 já cobre a queda total. Itens fora do escopo podem ser reavaliados.
 
 ## Fontes e provas
 
 - `doc/08c-proximos-passos.md` (os passos da 0.1 e o "depois"), `doc/08b-pendencias.md` (as pendências por marco), `connectors/README.md` (o estado dos conectores), `21-pipeline-ci-cd.md` e `.github/` (o que falta no CI).
-- Os estados ✅/⬜ foram conferidos contra o repositório (existência de pastas, de workflows, de manifestos) e contra execuções reais descritas em [23-operacao.md](23-operacao.md).
+- O que está aberto foi conferido contra o repositório (código, workflows, manifestos) e contra execuções reais descritas em [23-operacao.md](23-operacao.md).

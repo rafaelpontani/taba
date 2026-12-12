@@ -437,7 +437,7 @@ The batch the client wrote is checked (CRC-32C, sizes) and stored as it came. **
 
 ### Known limits of the Kafka gateway
 
-The ones with a task are in the [roadmap](32-roadmap.md#gateways); the others are in milestone 8 of the roadmap:
+The ones with a task (a code) are in the [roadmap](32-roadmap.md#gateways); the others are accepted limits:
 
 - A heartbeat through another node is a rebalance (PRB-144), and a commit from a Kafka member ends the leases of the native members of the same group on that partition (PRB-146).
 - `DescribeCluster` and `DeleteRecords` are not served (PRB-145), and there are no fetch sessions or flexible versions (PRB-143).
