@@ -8,6 +8,7 @@
 - [01 Visão geral](01-visao-geral.md): o que é (filas, FIFO, pub/sub e streams; os gateways SQS, SNS, AMQP 0-9-1 e Kafka), o que não é, objetivos e requisitos (RF/RNF) com o estado de cada um
 - [02 Início rápido](02-inicio-rapido.md): subir um nó ou o cluster de três nós, publicar, consumir, derrubar um nó
 - [03 Conceitos](03-conceitos.md): nó, cluster, tópico (fila, distribuidor ou stream), mensagem, bloco, anel, quórum, invisibilidade, ack em uma página
+- [54 Novidades](54-novidades.md): o que cada versão trouxe, da mais nova para a mais antiga; a seção de uma versão é o topo da sua Release no GitHub
 
 ## Guias
 

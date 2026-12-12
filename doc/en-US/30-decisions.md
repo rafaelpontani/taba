@@ -3,7 +3,7 @@ title: Decisions
 summary: The record of decisions already made, by theme, with the stable code of each question (D…) and where it is described, and the problems already resolved (PRB-…) — the "why" behind what the other documents describe.
 type: reference
 status: stable
-verified-on: 2026-12-11
+verified-on: 2026-12-12
 sources: [crates/taba-node/src, connectors, .github/workflows, doc/en-US/32-roadmap.md]
 ---
 
@@ -217,7 +217,7 @@ Decided with the plan of the interactive interface (decisions D-TUI-2, 3, 4 and 
 | D157 | **Two administrators: `manage` and `admin`.** The permission that was called `admin` (change and delete topics, empty a queue, always inside the token's prefixes) is now **`manage`**, and includes `create`. The new **`admin`** is the general administrator: it manages the tokens (`/tokens`) and operates the cluster and the nodes (`/cluster/*`, `/nodes/{nodeId}/…`: status, drain, backup, metrics), reaches every topic (a token with `admin` takes **no** `topicPrefixes`), includes `manage` and `create`, and does not publish or consume. Only the **root token** stops the cluster (`POST /cluster/stop`) and creates, changes or revokes an `admin` token, so an `admin` cannot raise others to its level or remove its peers. **Migration:** the node renames `admin` to `manage` when it opens a `_node.db` of schema 4 (schema 5), and a token that arrives between nodes or from a backup **without** `permissionsSchema` (the version of the permission names, 2 today) reads its `admin` as `manage`: no token gains the new `admin` by the rename. The operations API (no token) is unchanged. | [14-security.md](14-security.md), [16-client-api.md](16-client-api.md), [19-errors-and-limits.md](19-errors-and-limits.md) |
 | D158 | **`manage` and `admin` also publish and consume.** The root token, `admin` and `manage` accumulate the roles of `publish` and `consume` (besides `create`): a manager can read, acknowledge and publish messages without a second token. `manage` still respects the `topicPrefixes`; `admin` still takes none. This replaces the clause of D157 that said `admin` does not publish or consume. | [14-security.md](14-security.md) |
 
-## Release pipeline (D159 to D163)
+## Release pipeline (D159 to D163, D365, D368)
 
 Decided with the review of the pipeline before the first public release.
 
@@ -229,6 +229,7 @@ Decided with the review of the pipeline before the first public release.
 | D162 | **The published chart carries the exact version.** `oci://ghcr.io/rafaelpontani/charts/taba` with `version` and `appVersion` equal to the release version (the chart points to the image of the same version); in the repository `appVersion` stays `0.1`, the safe pointer | [34-helm-chart.md](34-helm-chart.md) |
 | D163 | **The series starts at `0.1.0`.** The `v0.0.0` seed sits on the first commit of the repository, present on `main` and `release`; actions pinned by SHA, Dependabot, workflow lint and Scorecard are the base of trust | [27-ci-cd.md](27-ci-cd.md#versioning-semantic-release) |
 | D365 | **`docker/validate.sh` runs in the pipeline, before the version exists.** The `validate` job of `release.yml` runs after `images` and before `tag`, on the digests just pushed (the same ones that later get the tags), on every version, candidate and final; if it fails, nothing is published. Before, it was run by hand on the candidate already published, and a broken candidate stayed forever on crates.io and nuget.org. Discarded: running it after publishing (it only warns, it does not stop the broken version) and running it in `ci.yml` on every pull request (the image build and ≈ 5 more minutes on each; whoever changes the cluster still runs it by hand) | [27-ci-cd.md](27-ci-cd.md#the-release-releaseyml) |
+| D368 | **Every final version has its highlights, written in the change and published on its Release.** The "What's new" page ([54-whats-new.md](54-whats-new.md), with its pt-BR twin) has one section per version, newest first, in a promotional but faithful voice: a headline, what the user gains and the main features with links to the technical documents. A pull request with `fix:` or `perf:` adds its text under "Next version"; the "Release vX.Y.Z" pull request (release → main) moves it to `## vX.Y.Z (<date>)` in both languages, and the `release-notes` job of `ci.yml` fails it otherwise. The `finalize` job of `release.yml`, before taking the Release out of draft, writes the section (`.github/scripts/release-notes.sh`: the final's own, "Next version" for a candidate, the links made absolute at the tag) at its top, in English only, and keeps semantic-release's list of commits below it under **Changelog**; a version with no section keeps only the list, with a warning. Discarded: writing the text in the commit messages (the commit type decides the version, and a promotional text is not a commit message) and editing the Release by hand after it is published (Immutable Releases) | [27-ci-cd.md](27-ci-cd.md#release-notes) |
 
 ## License and contributions (D164)
 

@@ -51,6 +51,7 @@ Páginas orientadas a tarefas, as mesmas que abrem as abas do [site](https://raf
 | [01-visao-geral.md](01-visao-geral.md) | O que é o Taba, para quem, objetivos e requisitos com o estado de cada um, o que ele não é |
 | [02-inicio-rapido.md](02-inicio-rapido.md) | Subir o cluster de três nós, publicar e consumir, derrubar um nó |
 | [03-conceitos.md](03-conceitos.md) | O modelo mental em uma página: nó, cluster, tópico, mensagem, bloco, anel, quórum |
+| [54-novidades.md](54-novidades.md) | Novidades: o que cada versão trouxe, da mais nova para a mais antiga (o topo de cada Release do GitHub) |
 
 ### Parte B — Como funciona por dentro
 

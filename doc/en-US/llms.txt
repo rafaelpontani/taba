@@ -8,6 +8,7 @@
 - [01 Overview](01-overview.md): what it is (queues, FIFO, pub/sub and streams; the SQS, SNS, AMQP 0-9-1 and Kafka gateways), what it is not, goals and requirements (RF/RNF) with the state of each one
 - [02 Quick start](02-quick-start.md): start one node or the three-node cluster, publish, consume, bring a node down
 - [03 Concepts](03-concepts.md): node, cluster, topic (queue, distributor or stream), message, block, ring, quorum, invisibility, ack on one page
+- [54 What's new](54-whats-new.md): what each version brought, newest first; the section of a version is the top of its GitHub Release
 
 ## Guides
 
