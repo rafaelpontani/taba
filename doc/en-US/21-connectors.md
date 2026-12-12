@@ -348,7 +348,7 @@ The same scenario runs against a real Taba through **every connector** (C#, Java
 
 ## Tasks in this area
 
-The base versions of C and C++ are confirmed when they are resumed, and publishing PHP on Packagist is in the [roadmap](32-roadmap.md) (milestone 3); what has already been decided (D68, D70.1, D70.2) is in [30-decisions.md](30-decisions.md).
+The base versions of C and C++ are confirmed when they are resumed, and publishing PHP on Packagist is in the [roadmap](32-roadmap.md#connectors-and-api-contract) (PRB-079); what has already been decided (D68, D70.1, D70.2) is in [30-decisions.md](30-decisions.md).
 
 ## Sources and evidence
 

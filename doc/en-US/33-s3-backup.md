@@ -227,7 +227,7 @@ S3 being down **does not change** the latency (the difference from no backup, ~0
 
 ## Known limits
 
-What still has a task in the [roadmap](32-roadmap.md) (milestone 4): the journal is not compacted (**PRB-053**); a segment of a primary that stopped being one is only reclaimed by the `ttl` (**PRB-054**); restore reads whole segments (**PRB-055**); a definition removed while the manager was down may resurrect on restore (**PRB-056**); the cost of searching for messages in the bucket, after an exclusion by death and in the scan at start, grows with the bucket (**PRB-057**, **PRB-065**).
+What still has a task in the [roadmap](32-roadmap.md#s3-backup): the journal is not compacted (**PRB-053**); a segment of a primary that stopped being one is only reclaimed by the `ttl` (**PRB-054**); restore reads whole segments (**PRB-055**); a definition removed while the manager was down may resurrect on restore (**PRB-056**); the cost of searching for messages in the bucket, after an exclusion by death and in the scan at start, grows with the bucket (**PRB-057**, **PRB-065**).
 
 Accepted as they are: S3 down only weighs on a live node (scenario 2); a message confirmed and consumed before `backup.delay` comes back if **every** node goes down (scenarios 7 and 8), and the restored state lags by the journal window (scenario 10), so the consumer must be idempotent; the scan at start is *at-least-once* for the same reason; an S3 without conditional writes does not make the restore lock safe; and a **rejected** exclusion vote is not repeated by itself (the delay until the heartbeat expires makes this rare).
 

@@ -227,7 +227,7 @@ O S3 fora do ar **não muda** a latência (a diferença para sem backup, ~0,15 m
 
 ## Limites conhecidos
 
-O que ainda tem tarefa no [roadmap](32-roadmap.md) (marco 4): o diário não é compactado (**PRB-053**); um segmento de um primário que deixou de sê-lo só é reaproveitado pelo `ttl` (**PRB-054**); a restauração lê os segmentos inteiros (**PRB-055**); uma definição removida enquanto o gestor estava fora pode ressuscitar na restauração (**PRB-056**); o custo de procurar mensagens no bucket, depois de uma exclusão por morte e na varredura da partida, cresce com o bucket (**PRB-057**, **PRB-065**).
+O que ainda tem tarefa no [roadmap](32-roadmap.md#backup-em-s3): o diário não é compactado (**PRB-053**); um segmento de um primário que deixou de sê-lo só é reaproveitado pelo `ttl` (**PRB-054**); a restauração lê os segmentos inteiros (**PRB-055**); uma definição removida enquanto o gestor estava fora pode ressuscitar na restauração (**PRB-056**); o custo de procurar mensagens no bucket, depois de uma exclusão por morte e na varredura da partida, cresce com o bucket (**PRB-057**, **PRB-065**).
 
 Aceitos como estão: o S3 fora do ar só pesa para um nó vivo (cenário 2); uma mensagem confirmada e consumida antes de `backup.delay` volta se **todos** os nós caírem (cenários 7 e 8), e o estado restaurado está defasado pela janela do diário (cenário 10), então o consumidor precisa ser idempotente; a varredura da partida é *at-least-once* pelo mesmo motivo; um S3 sem escrita condicional não torna a trava de restauração segura; e uma votação de exclusão **rejeitada** não é repetida sozinha (o atraso até o batimento vencer deixa isso raro).
 
