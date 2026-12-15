@@ -227,11 +227,10 @@ fn http_client(otlp: &Otlp) -> Result<reqwest::blocking::Client, String> {
     .map_err(|_| "failed to create the OTLP HTTP client".to_owned())?
 }
 
-/// The collector's TLS uses `ring`; with the dependencies' `aws-lc` also on, `rustls` does not
+/// The TLS of the node (and the collector's) uses `aws-lc-rs`; with `ring` also on in the dependencies, `rustls` does not
 /// choose by itself.
-#[allow(deprecated)] // `ring` is deprecated in rustls 0.23.48, see the note in `cluster/tls`.
 pub fn install_crypto_provider() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
 impl Pipeline {

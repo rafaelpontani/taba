@@ -89,10 +89,7 @@ pub fn build_tls_config(ca_pem: Option<&[u8]>) -> Result<ClientConfig, String> {
             return Err("the CA file has no PEM certificate".into());
         }
     }
-    // rustls 0.23.48 deprecates the `ring` provider (no post-quantum key exchange); `aws-lc-rs` is the
-    // way out and needs a C toolchain, so it is a roadmap item, not part of a dependency bump.
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let builder = ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
         .map_err(|e| e.to_string())?;

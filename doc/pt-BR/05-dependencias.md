@@ -19,7 +19,7 @@ Linguagem **Rust**, edição 2024, runtime assíncrono **tokio**. O workspace te
 |---|---|---|
 | Runtime e tarefas assíncronas, canais, relógio | `tokio`, `tokio-util` | Em todo lugar: listas de prontos, filas de saída do canal, tarefas de fundo, `CancellationToken` |
 | HTTP (os três listeners) | `axum` (com `ws`), `hyper`, `hyper-util`, `tower`, `tower-http`, `tower-service`, `http-body-util` | Roteadores de `http/`; `tower-http` com `catch-panic` transforma um *panic* num `500` |
-| TLS mútuo | `rustls` (provedor `ring`), `tokio-rustls`, `x509-parser`, `rcgen` | Porta do cluster, recarga dos certificados, `taba init` e `taba cert generate`. O nome do host **não** é verificado: a confiança é a do próprio certificado |
+| TLS mútuo | `rustls` (provedor `aws-lc-rs`), `tokio-rustls`, `x509-parser`, `rcgen` | Porta do cluster, recarga dos certificados, `taba init` e `taba cert generate`. O nome do host **não** é verificado: a confiança é a do próprio certificado |
 | Cliente HTTP entre nós | `reqwest` (só `rustls`) | O `Transport` real chama a porta do cluster dos outros nós |
 | WebSocket do canal | `axum` (ws), `tokio-tungstenite`, `futures-util` | Canal permanente entre cada par de nós |
 | Backup em S3 | `aws-sdk-s3` e `aws-config` (o SDK oficial) | `storage/backup/store`: o `S3Store` fala com AWS e com MinIO (`backup.s3.endpoint`). Compila no Windows (MSVC) sem ferramentas extras; traz o `aws-lc-rs` (o provedor TLS do próprio SDK, separado do `ring` do resto do nó). O `aws-sdk-s3` entra **sem a feature `rustls`** (`default-features = false`): essa feature é o cliente legado (hyper 0.14, rustls 0.21, h2 0.3), que trazia vulnerabilidades conhecidas; o cliente atual do SDK (`default-https-client`) é o usado |
@@ -40,7 +40,7 @@ Linguagem **Rust**, edição 2024, runtime assíncrono **tokio**. O workspace te
 ### Escolhas que valem explicar
 
 - **SQLite embutida.** O nó não depende de um banco instalado, mas o **build precisa de um compilador C** (MSVC, `gcc` ou `clang`). No alvo `-gnu` do Windows, o `cc` não pode achar o `gcc` do Cygwin.
-- **`ring` como provedor TLS** do `rustls`: é instalado como padrão do processo ao abrir o TLS ou o OTLP, porque outra dependência traz o `aws-lc` e os dois não podem coexistir como padrão.
+- **`aws-lc-rs` como provedor TLS** do `rustls` (D369): é instalado como padrão do processo ao abrir o TLS ou o OTLP, porque o `ring` também está no build (OTLP, `rcgen`) e os dois não podem coexistir como padrão. O `ring` não tem troca de chaves pós-quântica e o `rustls` 0.23.48 tornou obsoleto o seu provedor; o `aws-lc-rs` oferece o híbrido `X25519MLKEM768`, e o nó já o compilava para o SDK do S3.
 - **Sem biblioteca de linha de comando:** o `taba` e o `taba-cli` leem os argumentos por código próprio.
 - **Sem framework de injeção de dependência:** as fronteiras são *traits* (`Transport`, `Clock`), e o `main` monta as peças ([04-arquitetura.md](04-arquitetura.md)).
 
@@ -63,7 +63,7 @@ O Taba **não precisa** de banco de dados externo, broker, coordenador (ZooKeepe
 
 | Conector | Dependências reais | Observação |
 |---|---|---|
-| Rust (`taba-client`) | `rustls` (`ring`, `tls12`) e `rustls-native-certs`; `serde` e `serde_json` só com a feature opcional `serde` | HTTP/1.1 e leitor de JSON próprios. Edição 2021 |
+| Rust (`taba-client`) | `rustls` (`aws-lc-rs`, `tls12`) e `rustls-native-certs`; `serde` e `serde_json` só com a feature opcional `serde` | HTTP/1.1 e leitor de JSON próprios. Edição 2021 |
 | `taba-cli` | `taba-client` | Sem outras |
 | C# (`Taba.Client`) | Nenhuma além da plataforma; alvos `net461`, `net5.0`, `net6.0`, `net8.0` e `net10.0` | C# 7.3. A extensão de injeção de dependência (`Taba.Client.Extensions.DependencyInjection`) é um pacote **separado** que usa `Microsoft.Extensions.*` |
 | Testes do C# | NUnit 3.14, `Microsoft.NET.Test.Sdk`, `Microsoft.Extensions.*` | Só nos testes |

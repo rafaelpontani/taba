@@ -107,7 +107,6 @@ Every undated item, from the highest value to the lowest; on a tie, the easier o
 | 83 | PRB-124 | Use cases of the tutorials | Documentation | 2 | 2 |  |
 | 84 | PRB-061 | Remember the nodes that left by drain | Cluster and delivery | 2 | 3 |  |
 | 85 | PRB-177 | Other languages in the documentation | Documentation | 2 | 6 |  |
-| 86 | PRB-178 | TLS key exchange with post-quantum groups | Tests, CI and security | 4 | 3 |  |
 
 ## With a release date
 
@@ -616,12 +615,6 @@ In the Go and C# AMQP contract drivers, replace the 50 ms wait after a broker er
 **Difficulty:** 1/10 · **Value:** 2/10
 
 When `aws-sigv4` depends on `crypto-bigint` >= 0.7.6: `cargo update -p aws-sigv4` and delete `RUSTSEC-2026-0387` from `.cargo/audit.toml`.
-
-#### PRB-178 — TLS key exchange with post-quantum groups
-
-**Difficulty:** 4/10 · **Value:** 3/10
-
-`rustls` 0.23.48 deprecated its `ring` provider because it has no post-quantum key exchange. The server (cluster channel, gateways, OTLP) and the Rust connector still use it, with `#[allow(deprecated)]` at each place that builds it. Move to the `aws-lc-rs` provider (it needs a C toolchain in every build and image), check the Docker images, the Helm chart and the `-gnu` and musl targets, and delete the `allow`s.
 
 ### Documentation
 
