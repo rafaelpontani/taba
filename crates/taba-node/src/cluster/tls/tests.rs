@@ -8,7 +8,7 @@ use super::*;
 use crate::secrets::generate_cert;
 
 fn provider() -> CryptoProvider {
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
 }
 
 fn der_of(path: &Path) -> CertificateDer<'static> {
