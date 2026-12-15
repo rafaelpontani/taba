@@ -32,6 +32,7 @@ A section is **never deleted**; it moves between the two files, and its row move
 
 | Code | Issue | Status | Found on |
 |---|---|---|---|
+| KI-050 | [A cluster test that picks a port and loses it to another test](36a-known-issues.md#ki-050-a-cluster-test-that-picks-a-port-and-loses-it-to-another-test) | Open | 2026-12-15 |
 | KI-048 | [A copy that does not learn of a delivery on a plain queue](36a-known-issues.md#ki-048-a-copy-that-does-not-learn-of-a-delivery-on-a-plain-queue) | Open | 2026-12-05 |
 | KI-047 | [The first produce of the Go driver on Kafka 3.9 right after creating a topic](36a-known-issues.md#ki-047-the-first-produce-of-the-go-driver-on-kafka-39-right-after-creating-a-topic) | Open | 2026-12-05 |
 | KI-042 | [The verification of a release and CodeQL stopped by the API rate limit of the repository](36a-known-issues.md#ki-042-the-verification-of-a-release-and-codeql-stopped-by-the-api-rate-limit-of-the-repository) | Open | 2026-12-03 |
