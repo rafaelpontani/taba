@@ -229,6 +229,7 @@ fn http_client(otlp: &Otlp) -> Result<reqwest::blocking::Client, String> {
 
 /// The collector's TLS uses `ring`; with the dependencies' `aws-lc` also on, `rustls` does not
 /// choose by itself.
+#[allow(deprecated)] // `ring` is deprecated in rustls 0.23.48, see the note in `cluster/tls`.
 pub fn install_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }

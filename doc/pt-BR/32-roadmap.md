@@ -107,6 +107,7 @@ Todos os itens sem data, do maior valor para o menor; no empate, o mais fácil p
 | 83 | PRB-124 | Casos de uso dos tutoriais | Documentação | 2 | 2 |  |
 | 84 | PRB-061 | Lembrar os nós que saíram por drain | Cluster e entrega | 2 | 3 |  |
 | 85 | PRB-177 | Outras línguas na documentação | Documentação | 2 | 6 |  |
+| 86 | PRB-178 | Troca de chaves do TLS com grupos pós-quânticos | Testes, CI e segurança | 4 | 3 |  |
 
 ## Com data de lançamento
 
@@ -615,6 +616,12 @@ Nos drivers de contrato AMQP em Go e C#, trocar a espera de 50 ms depois de um e
 **Dificuldade:** 1/10 · **Valor:** 2/10
 
 Quando o `aws-sigv4` depender de `crypto-bigint` >= 0.7.6: `cargo update -p aws-sigv4` e apagar o `RUSTSEC-2026-0387` de `.cargo/audit.toml`.
+
+#### PRB-178 — Troca de chaves do TLS com grupos pós-quânticos
+
+**Dificuldade:** 4/10 · **Valor:** 3/10
+
+O `rustls` 0.23.48 marcou como obsoleto o seu provedor `ring`, porque ele não tem troca de chaves pós-quântica. O servidor (canal do cluster, gateways, OTLP) e o conector Rust ainda o usam, com `#[allow(deprecated)]` em cada lugar que o monta. Passar ao provedor `aws-lc-rs` (que exige um toolchain de C em todo build e imagem), conferir as imagens Docker, o chart Helm e os alvos `-gnu` e musl, e apagar os `allow`.
 
 ### Documentação
 

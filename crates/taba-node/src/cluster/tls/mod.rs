@@ -229,6 +229,9 @@ impl std::fmt::Debug for TlsStore {
     }
 }
 
+// rustls 0.23.48 deprecates the `ring` provider (no post-quantum key exchange); `aws-lc-rs` is the
+// way out and needs a C toolchain, so it is a roadmap item, not part of a dependency bump.
+#[allow(deprecated)]
 fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }

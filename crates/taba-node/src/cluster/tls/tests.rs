@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 use super::*;
 use crate::secrets::generate_cert;
 
+#[allow(deprecated)]
 fn provider() -> CryptoProvider {
     rustls::crypto::ring::default_provider()
 }

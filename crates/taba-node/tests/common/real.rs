@@ -187,6 +187,7 @@ impl ServerCertVerifier for AcceptAny {
 }
 
 /// A client with no certificate at all, which trusts any server.
+#[allow(deprecated)]
 pub fn anonymous_client() -> ClientConfig {
     let provider = rustls::crypto::ring::default_provider();
     let algorithms = provider.signature_verification_algorithms;

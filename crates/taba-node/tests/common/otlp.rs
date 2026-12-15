@@ -187,6 +187,7 @@ impl Collector {
     }
 
     /// A `grpc` collector. With `tls = Some((certificate, key))` (PEM) it serves on `https`.
+    #[allow(deprecated)]
     pub async fn grpc(tls: Option<(String, String)>) -> Self {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let captured = Arc::new(Captured::default());
