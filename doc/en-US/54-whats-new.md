@@ -17,6 +17,13 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 
 _Nothing yet._
 
+## v0.3.32 (2026-12-15)
+
+### Quantum-ready TLS and a clean dependency audit
+
+- **Post-quantum key exchange in the TLS of Taba.** The cluster channel, the SQS, SNS, AMQP and Kafka gateways, the OTLP export and the Rust connector (`taba-client`, `taba-cli`) now use the `aws-lc-rs` provider of `rustls`, which negotiates the hybrid `X25519MLKEM768` group when the other side offers it ([05-dependencies.md](05-dependencies.md)).
+- **Dependencies up to date and clear of known advisories.** `ecdsa` (RUSTSEC-2026-0675) and the crates yanked from crates.io are updated, with the rest of the Dependabot updates of the week; the scans of the dependencies pass with no exception added.
+
 ## v0.3.31 (2026-12-12)
 
 ### Your RabbitMQ RPC, delayed messages and Kafka Connect, on Taba, unchanged

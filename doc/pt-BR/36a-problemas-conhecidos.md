@@ -13,6 +13,21 @@ fontes: [.github/workflows/release.yml, .github/workflows/codeql.yml, crates/tab
 
 Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto`). O índice deles, onde fica cada arquivo e o padrão de uma seção estão no [36-problemas-conhecidos.md](36-problemas-conhecidos.md); os corrigidos estão no [36f-problemas-conhecidos.md](36f-problemas-conhecidos.md).
 
+## KI-050: Um teste de cluster que escolhe uma porta e a perde para outro teste
+
+**Status:** Aberto · **Achado em:** 2026-12-15 · **Corrigido em:** —
+
+- **Teste:** `cluster.rs` › `the_first_node_starts_the_cluster_even_when_the_balancer_sends_the_listing_to_itself` (UC-ING-005).
+- **Sintoma:** `Bind { name: "of the cluster", addr: 127.0.0.1:39961, source: AddrInUse }` em `cluster.rs:84`, no runner amd64; o mesmo código tinha passado no pull request anterior, e 6 execuções seguidas numa máquina de desenvolvimento passaram.
+- **Causa:** o teste pede ao sistema uma porta livre com `bind("127.0.0.1:0")` e **solta** o listener antes de o nó abri-la; outro teste do mesmo binário, que também abre a porta 0, pode receber essa porta nesse intervalo.
+- **Próximo passo:** deixar o nó abrir a porta 0 e ler a porta que recebeu (como os outros testes), ou tentar de novo com outra porta quando o bind falhar com `AddrInUse`.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-15 | Falhou uma vez no job `Server (build and tests, amd64)` do pull request "Release v0.3.32"; passou quando o job rodou de novo. |
+
 ## KI-048: Uma cópia que não fica sabendo de uma entrega numa fila comum
 
 **Status:** Aberto · **Achado em:** 2026-12-05 · **Corrigido em:** —
