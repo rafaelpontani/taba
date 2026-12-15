@@ -17,6 +17,13 @@ Como esta página é mantida e como chega à Release: [27-ci-cd.md](27-ci-cd.md#
 
 _Nada ainda._
 
+## v0.3.32 (2026-12-15)
+
+### TLS pronto para a era quântica e auditoria de dependências limpa
+
+- **Troca de chaves pós-quântica no TLS do Taba.** O canal do cluster, os gateways SQS, SNS, AMQP e Kafka, a exportação OTLP e o conector Rust (`taba-client`, `taba-cli`) passam a usar o provedor `aws-lc-rs` do `rustls`, que negocia o grupo híbrido `X25519MLKEM768` quando o outro lado o oferece ([05-dependencias.md](05-dependencias.md)).
+- **Dependências em dia e sem avisos conhecidos.** O `ecdsa` (RUSTSEC-2026-0675) e os crates retirados do crates.io foram atualizados, junto com as demais atualizações do Dependabot da semana; as varreduras das dependências passam sem nenhuma exceção nova.
+
 ## v0.3.31 (2026-12-12)
 
 ### O RPC e as mensagens atrasadas do RabbitMQ, e o Kafka Connect, no Taba sem mudar nada

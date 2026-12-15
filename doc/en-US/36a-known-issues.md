@@ -13,6 +13,21 @@ sources: [.github/workflows/release.yml, .github/workflows/codeql.yml, crates/ta
 
 This file holds the sections of the issues that are **open** (`Open` or `Reopened`). Their index, where each file is and the pattern of a section are in [36-known-issues.md](36-known-issues.md); the fixed ones are in [36f-known-issues.md](36f-known-issues.md).
 
+## KI-050: A cluster test that picks a port and loses it to another test
+
+**Status:** Open · **Found on:** 2026-12-15 · **Fixed on:** —
+
+- **Test:** `cluster.rs` › `the_first_node_starts_the_cluster_even_when_the_balancer_sends_the_listing_to_itself` (UC-ING-005).
+- **Symptom:** `Bind { name: "of the cluster", addr: 127.0.0.1:39961, source: AddrInUse }` at `cluster.rs:84`, on the amd64 runner; the same code had passed in the pull request before, and 6 runs in a row on a developer machine passed.
+- **Cause:** the test asks the system for a free port with `bind("127.0.0.1:0")` and **drops** the listener before the node binds it; another test of the same binary, which also binds on port 0, can get that port in between.
+- **Next step:** let the node bind port 0 and read the port it got (as the other tests do), or retry with a new port when the bind fails with `AddrInUse`.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-15 | Failed once in the `Server (build and tests, amd64)` job of the "Release v0.3.32" pull request; passed when the job ran again. |
+
 ## KI-048: A copy that does not learn of a delivery on a plain queue
 
 **Status:** Open · **Found on:** 2026-12-05 · **Fixed on:** —
