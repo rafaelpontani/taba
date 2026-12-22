@@ -18,7 +18,7 @@ COPY connectors/omb /repo/connectors/omb
 RUN mvn -q -B -f /repo/connectors/java/pom.xml install -DskipTests \
  && mvn -q -B -f /repo/connectors/omb/pom.xml package -DskipTests
 
-FROM eclipse-temurin:11-jre@sha256:e7c39ce338dc9757a4d8f6b034764d9051897bd8cbfa50adb0429f83afd0c105
+FROM eclipse-temurin:11-jre@sha256:018cce17ccb96115bcdaa2d6d463d776a9342801825f5e60fe55d8adbed3eb95
 COPY --from=build /src/omb/package/target/openmessaging-benchmark-0.0.1-SNAPSHOT-bin.tar.gz /tmp/omb.tgz
 RUN mkdir /opt/omb && tar -xzf /tmp/omb.tgz -C /opt/omb --strip-components=1 && rm /tmp/omb.tgz
 COPY --from=build /repo/connectors/omb/target/*-all.jar /opt/omb/lib/
