@@ -3,7 +3,7 @@ título: Novidades
 resumo: "O que cada versão do Taba trouxe, da mais nova para a mais antiga: as principais funcionalidades de cada lançamento em poucas linhas, com links para os documentos que as descrevem. A seção de uma versão também é o topo da sua Release no GitHub."
 tipo: referência
 status: estável
-verificado-em: 2026-12-12
+verificado-em: 2026-12-22
 fontes: [.github/scripts/release-notes.sh, .github/workflows/release.yml, .github/workflows/ci.yml, AGENTS.md]
 ---
 
@@ -15,7 +15,10 @@ Como esta página é mantida e como chega à Release: [27-ci-cd.md](27-ci-cd.md#
 
 ## Próxima versão
 
-_Nada ainda._
+### SQLite e dependências mais novos por dentro
+
+- **SQLite 3.55.0.** O SQLite embutido no nó passa da 3.54.1 para a 3.55.0 (`rusqlite` 0.44). Não há nada a configurar ([05-dependencias.md](05-dependencias.md)).
+- **Dependências em dia.** A biblioteca de TLS (`rustls` 0.23.49, no nó e no conector Rust: `taba-client`, `taba-cli`), o runtime assíncrono (`tokio` 1.54.2) e o SDK da AWS usado no backup em S3 foram atualizados.
 
 ## v0.3.32 (2026-12-15)
 
