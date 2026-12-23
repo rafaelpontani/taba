@@ -15,6 +15,10 @@ Como esta página é mantida e como chega à Release: [27-ci-cd.md](27-ci-cd.md#
 
 ## Próxima versão
 
+_Nada ainda._
+
+## v0.3.34 (2026-12-23)
+
 ### Transações: tudo ou nada, do seu código, do Kafka e do RabbitMQ
 
 - **Confirmar e publicar num passo só.** Um programa que lê um pedido, publica a fatura e confirma o pedido pode parar em qualquer ponto sem perder nem repetir a fatura: o `POST /transactions` aplica tudo ou nada, sobre filas, filas FIFO, distribuidores e streams, caia o nó que cair ([55-transacoes.md](55-transacoes.md)).

@@ -15,6 +15,10 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 
 ## Next version
 
+_Nothing yet._
+
+## v0.3.34 (2026-12-23)
+
 ### Transactions: all or nothing, from your code, from Kafka and from RabbitMQ
 
 - **Acknowledge and publish in one step.** A program that reads an order, publishes the invoice and acknowledges the order can stop at any point without losing or repeating the invoice: `POST /transactions` applies everything or nothing, over queues, FIFO queues, distributors and streams, whatever node goes down ([55-transactions.md](55-transactions.md)).
