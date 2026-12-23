@@ -111,6 +111,24 @@ async function adminClient() {
   return admin;
 }
 
+// kafkajs waits for the leaders of a new topic only while the broker says LEADER_NOT_AVAILABLE, and fails the
+// creation on the UNKNOWN_TOPIC_OR_PARTITION of a broker that does not have the metadata yet (KI-051).
+async function waitForLeaders(topic, partitions) {
+  const deadline = Date.now() + TIMEOUT;
+  for (;;) {
+    try {
+      const meta = await (await adminClient()).fetchTopicMetadata({ topics: [topic] });
+      const found = meta.topics[0].partitions;
+      if (found.length >= partitions && found.every((p) => p.leader >= 0)) return;
+    } catch (e) {
+      const pending = ['UNKNOWN_TOPIC_OR_PARTITION', 'LEADER_NOT_AVAILABLE'].includes(errorName(e));
+      if (!pending || Date.now() > deadline) throw e;
+    }
+    if (Date.now() > deadline) throw new OpError('LEADER_NOT_AVAILABLE');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 const producers = {};
 // One producer per topic: a kafkajs producer keeps every topic it wrote to in its metadata, and once one of them is
 // deleted every later send fails with UNKNOWN_TOPIC_OR_PARTITION.
@@ -135,9 +153,11 @@ const OPS = {
     const created = await guard(async () => (await adminClient()).createTopics({
       topics: [{ topic: f.name, numPartitions: Number(f.partitions), replicationFactor: 1, configEntries }],
       timeout: TIMEOUT,
+      waitForLeaders: false,
     }));
     // kafkajs answers `false` instead of raising TOPIC_ALREADY_EXISTS.
     if (created === false) throw new OpError('TOPIC_ALREADY_EXISTS');
+    await guard(() => waitForLeaders(f.name, Number(f.partitions)));
     return {};
   },
   async describeTopic(f) {

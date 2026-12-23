@@ -3,8 +3,8 @@ título: "Problemas conhecidos: corrigidos"
 resumo: "Os testes intermitentes e problemas conhecidos já corrigidos, guardados como histórico e para quando um voltar: cada um com causa, correção, verificação e o histórico de ocorrências e tentativas. Os abertos estão no 36a."
 tipo: referência
 status: parcial
-verificado-em: 2026-12-09 @ fbafc99
-fontes: [crates/taba-node/tests/volatile_cluster.rs, connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
+verificado-em: 2026-12-22 @ 49d33c9
+fontes: [connectors/gateway-contract-broker/drivers/kafka/node/driver.js, crates/taba-node/tests/volatile_cluster.rs, connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
 # Problemas conhecidos: corrigidos
@@ -15,6 +15,7 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 
 | Código | Problema | Status | Achado em | Corrigido em |
 |---|---|---|---|---|
+| KI-051 | [Uma criação de tópico do driver Node que falha antes de o broker ter o metadado](#ki-051-uma-criação-de-tópico-do-driver-node-que-falha-antes-de-o-broker-ter-o-metadado) | Corrigido | 2026-12-22 | 2026-12-22 |
 | KI-049 | [Um teste que contava com o anel dando uma fila ao nó novo](#ki-049-um-teste-que-contava-com-o-anel-dando-uma-fila-ao-nó-novo) | Corrigido | 2026-12-08 | 2026-12-09 |
 | KI-046 | [Testes que ainda dependiam de tempo](#ki-046-testes-que-ainda-dependiam-de-tempo) | Corrigido | 2026-12-05 | 2026-12-05 |
 | KI-045 | [Uma fila dada por vazia depois de um segundo sem resposta](#ki-045-uma-fila-dada-por-vazia-depois-de-um-segundo-sem-resposta) | Corrigido | 2026-12-05 | 2026-12-05 |
@@ -58,6 +59,22 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | KI-003 | [Reingresso depois de uma partição simétrica](#ki-003-reingresso-depois-de-uma-partição-simétrica) | Corrigido | 2026-10-19 | 2026-10-20 |
 | KI-002 | [Canal saudável que não volta](#ki-002-canal-saudável-que-não-volta) | Corrigido | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Inversão de ordem de travas ao escolher réplicas](#ki-001-inversão-de-ordem-de-travas-ao-escolher-réplicas) | Corrigido | 2026-10-18 | 2026-10-18 |
+
+## KI-051: Uma criação de tópico do driver Node que falha antes de o broker ter o metadado
+
+**Status:** Corrigido · **Achado em:** 2026-12-22 · **Corrigido em:** 2026-12-22
+
+- **Teste:** `connectors/gateway-contract-broker/run.sh --protocol kafka --target reference node` (contrato do gateway Kafka, alvo de referência: Apache Kafka, sem o Taba), variantes `node-current-3.9` e `node-current-4.1` (kafkajs).
+- **Sintoma:** 60 de 61 linhas passaram em cada versão: `produce-fetch.scn:2` (3.9) e `admin.scn:3` (4.1), as duas um `createTopic`, falharam com `UNKNOWN_TOPIC_OR_PARTITION`, no job `Kafka scenarios on Apache Kafka` do pull request #225 (execução [51201336441](https://github.com/rafaelpontani/taba/actions/runs/51201336441)).
+- **Causa:** depois do `createTopics`, o kafkajs pede o metadado do tópico novo e só espera enquanto a resposta é `LEADER_NOT_AVAILABLE`; um broker que ainda não tem o metadado responde `UNKNOWN_TOPIC_OR_PARTITION`, e o kafkajs falha a criação com esse erro.
+- **Correção (2026-12-22):** o driver cria com `waitForLeaders: false` e pede o metadado até toda partição ter líder, tratando as duas respostas como ainda não pronto; o timeout usual do driver é a rede de segurança.
+- **Verificação:** 3 execuções seguidas do driver Node no alvo de referência, 61/61 no Kafka 3.9 e no 4.1 em cada uma; no alvo Taba, 64/64.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-22 | Falhou uma vez no pull request #225; o driver passou a esperar os líderes; verificado como acima. |
 
 ## KI-049: Um teste que contava com o anel dando uma fila ao nó novo
 
