@@ -15,6 +15,10 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 
 ## Next version
 
+_Nothing yet._
+
+## v0.3.33 (2026-12-22)
+
 ### Newer SQLite and dependencies under the hood
 
 - **SQLite 3.55.0.** The SQLite bundled in the node moves from 3.54.1 to 3.55.0 (`rusqlite` 0.44). There is nothing to configure ([05-dependencies.md](05-dependencies.md)).

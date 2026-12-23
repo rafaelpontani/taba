@@ -15,6 +15,10 @@ Como esta página é mantida e como chega à Release: [27-ci-cd.md](27-ci-cd.md#
 
 ## Próxima versão
 
+_Nada ainda._
+
+## v0.3.33 (2026-12-22)
+
 ### SQLite e dependências mais novos por dentro
 
 - **SQLite 3.55.0.** O SQLite embutido no nó passa da 3.54.1 para a 3.55.0 (`rusqlite` 0.44). Não há nada a configurar ([05-dependencias.md](05-dependencias.md)).
