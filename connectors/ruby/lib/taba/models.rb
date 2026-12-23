@@ -108,6 +108,29 @@ module Taba
     end
   end
 
+  # What became of a transaction. +status+: +committed+; +committing+ (committed, and still being applied by the
+  # server, which goes on by itself: not an error); +aborted+ (nothing was applied; only +get_transaction+ answers it,
+  # a commit raises). +results+ has one TransactionItem per publication, in the order they were added.
+  class TransactionResult
+    attr_reader :id, :status, :results, :raw
+
+    def initialize(id, status, results, raw)
+      @id, @status, @results, @raw = id, status, results, raw
+    end
+  end
+
+  # Where a publication of a transaction went. +id+: queues (on a FIFO queue or a stream, once it was applied);
+  # +duplicate+: FIFO queue; +partition+ and +offset+: stream; +deliveries+: distributor, one per queue and stream
+  # reached.
+  class TransactionItem
+    attr_reader :topic, :id, :duplicate, :partition, :offset, :deliveries
+
+    def initialize(topic, id, duplicate, partition, offset, deliveries)
+      @topic, @id, @duplicate = topic, id, duplicate
+      @partition, @offset, @deliveries = partition, offset, deliveries
+    end
+  end
+
   # Reading the responses.
   module Parser
     module_function
@@ -214,6 +237,21 @@ module Taba
       end
     rescue JsonError => e
       raise invalid('batch results', e)
+    end
+
+    def transaction(raw)
+      f = fields(raw, 'transaction')
+      TransactionResult.new(f.string('id') || '', f.string('status') || '', transaction_items(f.raw('results')), raw)
+    rescue JsonError => e
+      raise invalid('transaction', e)
+    end
+
+    def transaction_items(listing)
+      (listing.nil? ? [] : JsonText.items(listing)).map do |item|
+        r = JsonFields.parse(item)
+        TransactionItem.new(r.string('topic') || '', r.string('id'), r.boolean('duplicate'), r.integer('partition'),
+                            r.integer('offset'), transaction_items(r.raw('deliveries')))
+      end
     end
 
     def visibility(raw)

@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:16 UTC
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways │ 6 Transações
+ Transações 2.360 confirmadas e 50 abortadas desde que os nós iniciaram
+┌ Transações por segundo  ● confirmadas 31,37/s  ◆ abortadas 1,96/s ───────────┐
+│31,37/s│                                                                     ⡸│
+│       │                                                                    ⢀⠇│
+│       │                                                                   ⢀⠎ │
+│0,00/s │                                                                   ⣀⠤⠤│
+│       └──────────────────────────────────────────────────────────────────────│
+│ -5m 00s                                                                 agora│
+└──────────────────────────────────────────────────────────────────────────────┘
+┌ 1 em andamento · últimas 3 que acabaram · parado · Espaço: ao vivo ──────────┐
+│Hora        Id            Origem    Estado         Ent→Saí  Tópicos           │
+│▶ 11:59:50  payments-1    Kafka     aberta         —        events            │
+│  11:59:40  0191…0000c1   Taba      confirmada     2 → 1    invoices, orders  │
+│  11:59:30  0191…0000c2   Taba      abortada       1 → 0    orders · receipt.i│
+│  11:59:20  0191…0000c3   RabbitMQ  confirmada     0 → 3    orders            │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+ T transação  Enter detalhe  l idioma  h ajuda  q sair           ⟳ 5s · L pt-BR

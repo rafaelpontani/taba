@@ -67,6 +67,7 @@ A loss does **not** compromise the node's health nor stop the synchronization.
 ## Delivery guarantees
 
 - **At least once** (*at-least-once*): a message may be delivered more than once (ack that does not arrive, expired deadline), but is **not lost for lack of an ack**. Whoever consumes must be **idempotent**.
+- **Processing with one effect inside Taba:** acknowledging the input and publishing the output go in one [transaction](55-transactions.md), all or none, with one outcome per `id`.
 - **No global order:** there is no order per topic. The **FIFO queue** gives order **per group** ([09-topics.md](09-topics.md)).
 - **No publication duplicates:** only in the FIFO queue, within the deduplication window. In the others, repeating a publication that failed may duplicate.
 - **A message stays at most `ttl`:** 14 days by default; once expired, it is discarded (and does **not** go to the dead-letter).

@@ -13,6 +13,7 @@ use crate::tui::model::{BodyView, Model, Received, TopicMonitor};
 use crate::tui::screens::topics::messages::is_held;
 use crate::tui::screens::topics::monitor::line_points;
 use crate::tui::screens::topics::monitor::view::head_line;
+use crate::tui::screens::transactions;
 
 pub fn draw(f: &mut Frame, area: Rect, m: &Model, mon: &TopicMonitor) {
     let th = m.theme;
@@ -242,6 +243,17 @@ pub fn draw_dialog(f: &mut Frame, area: Rect, m: &Model) {
     } else {
         (tx.t("messages.dialog.expired"), th.critical())
     };
+    let fate = transactions::fate_of(m, &mon.name, &row.id).filter(|_| held);
+    let state = match fate {
+        Some(fate) => {
+            let what = tx.t(&format!("transaction.fate.{}", fate.word()));
+            format!(
+                "{state} {}",
+                tx.tw("transaction.dialog", &[("what", &what)])
+            )
+        }
+        None => state,
+    };
     f.render_widget(
         Paragraph::new(state)
             .style(style)
@@ -335,27 +347,35 @@ pub fn draw_dialog(f: &mut Frame, area: Rect, m: &Model) {
             Style::default()
         }
     };
-    f.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(" v ", keys_style),
+    let mut keys = vec![
+        Span::styled(" v ", keys_style),
+        Span::styled(
+            tx.t("messages.dialog.change"),
+            if held { Style::default() } else { th.dim() },
+        ),
+        Span::styled("  d ", keys_style),
+        Span::styled(
+            tx.t("messages.dialog.delete"),
+            if held { Style::default() } else { th.dim() },
+        ),
+        Span::styled("  f ", th.key()),
+        Span::styled(tx.t("messages.dialog.format"), mark(BodyView::Formatted)),
+        Span::styled("  b ", th.key()),
+        Span::styled("base64", mark(BodyView::Base64)),
+        Span::styled("  Esc ", th.key()),
+        Span::raw(tx.t("messages.dialog.close")),
+    ];
+    if transactions::draft(m).is_some() {
+        keys.insert(4, Span::styled("  D ", keys_style));
+        keys.insert(
+            5,
             Span::styled(
-                tx.t("messages.dialog.change"),
+                tx.t("hint.dead"),
                 if held { Style::default() } else { th.dim() },
             ),
-            Span::styled("  d ", keys_style),
-            Span::styled(
-                tx.t("messages.dialog.delete"),
-                if held { Style::default() } else { th.dim() },
-            ),
-            Span::styled("  f ", th.key()),
-            Span::styled(tx.t("messages.dialog.format"), mark(BodyView::Formatted)),
-            Span::styled("  b ", th.key()),
-            Span::styled("base64", mark(BodyView::Base64)),
-            Span::styled("  Esc ", th.key()),
-            Span::raw(tx.t("messages.dialog.close")),
-        ])),
-        keys_area,
-    );
+        );
+    }
+    f.render_widget(Paragraph::new(Line::from(keys)), keys_area);
 }
 
 fn state_text(m: &Model, row: &Received) -> (String, Style) {
@@ -371,6 +391,15 @@ fn state_text(m: &Model, row: &Received) -> (String, Style) {
             .unwrap_or(0)
             .saturating_sub(m.now)
             .div_ceil(1000);
+        if let Some(fate) = m
+            .topics
+            .monitor
+            .as_ref()
+            .and_then(|mon| transactions::fate_of(m, &mon.name, &row.id))
+        {
+            let what = tx.t(&format!("transaction.fate.{}", fate.word()));
+            return (format!("{} {what} {secs}s", th.marker(1)), th.accent());
+        }
         (
             tx.tw("messages.state.held", &[("secs", &secs)]),
             th.warning(),
@@ -519,10 +548,16 @@ fn draw_table(f: &mut Frame, area: Rect, m: &Model, mon: &TopicMonitor) {
             tx.t("col.body"),
         ]
     };
-    let widths = if wide {
-        [10, 14, 16, 5, 18, 8, 0]
+    // What the open transaction does to a message is longer than its plain state.
+    let state = if wide || transactions::draft(m).is_some() {
+        18
     } else {
-        [10, 11, 10, 4, 14, 6, 0]
+        14
+    };
+    let widths = if wide {
+        [10, 14, 16, 5, state, 8, 0]
+    } else {
+        [10, 11, 10, 4, state, 6, 0]
     };
     let widths: Vec<Constraint> = widths
         .iter()

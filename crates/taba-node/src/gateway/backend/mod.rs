@@ -21,7 +21,7 @@ use serde_json::Value;
 use tower::ServiceExt;
 
 use crate::gateway::stats::{GatewayStats, Protocol};
-pub use crate::http::streams::WaitMillis;
+pub use crate::http::streams::GatewayCall;
 
 /// The largest answer of the client API the gateway reads (a batch of 1000 messages of 5 MB is out of its reach, but a
 /// delivery of 10 messages of 1 MiB is not).
@@ -137,9 +137,8 @@ pub struct Call<'a> {
     pub content_type: Option<&'a str>,
     pub accept: Option<&'a str>,
     pub body: Vec<u8>,
-    /// How long a read of a stream may wait, in milliseconds: the Kafka protocol waits in milliseconds, the client
-    /// API in seconds (`waitTime`). Travels in the request's extensions, which only the process can set.
-    pub wait_ms: Option<u64>,
+    /// What the client API has no parameter for. Travels in the request's extensions, which only the process can set.
+    pub gateway: Option<GatewayCall>,
 }
 
 /// The client API, in the process.
@@ -184,7 +183,7 @@ impl Backend {
                 content_type,
                 accept: None,
                 body,
-                wait_ms: None,
+                gateway: None,
             },
         )
         .await
@@ -198,7 +197,7 @@ impl Backend {
             content_type,
             accept,
             body,
-            wait_ms,
+            gateway,
         } = call;
         // One call to the client API, and a failure when it does not end well (doc 39).
         let counters = self.stats.counters(self.protocol);
@@ -220,8 +219,8 @@ impl Backend {
             Failure::internal("The gateway could not build a call to the client API.")
         })?;
         request.extensions_mut().insert(ConnectInfo(caller.peer));
-        if let Some(ms) = wait_ms {
-            request.extensions_mut().insert(WaitMillis(ms));
+        if let Some(gateway) = gateway {
+            request.extensions_mut().insert(gateway);
         }
         let response = match self.router.clone().oneshot(request).await {
             Ok(response) => response,

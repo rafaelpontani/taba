@@ -2,7 +2,6 @@ package taba
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"sort"
 	"strconv"
@@ -227,17 +226,7 @@ func publishBatchCall(topic string, messages []BatchMessage) *apiCall {
 			items.WriteByte(',')
 		}
 		var item jsonObject
-		item.put("body", base64.StdEncoding.EncodeToString(m.Body))
-		item.put("bodyEncoding", "base64")
-		if m.ContentType != "" {
-			item.put("contentType", m.ContentType)
-		}
-		if m.GroupID != "" {
-			item.put("groupId", m.GroupID)
-		}
-		if m.DeduplicationID != "" {
-			item.put("deduplicationId", m.DeduplicationID)
-		}
+		putMessage(&item, m)
 		items.Write(item.bytes())
 	}
 	items.WriteByte(']')

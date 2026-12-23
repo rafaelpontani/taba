@@ -87,6 +87,8 @@ pub struct Settings {
     /// The visibility of each delivery, renewed every third while the client works on it.
     pub visibility: Duration,
     pub dead_letter_suffix: String,
+    /// The limits of a channel's transaction and how long its commit is waited for.
+    pub transactions: crate::config::TransactionRules,
 }
 
 /// The AMQP protocol on the long-connection listener.

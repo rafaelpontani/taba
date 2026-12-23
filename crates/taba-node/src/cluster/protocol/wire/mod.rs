@@ -95,6 +95,8 @@ pub enum WriteMode {
     Unspecified = 0,
     Publish = 1,
     DeadLetter = 2,
+    /// D375.
+    Transaction = 3,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, prost::Enumeration)]
@@ -105,6 +107,10 @@ pub enum VisibilityMode {
     Change = 2,
     /// D199.
     Replicated = 3,
+    /// D378.
+    Hold = 4,
+    /// D378.
+    Unhold = 5,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -339,6 +345,7 @@ fn item_without_trace(request: &Request) -> Option<Item> {
                     mode: match register.kind {
                         WriteKind::Publish => WriteMode::Publish,
                         WriteKind::DeadLetter => WriteMode::DeadLetter,
+                        WriteKind::Transaction => WriteMode::Transaction,
                     } as i32,
                     message: Some(record_of(&register.message)),
                     source_topic: register.source_topic.clone(),
@@ -360,6 +367,8 @@ fn item_without_trace(request: &Request) -> Option<Item> {
                         VisibilityKind::Delivery => VisibilityMode::Delivery,
                         VisibilityKind::Change => VisibilityMode::Change,
                         VisibilityKind::Replicated => VisibilityMode::Replicated,
+                        VisibilityKind::Hold => VisibilityMode::Hold,
+                        VisibilityKind::Unhold => VisibilityMode::Unhold,
                     } as i32,
                     invisible_until_ms: register.invisible_until_ms,
                     receipt_token: register.receipt_token.clone(),
@@ -520,6 +529,7 @@ fn request_without_trace(item: Item) -> Result<Request, TabaError> {
                     kind: match WriteMode::try_from(wire.mode) {
                         Ok(WriteMode::Publish) => WriteKind::Publish,
                         Ok(WriteMode::DeadLetter) => WriteKind::DeadLetter,
+                        Ok(WriteMode::Transaction) => WriteKind::Transaction,
                         _ => return Err(invalid("kind", "Unknown kind of write.")),
                     },
                     message: message_of(message),
@@ -538,6 +548,8 @@ fn request_without_trace(item: Item) -> Result<Request, TabaError> {
                         Ok(VisibilityMode::Delivery) => VisibilityKind::Delivery,
                         Ok(VisibilityMode::Change) => VisibilityKind::Change,
                         Ok(VisibilityMode::Replicated) => VisibilityKind::Replicated,
+                        Ok(VisibilityMode::Hold) => VisibilityKind::Hold,
+                        Ok(VisibilityMode::Unhold) => VisibilityKind::Unhold,
                         _ => return Err(invalid("kind", "Unknown kind of visibility.")),
                     },
                     invisible_until_ms: wire.invisible_until_ms,

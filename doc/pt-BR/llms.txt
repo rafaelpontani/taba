@@ -36,6 +36,7 @@
 
 - [09 Tópicos](09-topicos.md): fila, distribuidor, volátil (nó gestor, autoCreate), FIFO (grupos, deduplicação, quórum), dead-letter; o quarto tipo, o stream, está no 53
 - [53 Streams](53-streams.md): o log particionado no estilo do Kafka (partições, chaves por murmur2, RecordBatch v2 em disco, acks, produtores idempotentes, leitura por offset, grupos de consumidores com empréstimo de partições e ack cumulativo, réplica por fetch, fim confirmado, tomada de liderança, drain, retenção, métricas)
+- [55 Transações](55-transacoes.md): `POST /transactions` (settle, publish, offsets, um só resultado por `id`), handlers dos conectores, produtores transacionais do Kafka, `tx` do AMQP, mensagens presas, o coordenador, o fim estável de um stream, limites
 - [10 Publicação](10-publicacao.md): registro + commit, quórum com o primário, rollback antes da decisão, falhas
 - [11 Durabilidade](11-durabilidade.md): garantias por cenário de falha, limites (parada total perde tudo), retenção
 - [12 Entrega](12-entrega.md): invisibilidade, receiptToken, dono da entrega, long polling, canal entre nós, ttl, maxDeliveries, entrega justa

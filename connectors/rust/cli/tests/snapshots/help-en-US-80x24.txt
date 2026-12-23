@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ healthy                         12:00:00 UTC
- 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
 ┌ Co┌ Help ────────────────────────────────────────────────────────────────┐───┐
 │✔ h│i               Detail of the node, or what a condition means        ▲│   │
 └───│d               Drain the node                                       █│───┘
@@ -8,16 +8,16 @@ Memb│u               Return the node                                      █�
 │Nod│B               Flush the backup of every node                       █│q  │
 │▶ 0│S               Stop the cluster                                     █│   │
 │  0│m               Charts of the cluster                                █│   │
-│  0│1…5             Go to a tab                                          █│   │
-│   │] · Alt+→       Next tab                                             █│   │
-└───│[ · Alt+←       Previous tab                                         ║│───┘
-┌ Me│Tab             Next panel                                           ║│3 ─┐
-│844│Shift+Tab       Previous panel                                       ║│   │
+│  0│1…6             Go to a tab                                          █│   │
+│   │T               Begin a transaction, or review the open one          █│   │
+└───│] · Alt+→       Next tab                                             ║│───┘
+┌ Me│[ · Alt+←       Previous tab                                         ║│3 ─┐
+│844│Tab             Next panel                                           ║│   │
+│   │Shift+Tab       Previous panel                                       ║│   │
 │   │↑ k             Move up                                              ║│   │
-│   │↓ j             Move down                                            ║│   │
-│768│PgUp Ctrl+u     Scroll up a page                                     ║│  ⠈│
-│   │PgDn Ctrl+d     Scroll down a page                                   ║│   │
-│691│Home g          First                                                ▼│   │
+│768│↓ j             Move down                                            ║│  ⠈│
+│   │PgUp Ctrl+u     Scroll up a page                                     ║│   │
+│691│PgDn Ctrl+d     Scroll down a page                                   ▼│   │
 │   │Esc closes                                                            │───│
 │  -└──────────────────────────────────────────────────────────────────────┘now│
 └─────────────────────────┘└────────────────────────┘└─────────────────────────┘

@@ -8,9 +8,10 @@
 //!   the members: their heartbeats get `UnknownMember` and they join again.
 //! * **A join** registers the member with its protocols and their metadata until `session_ms` passes without a
 //!   heartbeat. The live members, sorted, give the leader (the first), the protocol (the first of the leader's that
-//!   every member has) and the **generation**: a hash of the members, the protocol and their metadata, so a member
+//!   every member has) and the **generation**: here a hash of the members, the protocol and their metadata, so a member
 //!   whose metadata changed (a Connect worker that read a new configuration) starts a new one. The leader's answer
-//!   carries every member with its metadata.
+//!   carries every member with its metadata. The member does not see the hash: the coordinator gives each new one the
+//!   next number (D381, [`Transactions::coordinate`](crate::engine::txn::Transactions)).
 //! * **A sync** of the leader keeps its assignments for the generation; a follower waits for them (up to `wait_ms`)
 //!   and gets its own. A sync, a heartbeat or a join of an older generation is `Rebalance`: the member joins again.
 //!   A new generation forgets the assignments of the old one.
@@ -219,6 +220,17 @@ pub struct Coordinated {
 impl Coordinated {
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, GroupState>> {
         self.groups.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The members of the group, sorted.
+    pub fn members(&self, group: &str) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .lock()
+            .get(group)
+            .map(|state| state.members.keys().cloned().collect())
+            .unwrap_or_default();
+        names.sort();
+        names
     }
 
     /// Runs one request at `now`; a follower's sync waits for the leader.

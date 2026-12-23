@@ -15,7 +15,7 @@ use rdkafka::config::ClientConfig;
 use rdkafka::consumer::{BaseConsumer, CommitMode, Consumer};
 use rdkafka::error::{KafkaError, RDKafkaErrorCode};
 use rdkafka::message::{Header, Headers, Message, OwnedHeaders};
-use rdkafka::producer::{FutureProducer, FutureRecord};
+use rdkafka::producer::{FutureProducer, FutureRecord, Producer};
 use rdkafka::{Offset, TopicPartitionList};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -37,6 +37,8 @@ struct Driver {
     pass: String,
     admin: AdminClient<DefaultClientContext>,
     producers: HashMap<String, FutureProducer>,
+    /// The transactional producers by name.
+    txns: HashMap<String, FutureProducer>,
     fetches: u32,
 }
 
@@ -106,6 +108,21 @@ where
     f[k].parse().expect(k)
 }
 
+/// A producer that lost its transactional.id: the clients name it in more than one way.
+fn txn_error(e: &KafkaError) -> Failure {
+    match e.rdkafka_error_code() {
+        Some(RDKafkaErrorCode::Fenced | RDKafkaErrorCode::ProducerFenced | RDKafkaErrorCode::InvalidProducerEpoch) => {
+            Failure::Op("FENCED".into())
+        }
+        _ => kafka_error(e),
+    }
+}
+
+fn end(producer: &FutureProducer, commit: bool) -> Result<(), Failure> {
+    if commit { producer.commit_transaction(TIMEOUT) } else { producer.abort_transaction(TIMEOUT) }
+        .map_err(|e| txn_error(&e))
+}
+
 impl Driver {
     fn config(&self) -> ClientConfig {
         let mut c = ClientConfig::new();
@@ -120,7 +137,13 @@ impl Driver {
     }
 
     fn consumer(&self, group: &str) -> BaseConsumer {
+        // librdkafka's default.
+        self.consumer_at(group, "read_committed")
+    }
+
+    fn consumer_at(&self, group: &str, isolation: &str) -> BaseConsumer {
         self.config()
+            .set("isolation.level", isolation)
             .set("group.id", group)
             .set("enable.auto.commit", "false")
             .set("auto.offset.reset", "earliest")
@@ -230,12 +253,14 @@ impl Driver {
     async fn fetch(&mut self, f: &Fields) -> Result<Fields, Failure> {
         // librdkafka needs a group id even to read without a group: one of its own, never joined (assign, no commits).
         self.fetches += 1;
-        let c = self.consumer(&format!("{}-fetch-{}", self.args["prefix"], self.fetches));
+        let isolation = f.get("isolation").map_or("read_committed", String::as_str);
+        let c = self.consumer_at(&format!("{}-fetch-{}", self.args["prefix"], self.fetches), isolation);
+        let wait = f.get("wait").map_or(TIMEOUT, |ms| Duration::from_millis(ms.parse().expect("wait")));
         let mut tpl = TopicPartitionList::new();
         tpl.add_partition_offset(&f["topic"], num(f, "partition"), Offset::Offset(num(f, "offset")))
             .unwrap();
         c.assign(&tpl).map_err(|e| kafka_error(&e))?;
-        let records = Self::poll(&c, num(f, "count"), TIMEOUT)?;
+        let records = Self::poll(&c, num(f, "count"), wait)?;
         let headers = records.last().and_then(|m| m.headers()).map_or_else(String::new, |h| {
             h.iter()
                 .map(|h| format!("{}:{}", h.key, text(h.value)))
@@ -278,6 +303,69 @@ impl Driver {
             _ => -1,
         };
         Ok(Fields::from([("offset".into(), offset.to_string())]))
+    }
+
+    fn txn_producer(&self, id: &str, timeout: &str) -> Result<FutureProducer, Failure> {
+        // librdkafka refuses a socket timeout above the transaction's.
+        let socket = timeout.parse::<u32>().expect("timeout").min(10_000).to_string();
+        let producer: FutureProducer = self
+            .config()
+            .set("socket.timeout.ms", &socket)
+            .set("transactional.id", id)
+            .set("transaction.timeout.ms", timeout)
+            .set("linger.ms", "0")
+            .create()
+            .expect("producer");
+        producer.init_transactions(TIMEOUT).map_err(|e| txn_error(&e))?;
+        Ok(producer)
+    }
+
+    async fn txn_begin(&mut self, f: &Fields) -> Result<Fields, Failure> {
+        if !self.txns.contains_key(&f["name"]) {
+            let producer = self.txn_producer(&f["id"], f.get("timeout").map_or("60000", String::as_str))?;
+            self.txns.insert(f["name"].clone(), producer);
+        }
+        self.txns[&f["name"]].begin_transaction().map_err(|e| txn_error(&e))?;
+        Ok(Fields::new())
+    }
+
+    async fn txn_produce(&mut self, f: &Fields) -> Result<Fields, Failure> {
+        let value = decode(&f["value"]);
+        let record: FutureRecord<'_, [u8], [u8]> =
+            FutureRecord::to(&f["topic"]).partition(num(f, "partition")).payload(value.as_bytes());
+        let delivery = self.txns[&f["name"]].send(record, TIMEOUT).await.map_err(|(e, _)| txn_error(&e))?;
+        Ok(Fields::from([("offset".into(), delivery.offset.to_string())]))
+    }
+
+    async fn txn_end(&mut self, f: &Fields, commit: bool) -> Result<Fields, Failure> {
+        end(&self.txns[&f["name"]], commit)?;
+        Ok(Fields::new())
+    }
+
+    async fn txn_transform(&mut self, f: &Fields) -> Result<Fields, Failure> {
+        let out = self.txn_producer(&f["id"], "60000")?;
+        let c = self.consumer(&f["group"]);
+        c.subscribe(&[&f["from"]]).map_err(|e| txn_error(&e))?;
+        let records = Self::poll(&c, num(f, "count"), 2 * TIMEOUT)?;
+        out.begin_transaction().map_err(|e| txn_error(&e))?;
+        let mut next: HashMap<i32, i64> = HashMap::new();
+        for m in &records {
+            let value = format!("t-{}", text(m.payload()));
+            let record: FutureRecord<'_, [u8], [u8]> = FutureRecord::to(&f["to"]).partition(0).payload(value.as_bytes());
+            out.send(record, TIMEOUT).await.map_err(|(e, _)| txn_error(&e))?;
+            next.insert(m.partition(), m.offset() + 1);
+        }
+        let mut offsets = TopicPartitionList::new();
+        for (partition, offset) in next {
+            offsets.add_partition_offset(&f["from"], partition, Offset::Offset(offset)).unwrap();
+        }
+        let group = c.group_metadata().expect("group metadata");
+        out.send_offsets_to_transaction(&offsets, &group, TIMEOUT).map_err(|e| txn_error(&e))?;
+        end(&out, f["end"] == "commit")?;
+        Ok(Fields::from([(
+            "values".into(),
+            records.iter().map(|m| text(m.payload())).collect::<Vec<_>>().join(","),
+        )]))
     }
 
     async fn describe_config(&mut self, f: &Fields) -> Result<Fields, Failure> {
@@ -345,6 +433,11 @@ impl Driver {
             "committed" => self.committed(f).await,
             "describeConfig" => self.describe_config(f).await,
             "alterConfig" => self.alter_config(f).await,
+            "txnBegin" => self.txn_begin(f).await,
+            "txnProduce" => self.txn_produce(f).await,
+            "txnCommit" => self.txn_end(f, true).await,
+            "txnAbort" => self.txn_end(f, false).await,
+            "txnTransform" => self.txn_transform(f).await,
             "listGroups" => self.list_groups(f).await,
             "describeGroup" => self.describe_group(f).await,
             other => Err(Failure::Op(format!("unknown operation {other}"))),
@@ -355,7 +448,7 @@ impl Driver {
     async fn run_line(&mut self, op: &str, f: &Fields, mut expected: Fields) -> (String, String) {
         let want_error = expected.remove("error");
         // Metadata travels to the other parts of a cluster: a describe after a create or a delete may see the old state.
-        let eventual = matches!(op, "describeTopic" | "describeConfig" | "listGroups" | "describeGroup");
+        let eventual = matches!(op, "describeTopic" | "describeConfig" | "listGroups" | "describeGroup") || f.contains_key("stable");
         let deadline = Instant::now() + if eventual { Duration::from_secs(60) } else { Duration::ZERO };
         loop {
             let detail = match self.run_op(op, f).await {
@@ -432,7 +525,7 @@ async fn main() {
         .set("sasl.password", &pass)
         .set("log_level", "0");
     let admin = c.create().expect("admin");
-    let mut driver = Driver { args, user, pass, admin, producers: HashMap::new(), fetches: 0 };
+    let mut driver = Driver { args, user, pass, admin, producers: HashMap::new(), txns: HashMap::new(), fetches: 0 };
     let mut total: HashMap<String, u32> = HashMap::new();
     for file in &files {
         let content = std::fs::read_to_string(file).expect("scenario");

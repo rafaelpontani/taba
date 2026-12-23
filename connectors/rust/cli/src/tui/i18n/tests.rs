@@ -222,3 +222,32 @@ fn instants_are_read_and_written_in_utc() {
     assert_eq!(parse_instant("nonsense"), None);
     assert_eq!(clock(ms), "12:34:56");
 }
+
+/// UC: UC-CLI-070
+#[test]
+fn every_condition_of_the_server_has_its_name_meaning_and_what_to_do() {
+    // The names of `Condition::as_str` in the server (`cluster/health/mod.rs`).
+    let conditions = [
+        "write-quorum-at-risk",
+        "quorum-lost",
+        "membership-divergent",
+        "member-unreachable",
+        "node-frozen",
+        "syncing",
+        "under-replicated",
+        "storage-pressure",
+        "upgrade-stalled",
+        "members-missing",
+        "previous-life-pending",
+        "reduced-profile",
+    ];
+    for lang in LANGS {
+        let texts = catalog(lang.code());
+        for name in conditions {
+            for part in ["", ".meaning", ".action"] {
+                let key = format!("condition.{name}{part}");
+                assert!(texts.contains_key(&key), "{}: {key}", lang.code());
+            }
+        }
+    }
+}

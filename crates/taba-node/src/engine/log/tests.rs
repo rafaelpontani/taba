@@ -28,6 +28,8 @@ fn produce(topic_id: &str, partition: u32, records: &[JsonRecord], acks: Acks) -
         batches: encode_json_records(records, 1_800_000_000_000),
         acks,
         require_key: false,
+        transactional_id: None,
+        find_from_ms: None,
     }
 }
 
@@ -40,6 +42,8 @@ fn read(partition: u32, position: Position, wait_ms: u64) -> ReadRequest {
         max_records: 100,
         max_bytes: 1 << 20,
         wait_ms,
+        isolation: Isolation::Committed,
+        raw: false,
     }
 }
 
@@ -215,6 +219,8 @@ async fn an_idempotent_producer_writes_a_repeated_batch_once_and_refuses_a_gap()
         batches: idempotent(sequence, values),
         acks,
         require_key: false,
+        transactional_id: None,
+        find_from_ms: None,
     };
     let first = s.produce(send(0, &["a", "b"], Acks::Quorum)).await.unwrap();
     assert_eq!(first.offsets, vec![(0, 1)]);
@@ -289,6 +295,8 @@ fn produce_bytes(bytes: Vec<u8>) -> ProduceRequest {
         batches: bytes,
         acks: Acks::Quorum,
         require_key: false,
+        transactional_id: None,
+        find_from_ms: None,
     }
 }
 
@@ -396,6 +404,7 @@ async fn a_catch_up_read_is_served_by_a_node_that_does_not_lead() {
         offset: 0,
         epoch: None,
         committed: 0,
+        groups_version: None,
     };
     let served = s.serve_catch_up(&item, 1 << 20);
     assert!(served.error.is_none());
@@ -427,6 +436,7 @@ fn a_replica_keeps_the_groups_its_primary_reports_and_a_restore_counts_them_as_m
         Committed {
             offset: 4,
             at_ms: 1,
+            version: OffsetsVersion::default(),
         },
     )];
     restored.restore(&saved, true, now_ms);
@@ -436,6 +446,69 @@ fn a_replica_keeps_the_groups_its_primary_reports_and_a_restore_counts_them_as_m
     restored.reset("billing", 1, now_ms);
     restored.restore(&saved, false, now_ms);
     assert_eq!(restored.committed("billing").map(|c| c.offset), Some(1));
+}
+
+/// UC: UC-LOG-051
+#[test]
+fn a_new_primary_keeps_the_latest_move_of_each_group_and_a_copy_follows_its_primary() {
+    use super::groups::Groups;
+    let mut primary = Groups::default();
+    primary.lead(3);
+    primary.commit("billing", 9, 1);
+    let mut near = Groups::default();
+    near.adopt(&primary.versioned(), primary.version(), 1);
+    // The group goes back: the copy of a moment ago is older, though its offset is further ahead.
+    primary.reset("billing", 2, 1);
+    primary.commit("audit", 5, 1);
+    let mut far = Groups::default();
+    far.adopt(&primary.versioned(), primary.version(), 1);
+    for (mut heir, other) in [(near, far), {
+        let mut near = Groups::default();
+        near.merge_offsets(&[("billing".into(), 9)], 1);
+        let mut far = Groups::default();
+        far.adopt(&primary.versioned(), primary.version(), 1);
+        (far, near)
+    }] {
+        heir.merge_versioned(&other.versioned(), 2);
+        heir.lead(4);
+        assert_eq!(
+            heir.offsets_snapshot(),
+            vec![("audit".into(), 5), ("billing".into(), 2)]
+        );
+        assert!(heir.version() > primary.version());
+    }
+    // A copy does not forget a group by itself; when the primary forgets it, the copy does too.
+    let mut copy = Groups::default();
+    copy.adopt(&primary.versioned(), primary.version(), 1);
+    let (now, week) = (Instant::now(), Duration::from_secs(7 * 24 * 3600));
+    let later = 2 + u64::try_from(week.as_millis()).unwrap();
+    copy.expire(now, later, week);
+    assert_eq!(copy.names().len(), 2);
+    primary.expire(now, later, week);
+    assert!(primary.version() > copy.version());
+    copy.adopt(&primary.versioned(), primary.version(), later);
+    assert!(copy.names().is_empty());
+}
+
+/// UC: UC-LOG-051
+#[test]
+fn the_offsets_file_reads_back_with_its_versions_and_without_them() {
+    use super::groups::{GROUPS_FILE, Groups};
+    let tmp = tempfile::tempdir().unwrap();
+    // As an earlier release wrote it.
+    std::fs::write(
+        tmp.path().join(GROUPS_FILE),
+        br#"{"billing":{"offset":4,"atMs":7}}"#,
+    )
+    .unwrap();
+    let mut groups = Groups::load(tmp.path());
+    assert_eq!(groups.offsets_snapshot(), vec![("billing".into(), 4)]);
+    groups.lead(2);
+    groups.reset("billing", 1, 8);
+    groups.save(tmp.path());
+    let again = Groups::load(tmp.path());
+    assert_eq!(again.versioned(), groups.versioned());
+    assert_eq!(again.version(), groups.version());
 }
 
 /// UC: UC-GTW-054
@@ -676,4 +749,88 @@ mod coordinated_groups {
             joined(groups.handle_now(join("a", &[("default", "x")]), now));
         assert_eq!((leader.as_str(), members.len()), ("a", 1));
     }
+}
+
+/// Runs the fetches of `replica` from `primary` until one brings nothing; panics if they never end.
+fn follow(primary: &Streams, replica: &Streams) {
+    for _ in 0..20 {
+        let p = replica.open("orders", "t1", 0).unwrap();
+        let item = FetchItem {
+            topic: "orders".into(),
+            topic_id: "t1".into(),
+            partition: 0,
+            offset: p.log.end_offset(),
+            epoch: p.log.latest_epoch().map(|(e, _)| e),
+            committed: 0,
+            groups_version: None,
+        };
+        let fetched = primary.serve_catch_up(&item, 1 << 20);
+        assert_eq!(fetched.error, None);
+        replica.apply_fetch("orders", &fetched).unwrap();
+        if fetched.batches.is_empty() && fetched.truncate_to.is_none() {
+            return;
+        }
+    }
+    panic!("the replica never catches up");
+}
+
+/// UC: UC-LOG-052
+#[test]
+fn a_replica_with_an_epoch_the_primary_never_had_cuts_it_and_catches_up() {
+    // The epochs, with how many records each one wrote, on the primary and on the replica.
+    type Epochs<'a> = &'a [(u32, usize)];
+    let cases: [(Epochs, Epochs); 4] = [
+        // Both empty: the replica led for a while and nobody published.
+        (&[(4, 0)], &[(2, 0), (3, 0)]),
+        (&[(1, 2), (4, 1)], &[(1, 2), (3, 0)]),
+        // What the replica wrote ends before the primary's log does.
+        (&[(1, 5), (4, 3)], &[(1, 2), (3, 2)]),
+        (&[(1, 2), (4, 0)], &[(1, 2), (3, 4)]),
+    ];
+    for (theirs, mine) in cases {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (primary, replica) = (streams(a.path()), streams(b.path()));
+        let mut ends = Vec::new();
+        for (node, epochs) in [(&primary, theirs), (&replica, mine)] {
+            let log = node.open("orders", "t1", 0).unwrap();
+            for (epoch, records) in epochs {
+                log.log.begin_epoch(*epoch).unwrap();
+                for n in 0..*records {
+                    let body = json(&format!("\"{epoch}-{n}\""), None);
+                    let batch = encode_json_records(&[body], 0);
+                    log.log.append(&mut [batch], *epoch, 0).unwrap();
+                }
+            }
+            ends.push(log.log.end_offset());
+        }
+        follow(&primary, &replica);
+        let read = |node: &Arc<Streams>| {
+            let log = node.open("orders", "t1", 0).unwrap();
+            // One read stays in one segment.
+            let mut bytes = Vec::new();
+            let mut offset = 0;
+            while offset < log.log.end_offset() {
+                let read = log.log.read(offset, 1 << 20, u64::MAX).unwrap();
+                offset = read.next_offset;
+                bytes.extend(read.bytes);
+            }
+            bytes
+        };
+        assert_eq!(read(&replica), read(&primary), "{theirs:?} {mine:?}");
+    }
+}
+
+/// UC: UC-LOG-056
+#[test]
+fn the_producers_of_the_transactions_of_one_millisecond_do_not_repeat() {
+    let dir = tempfile::tempdir().unwrap();
+    // The clock stands still: only the random part of an id tells it from the others.
+    let streams = streams(dir.path());
+    let ids: std::collections::HashSet<i64> = (0..20_000)
+        .map(|_| streams.new_once_producer_id())
+        .collect();
+    assert_eq!(ids.len(), 20_000);
+    let once = crate::storage::log::producers::is_once;
+    assert!(ids.iter().all(|id| once(*id)));
+    assert!(!once(streams.new_producer_id()));
 }

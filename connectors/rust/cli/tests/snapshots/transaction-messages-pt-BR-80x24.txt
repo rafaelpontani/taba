@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:01 UTC
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways │ 6 Transações
+ ◆ Transação aberta  T rever  retida 120s  1 com ack · 1 a devolver · 1 a public
+Tópicos › orders · Mensagens
+Fila: — visíveis · — invisíveis · profundidade — · mais velha —
+┌ Recebidas por esta sessão (4) ───────────────────────────────────────────────┐
+│Hora       Id          Grupo      Ent  Estado             Bytes  Corpo        │
+│  12:00:01 01a1-m1     customer-1    1 ◆ ack 120s             24 {"order":1,"t│
+│▶ 12:00:01 01a1-m2     customer-2    1 ◆ devolver 120s        24 {"order":2,"t│
+│  12:00:01 01a1-m3     customer-3    1 invisível 120s         24 {"order":3,"t│
+│  12:00:01 01a1-m4     customer-4    1 invisível 120s         24 {"order":4,"t│
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌ Mensagem ────────────────────────────────────────────────────────────────────┐
+│Id 01a1-m2  Estado ◆ devolver 120s                                            │
+│application/json · 24 bytes · 1 entregas                                      │
+│{"order":2,"total":19.9}                                                      │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ ✔ Na transação: devolver 01a1-m2. A mesma tecla tira; T revê e confirma.
+ Esc voltar  Enter ações  p publicar  r ler  l idioma  h ajuda   ⟳ 5s · L pt-BR

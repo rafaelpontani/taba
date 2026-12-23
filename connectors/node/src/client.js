@@ -9,8 +9,10 @@ const {
   parsePublishResponse,
   parseBatchResults,
   parseTopic,
+  parseTransaction,
   parseVisibilityResponse,
 } = require('./models');
+const { Transaction, publishItem } = require('./transaction');
 
 /** The version of this connector. */
 const VERSION = '0.1.0';
@@ -308,16 +310,7 @@ class TabaClient {
    * that fails does not undo the others (look at `ok` of each result). A failure of the network is not repeated.
    */
   async publishBatch(topic, messages, { signal } = {}) {
-    const items = (messages || []).map((m) => {
-      const item = {
-        body: Buffer.from(m.body === undefined || m.body === null ? '' : m.body).toString('base64'),
-        bodyEncoding: 'base64',
-      };
-      if (m.contentType !== undefined) item.contentType = m.contentType;
-      if (m.groupId !== undefined) item.groupId = m.groupId;
-      if (m.deduplicationId !== undefined) item.deduplicationId = m.deduplicationId;
-      return item;
-    });
+    const items = (messages || []).map(publishItem);
     const c = call('POST', `/topics/${segment(topic)}/messages/batch`);
     withJson(c, JSON.stringify({ messages: items }));
     const reply = await this._send(c, signal);
@@ -343,6 +336,36 @@ class TabaClient {
     );
     const reply = await this._send(c, signal);
     return parseBatchResults(reply.text);
+  }
+
+  /** A transaction to put together in memory and commit (doc 55); nothing reaches the server before the commit. */
+  transaction() {
+    return new Transaction((json, signal) => this._commitTransaction(json, signal), this._serializer);
+  }
+
+  /** `GET /transactions/{id}`: what became of a transaction this token sent (`status` may be `'aborted'`). */
+  async getTransaction(id, { signal } = {}) {
+    const reply = await this._send(call('GET', `/transactions/${segment(id)}`), signal);
+    return parseTransaction(reply.text);
+  }
+
+  /** The same content with the same `id` is applied once, so also a lost answer is sent again. */
+  async _commitTransaction(json, signal) {
+    const max = Math.max(1, this._config.maxAttempts);
+    for (let attempt = 1; ; attempt++) {
+      const c = withJson(call('POST', '/transactions'), json);
+      c.retryGateway = true;
+      try {
+        const reply = await this._send(c, signal);
+        return parseTransaction(reply.text);
+      } catch (e) {
+        const lost = e instanceof TabaError && (e.code === 'client.network' || e.code === 'client.timeout');
+        if (!lost || attempt >= max) {
+          throw e;
+        }
+      }
+      await this._transport.sleep(1000 * 2 ** Math.min(attempt - 1, 6), signal);
+    }
   }
 
   /**
@@ -426,6 +449,7 @@ class TabaClient {
       options.visibilityTimeout,
       (seconds) => this.changeVisibility(topic, message, seconds, { signal: options.signal }),
       options.signal,
+      () => this.transaction(),
     );
   }
 
@@ -444,6 +468,17 @@ class TabaClient {
         signal.removeEventListener('abort', onAbort);
       }
       await renewal;
+    }
+    const transaction = context._transaction;
+    if (transaction !== null) {
+      if (context.delete) {
+        transaction.ack(topic, context.message);
+      }
+      if (!transaction.isEmpty) {
+        // Without the signal, as the ack: the message was already handled.
+        await transaction.commit();
+      }
+      return;
     }
     if (context.delete) {
       try {

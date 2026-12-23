@@ -22,7 +22,7 @@ use futures_util::future::BoxFuture;
 use super::{Backup, lock};
 use crate::core::error::{ErrorCode, TabaError};
 use crate::core::topic::{StreamSpec, TopicDefinition};
-use crate::engine::log::{Committed, Partition, PartitionKey, Tier};
+use crate::engine::log::{Committed, Isolation, Partition, PartitionKey, Tier};
 use crate::storage::backup::keys::{self, StreamSegment};
 use crate::storage::backup::{ObjectInfo, StoreError};
 use crate::storage::log::LogRead;
@@ -499,7 +499,8 @@ impl Backup {
         let max_bytes = usize::try_from(self.rules.segment_max_bytes).unwrap_or(usize::MAX);
         let mut sent = 0;
         loop {
-            let committed = partition.committed();
+            // Only what was committed goes, as plain records: the bucket knows nothing of transactions.
+            let committed = partition.readable_end(Isolation::Committed);
             let uploaded = lock(&self.stream_state.logs)
                 .get(&partition.key)
                 .map_or(0, RemoteLog::end);
@@ -512,10 +513,12 @@ impl Backup {
             let old = self.note_waiting(&partition.key, true) >= self.rules.segment_max_age;
             let mut piece = Vec::new();
             while offset < committed && piece.len() < max_bytes {
-                let read = match partition
-                    .log
-                    .read(offset, max_bytes - piece.len(), committed)
-                {
+                let read = match partition.log.read_settled(
+                    offset,
+                    max_bytes - piece.len(),
+                    committed,
+                    false,
+                ) {
                     Ok(read) => read,
                     Err(e) => {
                         tracing::warn!(error = %e, topic = %partition.topic, "backup: could not read a partition to send it");

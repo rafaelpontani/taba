@@ -10,11 +10,14 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
-use super::{FetchItem, FetchRequest, Partition, StreamCall, StreamReply, Streams};
+use super::{
+    FetchItem, FetchRequest, GroupOffset, OffsetsVersion, Partition, StreamCall, StreamReply,
+    Streams,
+};
 use crate::core::error::TabaError;
 
 /// Where a partition's log is on one node.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LogPosition {
     /// Whether the node has the partition at all (opened or on disk).
@@ -24,6 +27,9 @@ pub struct LogPosition {
     pub end: u64,
     /// Whether this node leads the partition and has finished taking it over.
     pub leading: bool,
+    /// The groups' committed offsets the node has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offsets: Vec<GroupOffset>,
 }
 
 impl LogPosition {
@@ -56,16 +62,23 @@ impl Streams {
             None => None,
         };
         Ok(match found {
-            Some(p) => LogPosition {
-                present: true,
-                epoch: p.log.latest_epoch().map(|(e, _)| e),
-                start: p.log.start_offset(),
-                end: p.log.end_offset(),
-                leading: {
+            Some(p) => {
+                let (leading, offsets) = {
                     let state = p.lock();
-                    state.leader_epoch.is_some() && state.ready
-                },
-            },
+                    (
+                        state.leader_epoch.is_some() && state.ready,
+                        state.groups.versioned(),
+                    )
+                };
+                LogPosition {
+                    present: true,
+                    epoch: p.log.latest_epoch().map(|(e, _)| e),
+                    start: p.log.start_offset(),
+                    end: p.log.end_offset(),
+                    leading,
+                    offsets,
+                }
+            }
             None => LogPosition::default(),
         })
     }
@@ -135,15 +148,38 @@ impl Streams {
             epoch: partition.log.latest_epoch().map(|(e, _)| e),
             start: partition.log.start_offset(),
             end: partition.log.end_offset(),
-            leading: false,
+            ..LogPosition::default()
         };
-        let best = asked
+        // The coordinators' state (D384): a decision is confirmed once `write.quorum` nodes have it, so with every
+        // member's answer the longest log has every decision, unless as many nodes were lost as the quorum tolerates.
+        // Without one of the answers it might be the one missing.
+        if key.topic_id == super::INTERNAL_TOPIC
+            && let Some((node, _)) = asked.iter().find(|(_, reply)| reply.is_err())
+        {
+            tracing::debug!(
+                event.name = "taba.transaction.takeover_waits",
+                partition = key.partition,
+                node = %node,
+                "a node did not say where its copy of the coordinator's state is: asking again"
+            );
+            return Err(super::primary_unavailable());
+        }
+        let found: Vec<(String, LogPosition)> = asked
             .into_iter()
             .filter_map(|(node, reply)| match reply {
                 Ok(StreamReply::Position(p)) if p.present => Some((node, p)),
                 _ => None,
             })
-            .max_by_key(|(_, p)| p.rank());
+            .collect();
+        // The groups' offsets move without a record: another member may have a later one with the same log.
+        {
+            let now_ms = self.clock.now_millis();
+            let mut state = partition.lock();
+            for (_, position) in &found {
+                state.groups.merge_versioned(&position.offsets, now_ms);
+            }
+        }
+        let best = found.into_iter().max_by_key(|(_, p)| p.rank());
         let Some((source, wanted)) = best.filter(|(_, p)| p.rank() > mine.rank()) else {
             return Ok(());
         };
@@ -175,6 +211,7 @@ impl Streams {
                     offset: end,
                     epoch,
                     committed: partition.committed(),
+                    groups_version: Some(partition.lock().groups.version()),
                 }],
                 max_bytes: self.rules.fetch_max_bytes,
                 wait_ms: 0,
@@ -231,7 +268,7 @@ impl Streams {
         self.flush_all();
     }
 
-    /// Whether this node leads the partition and some replica does not have the whole log yet.
+    /// Whether this node leads the partition and some replica does not have the whole log and the groups' offsets yet.
     fn replicas_behind(&self, partition: &Partition) -> bool {
         let owners = self.owners(&partition.key.topic_id, partition.key.partition);
         if owners.first().is_none_or(|p| *p != self.node_id()) {
@@ -239,10 +276,17 @@ impl Streams {
         }
         let end = partition.log.end_offset();
         let state = partition.lock();
-        owners
-            .iter()
-            .skip(1)
-            .any(|owner| state.followers.get(owner).is_none_or(|f| f.offset < end))
+        let groups = if state.groups.is_empty() {
+            OffsetsVersion::default()
+        } else {
+            state.groups.version()
+        };
+        owners.iter().skip(1).any(|owner| {
+            state
+                .followers
+                .get(owner)
+                .is_none_or(|f| f.offset < end || f.groups.is_some_and(|theirs| theirs < groups))
+        })
     }
 
     async fn wait_any_commit(&self) {

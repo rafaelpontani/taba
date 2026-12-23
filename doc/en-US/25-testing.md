@@ -3,7 +3,7 @@ title: Testing
 summary: How Taba is tested — the levels (unit, one node, simulated cluster, connectors, end to end), the test tools (TestNode, TestCluster, in-memory network, manual clock, fake OTLP collector) and how to write and run a test.
 type: guide
 status: stable
-verified-on: 2026-12-10
+verified-on: 2026-12-23
 sources: [crates/taba-node/tests, crates/taba-node/tests/common, crates/taba-node/src/cluster/transport/memory, crates/taba-node/src/core/clock, connectors/rust, connectors/csharp/Taba.Client.Tests, connectors/contract, docker/validate.sh, docker/cluster.sh, docker/seed-demo.sh, docker/hang-hunt.sh]
 ---
 
@@ -41,7 +41,9 @@ There are also **tests over real TCP and TLS** (`tests/mtls.rs`, `tests/common/r
 | `cluster.rs`, `cluster_api.rs`, `channel.rs`, `notify.rs`, `replication.rs`, `definitions.rs` | Simulated cluster: join, routes, channel, quorum, definitions (`C`) |
 | `failures.rs`, `freezing.rs`, `sync.rs`, `recovery.rs`, `drain_cluster.rs` | Failure, voting, freezing, synchronization, return, drain |
 | `fifo_cluster.rs`, `volatile_cluster.rs` | FIFO and volatile in the cluster |
+| `transactions.rs`, `transactions_cluster.rs` | Transactions on one node and in the cluster: the coordinator lost in the middle, held messages, one outcome per `id` ([55-transactions.md](55-transactions.md)) |
 | `mtls.rs` | Cluster security over real TCP and mutual TLS |
+| `chaos_transactions.rs` | The same faults while clients move messages in transactions: each input has exactly one output ([37-guarantees.md](37-guarantees.md#transactions-under-chaos)) |
 | `chaos.rs` | Seeded faults while clients publish, consume and ack; a checker compares the recorded history with the guarantees ([37-guarantees.md](37-guarantees.md)) |
 | `uc_coverage.rs` | **Checks** the use cases (see [26-use-cases.md](26-use-cases.md)) |
 

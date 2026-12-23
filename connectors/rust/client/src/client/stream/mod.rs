@@ -146,7 +146,7 @@ impl Record {
         super::json_map(&self.headers)
     }
 
-    fn to_json(&self) -> String {
+    pub(super) fn to_json(&self) -> String {
         let mut out = format!(
             "{{\"body\":\"{}\",\"bodyEncoding\":\"base64\"",
             base64::encode(&self.body)

@@ -977,3 +977,14 @@ fn the_keys_that_never_had_an_effect_are_ignored_with_a_warning() {
         assert!(warning.contains(key), "{warning}");
     }
 }
+
+/// UC: UC-CFG-002
+#[test]
+fn the_default_size_of_a_transaction_follows_a_smaller_batch_and_one_chosen_does_not() {
+    let small = [("TABA_API_BATCH_MAX_BYTES", "3MB")];
+    let config = prod_with(&small).unwrap();
+    assert_eq!(config.transactions.max_bytes, 2 * 1024 * 1024);
+
+    let chosen = [small[0], ("TABA_TRANSACTIONS_MAX_BYTES", "2500KB")];
+    assert!(problems(prod_with(&chosen)).contains("transactions.max-bytes"));
+}

@@ -1,9 +1,9 @@
 ---
 title: Use cases and traceability
-summary: The format of the `UC-AREA-NNN` code, the test levels, how a test cites a case, the coverage rule that `uc_coverage` checks, the index of the 38 areas and how to read the two catalogues (implemented and planned).
+summary: The format of the `UC-AREA-NNN` code, the test levels, how a test cites a case, the coverage rule that `uc_coverage` checks, the index of the 39 areas and how to read the two catalogues (implemented and planned).
 type: guide
 status: stable
-verified-on: 2026-11-07 @ 4fbb808
+verified-on: 2026-12-23
 sources: [crates/taba-node/tests/uc_coverage.rs, doc/en-US/26a-implemented-use-cases.md, doc/en-US/26b-planned-use-cases.md]
 ---
 
@@ -69,7 +69,7 @@ The rule "every documented case has a test" **only fails with `TABA_UC_STRICT=1`
 
 Both are **maintained by hand**, in both languages: a new case goes in as a card in the format of the others (in 26a if it has a test, in 26b if not), and a case that gets its first test moves from 26b to 26a. Codes are never reused. A case in 26b **does not mean the behavior does not exist**, only that **no test cites it**. Some have "(pendente: D##)" in the text: they depend on a choice still to make, with the task in the [roadmap](32-roadmap.md).
 
-## The areas (38)
+## The areas (39)
 
 **Client** (the API that applications use):
 
@@ -85,6 +85,7 @@ Both are **maintained by hand**, in both languages: a new case goes in as a card
 | `VOL` | Volatile queue and managing node |
 | `FIF` | FIFO queue |
 | `GRP` | Message groups and fair delivery |
+| `TRX` | Transactions: all or nothing in one call, held messages, the coordinator, the producers of a stream |
 | `AUT` | Authentication and access tokens |
 | `LIM` | Rate limit and client IP |
 | `PAG` | Pagination |

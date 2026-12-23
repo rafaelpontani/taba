@@ -54,10 +54,26 @@ impl Deliveries {
 
     /// Every delivery up to `number`, included (the `multiple` of AMQP).
     pub fn take_up_to(&mut self, number: u64) -> Vec<InFlight> {
-        let rest = self.items.split_off(&(number.saturating_add(1)));
-        std::mem::replace(&mut self.items, rest)
-            .into_values()
+        self.take_numbered(number)
+            .into_iter()
+            .map(|(_, delivery)| delivery)
             .collect()
+    }
+
+    /// [`Self::take_up_to`] with the number of each one, for [`Self::put_back`].
+    pub fn take_numbered(&mut self, last: u64) -> Vec<(u64, InFlight)> {
+        let rest = match last.checked_add(1) {
+            Some(next) => self.items.split_off(&next),
+            None => BTreeMap::new(),
+        };
+        std::mem::replace(&mut self.items, rest)
+            .into_iter()
+            .collect()
+    }
+
+    /// A delivery that was taken is in flight again, with the number it had.
+    pub fn put_back(&mut self, number: u64, delivery: InFlight) {
+        self.items.insert(number, delivery);
     }
 
     pub fn take_all(&mut self) -> Vec<InFlight> {

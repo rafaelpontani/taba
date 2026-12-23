@@ -371,8 +371,26 @@ pub struct Delivery {
     pub take_max_attempts: Option<u32>,
 }
 
-#[derive(Debug, Clone)]
+/// The `transactions.*` keys (doc 55).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransactionRules {
+    /// Operations of one transaction, after a distributor became its queues and streams.
+    pub max_operations: usize,
+    /// The bodies of one transaction, together.
+    pub max_bytes: u64,
+    /// How long a Kafka transaction with no timeout of its own may stay open, and the most a client may ask for.
+    pub timeout_default: Duration,
+    pub timeout_max: Duration,
+    /// How long the outcome of a native transaction is remembered.
+    pub retention: Duration,
+    /// When an idle producer is forgotten by a partition.
+    pub producer_expiration: Duration,
+    /// When an idle `transactional.id` or consumer group generation is forgotten.
+    pub id_expiration: Duration,
+}
+
 /// The `stream.*` keys (doc 53).
+#[derive(Debug, Clone)]
 pub struct Stream {
     /// Partitions of a stream created without `partitions`.
     pub partitions_default: u32,
@@ -585,6 +603,7 @@ pub struct Config {
     pub delivery: Delivery,
     pub retention: Retention,
     pub stream: Stream,
+    pub transactions: TransactionRules,
     pub fifo: Fifo,
     pub topics: Topics,
     pub telemetry: Telemetry,
@@ -869,6 +888,50 @@ impl Config {
             compaction_interval: s.get("stream.compaction.interval")?,
             tombstone_retention: s.get("stream.compaction.tombstone-retention")?,
         };
+        // The bodies go in base64 inside the record of the decision, which is one batch of the coordinator's log.
+        let largest = batch.max_bytes.saturating_mul(2) / 3;
+        let mut transactions = TransactionRules {
+            max_operations: s.get::<u32>("transactions.max-operations")? as usize,
+            max_bytes: s.get::<Bytes>("transactions.max-bytes")?.0,
+            timeout_default: s.get("transactions.timeout.default")?,
+            timeout_max: s.get("transactions.timeout.max")?,
+            retention: s.get("transactions.retention")?,
+            producer_expiration: s.get("transactions.producer-id.expiration")?,
+            id_expiration: s.get("transactions.transactional-id.expiration")?,
+        };
+        if transactions.max_operations == 0 || transactions.max_bytes == 0 {
+            problems.push(
+                "transactions.max-operations and transactions.max-bytes must be greater than zero"
+                    .into(),
+            );
+        }
+        if transactions.max_bytes > largest {
+            if s.is_set("transactions.max-bytes") {
+                problems.push(
+                    "transactions.max-bytes must be at most two thirds of api.batch.max-bytes"
+                        .into(),
+                );
+            } else {
+                // A smaller batch chosen before the transactions existed must not stop the node: the default follows it.
+                transactions.max_bytes = largest;
+            }
+        }
+        if transactions.timeout_default.is_zero()
+            || transactions.timeout_default > transactions.timeout_max
+        {
+            problems.push(
+                "transactions.timeout.default must be between 1ms and transactions.timeout.max"
+                    .into(),
+            );
+        }
+        if transactions.retention < Duration::from_secs(60)
+            || transactions.producer_expiration < transactions.retention
+        {
+            problems.push(
+                "transactions.retention must be at least 60s and at most transactions.producer-id.expiration"
+                    .into(),
+            );
+        }
         if stream.compaction_interval.is_zero() {
             problems.push("stream.compaction.interval must be greater than zero".into());
         }
@@ -1191,6 +1254,7 @@ impl Config {
             delivery,
             retention,
             stream,
+            transactions,
             fifo,
             topics,
             telemetry,

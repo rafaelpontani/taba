@@ -2,7 +2,9 @@
 //!
 //! - **Committed offsets**: per group, the offset it will start from (everything before it was processed). Moved by
 //!   the ack (cumulative), written to `groups.json` in the partition folder every `stream.commit.interval` and sent to
-//!   the replicas in the fetch.
+//!   the replicas in the fetch. Every move takes the next [`OffsetsVersion`]: a replica copies the primary's offsets as
+//!   they are (also when one goes back) and says which version it has, which is how the primary knows a quorum has a
+//!   move; a new primary keeps, for each group, the newest among the members of the table.
 //! - **Leases**: per group, the member that reads the partition now, the lease's generation (inside the
 //!   `receiptToken`, so the ack of a member that lost the partition is `409 message.stale-receipt`) and the cursor
 //!   (what was already delivered; only in memory: a lost cursor starts again from the committed offset).
@@ -21,6 +23,30 @@ pub const GROUPS_FILE: &str = "groups.json";
 /// How often a replica writes down that a group of its primary is still there.
 const SEEN_WRITE_MS: u64 = 60 * 60 * 1000;
 
+/// When an offset was moved, in the order of the moves of a partition: the leader epoch, then a count inside it. Zero:
+/// before the versions existed (a file or a node of an earlier release).
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "camelCase")]
+pub struct OffsetsVersion {
+    pub epoch: u32,
+    pub seq: u64,
+}
+
+impl OffsetsVersion {
+    fn is_zero(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn next(self) -> Self {
+        Self {
+            seq: self.seq + 1,
+            ..self
+        }
+    }
+}
+
 /// A group's committed offset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +54,18 @@ pub struct Committed {
     pub offset: u64,
     /// When it was last moved (ms): a group with no lease and no commit for `stream.group.retention` is forgotten.
     pub at_ms: u64,
+    /// The move that left it there.
+    #[serde(default, skip_serializing_if = "OffsetsVersion::is_zero")]
+    pub version: OffsetsVersion,
+}
+
+/// A group's committed offset between nodes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupOffset {
+    pub group: String,
+    pub offset: u64,
+    pub version: OffsetsVersion,
 }
 
 /// A partition lent to a member of a group.
@@ -43,6 +81,10 @@ pub struct Lease {
 #[derive(Debug, Default)]
 pub struct Groups {
     committed: HashMap<String, Committed>,
+    /// The last move of any group here.
+    version: OffsetsVersion,
+    /// The offsets are a copy of the primary's, which decides when a group is forgotten.
+    copy: bool,
     dirty: bool,
     leases: HashMap<String, Lease>,
     members: HashMap<String, HashMap<String, Instant>>,
@@ -56,8 +98,14 @@ impl Groups {
             .ok()
             .and_then(|bytes| serde_json::from_slice::<HashMap<String, Committed>>(&bytes).ok())
             .unwrap_or_default();
+        let version = committed
+            .values()
+            .map(|c| c.version)
+            .max()
+            .unwrap_or_default();
         Self {
             committed,
+            version,
             ..Self::default()
         }
     }
@@ -90,7 +138,98 @@ impl Groups {
         self.committed.get(group).copied()
     }
 
-    /// Every group's committed offset (what goes to the replicas).
+    /// Whether no group has an offset here.
+    pub fn is_empty(&self) -> bool {
+        self.committed.is_empty()
+    }
+
+    /// The last move of any group here.
+    pub fn version(&self) -> OffsetsVersion {
+        self.version
+    }
+
+    fn moved(&mut self) -> OffsetsVersion {
+        self.version = self.version.next();
+        self.dirty = true;
+        self.version
+    }
+
+    /// This node starts to lead the partition in `epoch`: its moves come after every one before, and the replicas copy
+    /// what it has.
+    pub fn lead(&mut self, epoch: u32) {
+        let start = OffsetsVersion { epoch, seq: 0 };
+        self.version = self.version.max(start).next();
+        self.copy = false;
+        for entry in self.committed.values_mut() {
+            if entry.version.is_zero() {
+                entry.version = self.version;
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// Every group's committed offset with its version (what goes to the nodes).
+    pub fn versioned(&self) -> Vec<GroupOffset> {
+        let mut out: Vec<GroupOffset> = self
+            .committed
+            .iter()
+            .map(|(group, c)| GroupOffset {
+                group: group.clone(),
+                offset: c.offset,
+                version: c.version,
+            })
+            .collect();
+        out.sort_by(|a, b| a.group.cmp(&b.group));
+        out
+    }
+
+    /// The primary's offsets at `version`, on a replica: they replace the ones here, unless they are older.
+    pub fn adopt(&mut self, offsets: &[GroupOffset], version: OffsetsVersion, now_ms: u64) {
+        if version < self.version {
+            return;
+        }
+        self.committed = offsets
+            .iter()
+            .map(|o| {
+                (
+                    o.group.clone(),
+                    Committed {
+                        offset: o.offset,
+                        at_ms: now_ms,
+                        version: o.version,
+                    },
+                )
+            })
+            .collect();
+        self.version = version;
+        self.copy = true;
+        self.dirty = true;
+    }
+
+    /// The offsets another member has, when this node takes the partition over: for each group the latest move stays
+    /// (without versions, the offset furthest ahead).
+    pub fn merge_versioned(&mut self, offsets: &[GroupOffset], now_ms: u64) {
+        for o in offsets {
+            if self
+                .committed
+                .get(&o.group)
+                .is_none_or(|known| (known.version, known.offset) < (o.version, o.offset))
+            {
+                self.committed.insert(
+                    o.group.clone(),
+                    Committed {
+                        offset: o.offset,
+                        at_ms: now_ms,
+                        version: o.version,
+                    },
+                );
+                self.dirty = true;
+            }
+            self.version = self.version.max(o.version);
+        }
+    }
+
+    /// Every group's committed offset (what goes to a replica of an earlier release).
     pub fn offsets_snapshot(&self) -> Vec<(String, u64)> {
         let mut out: Vec<(String, u64)> = self
             .committed
@@ -125,6 +264,7 @@ impl Groups {
                 let restored = Committed {
                     offset: saved.offset,
                     at_ms: now_ms,
+                    version: OffsetsVersion::default(),
                 };
                 self.committed.insert(group.clone(), restored);
                 self.dirty = true;
@@ -132,7 +272,7 @@ impl Groups {
         }
     }
 
-    /// The primary's offsets, on a replica: only forward. A group the primary still has is alive: it counts as seen
+    /// The offsets of a primary of an earlier release, on a replica: only forward. A group the primary still has is alive: it counts as seen
     /// now, so the replica does not forget it and, if it takes over, keeps it for a whole `stream.group.retention`.
     pub fn merge_offsets(&mut self, offsets: &[(String, u64)], now_ms: u64) {
         for (group, offset) in offsets {
@@ -141,6 +281,7 @@ impl Groups {
                 Committed {
                     offset: 0,
                     at_ms: now_ms,
+                    version: OffsetsVersion::default(),
                 }
             });
             // The time alone is not worth a write at every fetch: once an hour is enough.
@@ -154,34 +295,56 @@ impl Groups {
 
     /// Moves a group's committed offset forward (an ack: cumulative, a smaller one is ignored). Returns whether it moved.
     pub fn commit(&mut self, group: &str, offset: u64, now_ms: u64) -> bool {
-        let entry = self.committed.entry(group.to_owned()).or_insert(Committed {
-            offset: 0,
-            at_ms: now_ms,
-        });
-        entry.at_ms = now_ms;
-        if offset > entry.offset {
-            entry.offset = offset;
-            self.dirty = true;
-            return true;
+        if let Some(entry) = self.committed.get_mut(group) {
+            entry.at_ms = now_ms;
+            if offset <= entry.offset {
+                return false;
+            }
         }
-        false
-    }
-
-    /// Sets a group's offset (the reset of `PUT /topics/{topic}/offsets`), also backwards, and ends its lease.
-    pub fn reset(&mut self, group: &str, offset: u64, now_ms: u64) {
+        let version = self.moved();
         self.committed.insert(
             group.to_owned(),
             Committed {
                 offset,
                 at_ms: now_ms,
+                version,
+            },
+        );
+        true
+    }
+
+    /// Sets a group's offset (the reset of `PUT /topics/{topic}/offsets`), also backwards, and ends its lease.
+    pub fn reset(&mut self, group: &str, offset: u64, now_ms: u64) {
+        let version = self.moved();
+        self.committed.insert(
+            group.to_owned(),
+            Committed {
+                offset,
+                at_ms: now_ms,
+                version,
             },
         );
         self.leases.remove(group);
-        self.dirty = true;
     }
 
     pub fn lease(&self, group: &str) -> Option<&Lease> {
         self.leases.get(group)
+    }
+
+    /// Whether `member` already has the partition.
+    pub fn holds(&self, group: &str, member: &str, now: Instant) -> bool {
+        self.leases
+            .get(group)
+            .is_some_and(|lease| lease.member == member && lease.until > now)
+    }
+
+    /// Renews the lease until `now + timeout`, if `generation` is still it.
+    pub fn renew(&mut self, group: &str, generation: u64, timeout: Duration, now: Instant) -> bool {
+        let current = self.is_current(group, generation, now);
+        if current && let Some(lease) = self.leases.get_mut(group) {
+            lease.until = lease.until.max(now + timeout);
+        }
+        current
     }
 
     /// Lends the partition to `member` (or renews its lease) until `now + timeout`. A lease of another member that
@@ -294,8 +457,12 @@ impl Groups {
         self.release(group, member);
     }
 
-    /// Forgets the groups with no lease, no member and no commit for `retention`.
+    /// Forgets the groups with no lease, no member and no commit for `retention`. A copy of a primary's offsets waits
+    /// for the primary to do it.
     pub fn expire(&mut self, now: Instant, now_ms: u64, retention: Duration) {
+        if self.copy {
+            return;
+        }
         let retention_ms = u64::try_from(retention.as_millis()).unwrap_or(u64::MAX);
         let before = self.committed.len();
         let leases = &self.leases;
@@ -308,7 +475,7 @@ impl Groups {
                 || now_ms.saturating_sub(c.at_ms) < retention_ms
         });
         if self.committed.len() != before {
-            self.dirty = true;
+            self.moved();
         }
     }
 

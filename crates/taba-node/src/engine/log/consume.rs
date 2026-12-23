@@ -12,10 +12,11 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use super::{
-    StreamCall, StreamReply, Streams, decode_records, out_of_range, primary_unavailable,
+    Isolation, StreamCall, StreamReply, Streams, decode_records, out_of_range, primary_unavailable,
     unexpected_reply,
 };
 use crate::core::error::{ErrorCode, TabaError};
+use crate::storage::log::producers::{ProducerView, is_once};
 
 /// Where a group without a committed offset starts, or where a reset moves it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -47,6 +48,8 @@ pub struct GroupReadRequest {
     pub reset: Reset,
     /// How long to wait for a record (ms).
     pub wait_ms: u64,
+    #[serde(default)]
+    pub isolation: Isolation,
 }
 
 /// What a member got from one partition.
@@ -62,7 +65,7 @@ pub struct GroupReadReply {
     pub batches: Vec<u8>,
     /// How many records of `batches`, from `from`, are this delivery.
     pub count: usize,
-    /// The confirmed end.
+    /// The end of what the member may read.
     pub end_offset: u64,
     /// Another member holds the partition (its lease has not expired).
     pub held_by: Option<String>,
@@ -80,12 +83,28 @@ impl GroupReadReply {
 pub struct PartitionInfo {
     pub start_offset: u64,
     pub end_offset: u64,
+    /// Where the first open transaction begins; absent when none is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stable_offset: Option<u64>,
     /// The committed offset of each group.
     pub groups: Vec<(String, u64)>,
     /// The live members of each group that has any, sorted (partition 0's primary keeps them; empty on the other
     /// partitions, and absent from the answer of a node that predates the field).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<(String, Vec<String>)>,
+}
+
+/// The offset a transaction gives a group in a partition (doc 55), after it was decided.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OffsetMove {
+    pub topic: String,
+    pub topic_id: String,
+    pub partition: u32,
+    pub group: String,
+    pub offset: u64,
+    /// Also to an earlier offset than the one the group has.
+    pub back: bool,
 }
 
 /// The `receiptToken` of a record read by a group: the lease's generation and the group's name. The record's `id`
@@ -113,6 +132,9 @@ fn stale() -> TabaError {
     )
 }
 
+/// The pause before asking again whether a transaction still has to move a group's offsets.
+const PENDING_AGAIN: std::time::Duration = std::time::Duration::from_millis(50);
+
 impl Streams {
     /// The partition's offsets and its groups, from its primary.
     pub async fn partition_info(
@@ -132,6 +154,29 @@ impl Streams {
         }
     }
 
+    /// The producers the partition remembers, from its primary, by id. The ones of the server itself, which write only one
+    /// batch, are left out.
+    pub async fn partition_producers(
+        &self,
+        topic: &str,
+        topic_id: &str,
+        partition: u32,
+    ) -> Result<Vec<(i64, ProducerView)>, TabaError> {
+        let call = StreamCall::Producers {
+            topic: topic.to_owned(),
+            topic_id: topic_id.to_owned(),
+            partition,
+        };
+        match self.call_primary(topic_id, partition, call).await? {
+            StreamReply::Producers { mut producers } => {
+                producers.retain(|(id, _)| !is_once(*id));
+                producers.sort_by_key(|(id, _)| *id);
+                Ok(producers)
+            }
+            _ => Err(unexpected_reply()),
+        }
+    }
+
     pub(super) fn partition_info_local(
         &self,
         topic: &str,
@@ -146,16 +191,18 @@ impl Streams {
                 state.groups.live_members(Instant::now()),
             )
         };
+        let end_offset = p.committed();
         Ok(PartitionInfo {
             start_offset: self.first_offset(&p),
-            end_offset: p.committed(),
+            end_offset,
+            stable_offset: Some(p.log.stable_end(end_offset)).filter(|s| *s < end_offset),
             groups,
             members,
         })
     }
 
     /// The partition, when this node is its primary.
-    fn primary_partition(
+    pub(super) fn primary_partition(
         &self,
         topic: &str,
         topic_id: &str,
@@ -329,22 +376,38 @@ impl Streams {
     }
 
     /// The primary's side: takes or renews the lease, commits what the lease delivered before (with `auto_commit`),
-    /// and delivers from the cursor up to the confirmed end, waiting up to `wait_ms` for a record.
+    /// and delivers from the cursor up to the end the member may read, waiting up to `wait_ms` for a record.
     pub(super) async fn group_read_local(
         &self,
         request: GroupReadRequest,
     ) -> Result<GroupReadReply, TabaError> {
         let p = self.primary_partition(&request.topic, &request.topic_id, request.partition)?;
         let deadline = Instant::now() + std::time::Duration::from_millis(request.wait_ms);
+        // Whoever starts to read goes on from the committed offset: not while a transaction may still move it.
+        while !p
+            .lock()
+            .groups
+            .holds(&request.group, &request.member, Instant::now())
+            && self.offsets_pending(&p, &request.group).await?
+        {
+            if Instant::now() + PENDING_AGAIN >= deadline {
+                return Ok(GroupReadReply {
+                    partition: request.partition,
+                    end_offset: p.readable_end(request.isolation),
+                    ..GroupReadReply::default()
+                });
+            }
+            tokio::time::sleep(PENDING_AGAIN).await;
+        }
         loop {
-            let committed_end = p.committed();
+            let committed_end = p.readable_end(request.isolation);
             let first = self.first_offset(&p);
             let (generation, cursor) = {
                 let mut state = p.lock();
                 let epoch = u64::from(state.leader_epoch.unwrap_or(0));
                 let start = match state.groups.committed(&request.group) {
                     Some(c) => c.offset,
-                    None => self.reset_offset(&p, request.reset)?,
+                    None => self.reset_offset(&p, request.reset, request.isolation)?,
                 };
                 let now_ms = self.clock.now_millis();
                 let lease = match state.groups.acquire(
@@ -380,7 +443,13 @@ impl Streams {
             if cursor < committed_end {
                 let max_bytes = request.max_bytes.min(self.rules.fetch_max_bytes).max(1);
                 let read = self
-                    .read_batches(&p, cursor, max_bytes, committed_end)
+                    .read_batches(
+                        &p,
+                        cursor,
+                        max_bytes,
+                        committed_end,
+                        super::tier::View::Settled(request.isolation),
+                    )
                     .await?;
                 let records =
                     decode_records(request.partition, &read.bytes, cursor, request.max_records)?;
@@ -416,13 +485,19 @@ impl Streams {
                     ..GroupReadReply::default()
                 });
             }
-            p.wait_committed_past(cursor, deadline).await;
+            p.wait_readable_past(cursor, request.isolation, deadline)
+                .await;
         }
     }
 
-    fn reset_offset(&self, p: &super::Partition, reset: Reset) -> Result<u64, TabaError> {
+    fn reset_offset(
+        &self,
+        p: &super::Partition,
+        reset: Reset,
+        isolation: Isolation,
+    ) -> Result<u64, TabaError> {
         let start = self.first_offset(p);
-        let end = p.committed();
+        let end = p.readable_end(isolation);
         Ok(match reset {
             Reset::Earliest => start,
             Reset::Latest => end,
@@ -459,7 +534,78 @@ impl Streams {
             .map(|_| ())
     }
 
-    pub(super) fn group_commit_local(
+    pub(super) async fn group_commit_local(
+        &self,
+        topic: &str,
+        topic_id: &str,
+        partition: u32,
+        group: &str,
+        generation: u64,
+        offset: u64,
+    ) -> Result<(), TabaError> {
+        let p = self.primary_partition(topic, topic_id, partition)?;
+        {
+            let mut state = p.lock();
+            let epoch = u64::from(state.leader_epoch.unwrap_or(0));
+            let lease_generation = generation & 0xffff_ffff;
+            if generation >> 32 != epoch
+                || !state
+                    .groups
+                    .is_current(group, lease_generation, Instant::now())
+            {
+                return Err(stale());
+            }
+            let end = p.committed();
+            if offset > end {
+                return Err(out_of_range(
+                    offset.saturating_sub(1),
+                    self.first_offset(&p),
+                    end,
+                ));
+            }
+            state.groups.commit(group, offset, self.clock.now_millis());
+        }
+        self.wait_group_offset(&p, group).await
+    }
+
+    /// Whether a transaction may still move the group's offset in the partition; an error when it could not be found out.
+    async fn offsets_pending(&self, p: &super::Partition, group: &str) -> Result<bool, TabaError> {
+        if !self.internal_in_use().await {
+            return Ok(false);
+        }
+        match self.transactions() {
+            Some(transactions) => Box::pin(transactions.pending_offsets(group))
+                .await
+                .map(|pending| pending.has(&p.key.topic_id, p.key.partition)),
+            None => Ok(false),
+        }
+    }
+
+    /// Checks that `generation` is the lease of the group and that it can go to `offset`, and renews the lease: nobody
+    /// else reads the partition while the transaction that will move it is decided.
+    pub async fn group_hold(
+        &self,
+        topic: &str,
+        topic_id: &str,
+        partition: u32,
+        group: &str,
+        generation: u64,
+        offset: u64,
+    ) -> Result<(), TabaError> {
+        let call = StreamCall::GroupHold {
+            topic: topic.to_owned(),
+            topic_id: topic_id.to_owned(),
+            partition,
+            group: group.to_owned(),
+            generation,
+            offset,
+        };
+        self.call_primary(topic_id, partition, call)
+            .await
+            .map(|_| ())
+    }
+
+    pub(super) fn group_hold_local(
         &self,
         topic: &str,
         topic_id: &str,
@@ -471,11 +617,14 @@ impl Streams {
         let p = self.primary_partition(topic, topic_id, partition)?;
         let mut state = p.lock();
         let epoch = u64::from(state.leader_epoch.unwrap_or(0));
-        let lease_generation = generation & 0xffff_ffff;
+        let now = Instant::now();
         if generation >> 32 != epoch
-            || !state
-                .groups
-                .is_current(group, lease_generation, Instant::now())
+            || !state.groups.renew(
+                group,
+                generation & 0xffff_ffff,
+                self.rules.lease_timeout,
+                now,
+            )
         {
             return Err(stale());
         }
@@ -487,8 +636,31 @@ impl Streams {
                 end,
             ));
         }
-        state.groups.commit(group, offset, self.clock.now_millis());
         Ok(())
+    }
+
+    /// Moves a group's offset as a transaction decided, and waits for the quorum. Idempotent.
+    pub async fn group_move(&self, moved: OffsetMove) -> Result<(), TabaError> {
+        let (topic_id, partition) = (moved.topic_id.clone(), moved.partition);
+        self.call_primary(&topic_id, partition, StreamCall::GroupMove(moved))
+            .await
+            .map(|_| ())
+    }
+
+    pub(super) async fn group_move_local(&self, moved: &OffsetMove) -> Result<(), TabaError> {
+        let p = self.primary_partition(&moved.topic, &moved.topic_id, moved.partition)?;
+        let offset = self.reset_offset(&p, Reset::Offset(moved.offset), Isolation::Uncommitted)?;
+        {
+            let mut state = p.lock();
+            let now_ms = self.clock.now_millis();
+            let known = state.groups.committed(&moved.group).map(|c| c.offset);
+            if moved.back && known.is_some_and(|known| known > offset) {
+                state.groups.reset(&moved.group, offset, now_ms);
+            } else {
+                state.groups.commit(&moved.group, offset, now_ms);
+            }
+        }
+        self.wait_group_offset(&p, &moved.group).await
     }
 
     /// Moves the group to `to` on the partition (also backwards) and ends its lease. Returns the new offset.
@@ -527,10 +699,16 @@ impl Streams {
             Reset::Time(t) => Reset::Offset(self.offset_at(&p, t).await?),
             other => other,
         };
-        let offset = self.reset_offset(&p, to)?;
+        // A position the caller chose stays: a group may be past an open transaction.
+        let isolation = match to {
+            Reset::Offset(_) => Isolation::Uncommitted,
+            _ => Isolation::Committed,
+        };
+        let offset = self.reset_offset(&p, to, isolation)?;
         p.lock()
             .groups
             .reset(group, offset, self.clock.now_millis());
+        self.wait_group_offset(&p, group).await?;
         Ok(offset)
     }
 }

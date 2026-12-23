@@ -15,7 +15,7 @@ use crate::tui::screens::cluster::view::error_text;
 use crate::tui::screens::cluster::Unit;
 use crate::tui::screens::topics::messages;
 use crate::tui::screens::topics::monitor::{
-    charts_of, line_points, lines_of, window_ms, ChartDef, LineDef,
+    charts_of, line_points, lines_of, window_ms, ChartDef, Extra, LineDef,
 };
 
 /// A value as a chart shows it: a count, a rate per second or an age.
@@ -233,18 +233,47 @@ fn draw_chart_in(
         })
         .collect();
     // The title carries the legend: a marker and a color for each line, and what it is now (TUI-MON-02).
-    let mut title = vec![Span::raw(format!(" {} ", tx.t(def.title)))];
-    for (i, (line, points)) in lines.iter().enumerate() {
-        let now = points
-            .last()
-            .map_or_else(|| "—".to_owned(), |p| fmt(lang, def.unit, p.value));
-        let text = if compact {
-            format!(" {} {now}", th.marker(i))
-        } else {
-            format!(" {} {} {now} ", th.marker(i), line.label)
-        };
-        title.push(Span::styled(text, th.series(i)));
+    let now_of = |points: &[Point]| points.last().map(|p| p.value);
+    let figure =
+        |value: Option<f64>| value.map_or_else(|| "—".to_owned(), |v| fmt(lang, def.unit, v));
+    let mut legend: Vec<Span> = if compact && def.extra == Extra::Partitions {
+        // One value per partition does not fit in a cell of the strip: it shows the largest end, as the list does.
+        let largest = lines.iter().filter_map(|(_, p)| now_of(p)).reduce(f64::max);
+        vec![Span::raw(format!(" {}", figure(largest)))]
+    } else {
+        lines
+            .iter()
+            .enumerate()
+            .map(|(i, (line, points))| {
+                let now = figure(now_of(points));
+                let text = if compact {
+                    format!(" {} {now}", th.marker(i))
+                } else {
+                    format!(" {} {} {now} ", th.marker(i), line.label)
+                };
+                Span::styled(text, th.series(i))
+            })
+            .collect()
+    };
+    let mut name = tx.t(def.title);
+    if compact {
+        // A value cut in half reads as another number: only the ones that fit whole are shown, and the name gives
+        // way to the first.
+        let room = usize::from(area.width.saturating_sub(2));
+        let first = legend.first().map_or(0, Span::width);
+        name = name.chars().take(room.saturating_sub(first + 2)).collect();
+        let mut used = name.chars().count() + 2;
+        let fits = legend
+            .iter()
+            .take_while(|span| {
+                used += span.width();
+                used <= room
+            })
+            .count();
+        legend.truncate(fits);
     }
+    let mut title = vec![Span::raw(format!(" {} ", name.trim_end()))];
+    title.extend(legend);
     let block = Block::bordered().title(Line::from(title));
     let values: Vec<f64> = lines
         .iter()

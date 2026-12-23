@@ -50,7 +50,8 @@ op key=value key=value ... [as=name] [=> expectation expectation ...]
 | `changeVisibility` | `topic id receipt seconds` | `id invisibleUntil` |
 | `publishBatch` | `topic texts` (one text per item) `[groupId] [bad=true]` (`bad` adds an item with an invalid content type) | `count statuses` (the `status` of each item, in order) |
 | `settleBatch` | `topic max wait visibility action` (`ack` or `visibility` with `seconds`) `[stale=true]`: consumes, then acks or changes the invisibility of what came in one batch; `stale` gives the first one back and takes it again first, so its receipt is old | `count statuses` |
-| `handle` | `topic mode max wait visibility [hold]`; mode `ok`, `fail`, `keep` or `slow` | `handled failed bodies leaseLost` |
+| `transaction` | `[to texts]` (one text per message published to `to`) `[topic max wait visibility action]` (`ack`, `release` or `deadLetter`: consumes from `topic` and settles what came) `[stale=true]` (as in `settleBatch`) `[twice=true]` (commits it again, with the same id) | `id status count` (publications) `known` (the status asked for by the id afterwards) |
+| `handle` | `topic mode max wait visibility [hold] [publishTo]`; mode `ok`, `fail`, `keep` or `slow`; `publishTo`: the handler publishes the message's text there, in its transaction | `handled failed bodies leaseLost` |
 | `subscribe` | `topic count timeout visibility [failFirst=true]` | `count bodies` |
 | `cancelConsume` | `topic after` | `cancelled fast` |
 | `drain` | `topic count timeout` | `count bodies` (sorted) |

@@ -16,6 +16,8 @@ pub enum Scope {
     Profiles,
     /// The Gateways tab.
     Gateways,
+    /// The Transactions tab.
+    Transactions,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +79,8 @@ pub enum Action {
     MsgAck,
     MsgAckAll,
     MsgRelease,
+    /// The message goes to the dead-letter: only a transaction does it.
+    MsgDeadLetter,
     MsgVisibility,
     MsgPrune,
     /// A stream: follow its newest records as they come, or pause.
@@ -95,6 +99,11 @@ pub enum Action {
     GatewayDetail,
     /// The charts of the gateways of one node, on the Gateways tab.
     GatewayCharts,
+    /// Begins a transaction, or opens the one being put together, on any tab.
+    Transaction,
+    /// Opens a transaction by its `id`, on the Transactions tab.
+    TransactionFind,
+    TransactionLive,
     ProfileUse,
     ProfileNew,
     ProfileEdit,
@@ -164,20 +173,28 @@ const fn bind(
 }
 
 use Key::{Alt, Char, Code, Ctrl};
-use Scope::{Cluster, Gateways, Global, Messages, Monitor, Profiles, Tokens, Topics};
+use Scope::{Cluster, Gateways, Global, Messages, Monitor, Profiles, Tokens, Topics, Transactions};
 
 pub const BINDINGS: &[Binding] = &[
     bind(
         Action::GoTab(0),
         Global,
         &[Char('1')],
-        "1…5",
+        "1…6",
         Some("keys.tab"),
     ),
     bind(Action::GoTab(1), Global, &[Char('2')], "2", None),
     bind(Action::GoTab(2), Global, &[Char('3')], "3", None),
     bind(Action::GoTab(3), Global, &[Char('4')], "4", None),
     bind(Action::GoTab(4), Global, &[Char('5')], "5", None),
+    bind(Action::GoTab(5), Global, &[Char('6')], "6", None),
+    bind(
+        Action::Transaction,
+        Global,
+        &[Char('T')],
+        "T",
+        Some("keys.transaction"),
+    ),
     bind(
         Action::TabNext,
         Global,
@@ -552,6 +569,13 @@ pub const BINDINGS: &[Binding] = &[
         Some("keys.messages.release"),
     ),
     bind(
+        Action::MsgDeadLetter,
+        Messages,
+        &[Char('D')],
+        "D",
+        Some("keys.messages.dead-letter"),
+    ),
+    bind(
         Action::MsgPrune,
         Messages,
         &[Char('P')],
@@ -615,6 +639,21 @@ pub const BINDINGS: &[Binding] = &[
         &[Char('g')],
         "g",
         Some("keys.gateways.charts"),
+    ),
+    // The list is not filtered: `/` opens one by its `id`.
+    bind(
+        Action::TransactionFind,
+        Transactions,
+        &[Char('/')],
+        "/",
+        Some("keys.transactions.find"),
+    ),
+    bind(
+        Action::TransactionLive,
+        Transactions,
+        &[Char(' ')],
+        "Space",
+        Some("keys.transactions.live"),
     ),
     bind(
         Action::ProfileUse,

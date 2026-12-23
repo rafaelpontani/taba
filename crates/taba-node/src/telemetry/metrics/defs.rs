@@ -332,6 +332,12 @@ pub static WRITE_COORDINATED: Def = def(
     "{message}",
     "Message operations coordinated by this node (publish, invisibility, ack, dead-letter).",
 );
+pub static TRANSACTIONS: Def = def(
+    "taba.transactions",
+    Kind::Counter,
+    "{transaction}",
+    "Transactions this node decided, by outcome.",
+);
 pub static WRITE_RETRIES: Def = def(
     "taba.write.retries",
     Kind::Counter,

@@ -283,6 +283,18 @@ public static class Program
                 await EnsureChannel();
                 await Amqp.TxSelect();
                 return r;
+            case "txCommit":
+            {
+                await EnsureChannel();
+                var codes = await Amqp.TxCommit();
+                r["returned"] = codes.Count > 0 ? "true" : "false";
+                if (codes.Count > 0) r["replyCode"] = codes[codes.Count - 1];
+                return r;
+            }
+            case "txRollback":
+                await EnsureChannel();
+                await Amqp.TxRollback();
+                return r;
             case "qos":
                 await EnsureChannel();
                 await Amqp.Qos(ushort.Parse(p["prefetch"]), Flag(p, "global"));

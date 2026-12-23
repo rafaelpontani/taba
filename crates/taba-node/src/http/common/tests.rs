@@ -50,16 +50,23 @@ fn app() -> Router {
         clock.clone(),
         std::time::Duration::from_secs(25),
     );
+    let streams = crate::engine::log::Streams::new(
+        std::path::Path::new("unused"),
+        "n".into(),
+        crate::engine::log::StreamRules::default(),
+        clock.clone(),
+    );
     let state = AppState::from(AppShared {
         clock: clock.clone(),
         backup: None,
         topics,
-        streams: crate::engine::log::Streams::new(
-            std::path::Path::new("unused"),
-            "n".into(),
-            crate::engine::log::StreamRules::default(),
+        transactions: crate::engine::txn::Transactions::new(
+            streams.clone(),
             clock.clone(),
+            config.transactions.clone(),
+            None,
         ),
+        streams,
         messages,
         node,
         drain,

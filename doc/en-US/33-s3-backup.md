@@ -55,6 +55,8 @@ The `topicId` in the path prevents the messages of a **deleted** topic from resu
 
 **Streams** go as pieces of each partition's log, sent by the partition's primary up to the confirmed end, plus one object with the groups' committed offsets per partition (`streams/<topic>/<topicId>/<partition>/…`): how they are sent, kept, read back and restored is in [53-streams.md](53-streams.md#s3-backup-and-tiered-storage). The rest of this document is about the queues.
 
+Of a [transaction](55-transactions.md) the bucket gets only what was committed, as plain records: neither the records of an aborted one, nor its markers, nor the coordinator's stream `taba.transactions`.
+
 ## Messages: from commit to segment
 
 1. **Local outbox.** The commit only inserts the `id` in `outbox` in `_backup.db` (SQLite, next to `_node.db`). Only the **owner** (block primary) enqueues. There is no ceiling: if the disk fills up, the node goes into `failed`, as with any lack of space (the outbox only stores IDs, and grows only with the backlog that already occupies the disk).

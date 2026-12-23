@@ -47,6 +47,7 @@ catalog! {
     ValidationInvalidContentType => ("validation.invalid-content-type", 400),
     ValidationGroupIdRequired => ("validation.group-id-required", 400),
     ValidationInvalidCursor => ("validation.invalid-cursor", 400),
+    TransactionExpired => ("transaction.expired", 400),
     ValidationMaxBytesAboveHardLimit => ("validation.max-bytes-above-hard-limit", 400),
     // Authentication and authorization (401 and 403)
     AuthUnauthorized => ("auth.unauthorized", 401),
@@ -62,6 +63,7 @@ catalog! {
     RouteNotFound => ("route.not-found", 404),
     NodeNotFound => ("node.not-found", 404),
     ClusterOperationUnknown => ("cluster.operation-unknown", 404),
+    TransactionNotFound => ("transaction.not-found", 404),
     // Conflito (409)
     TopicAlreadyExists => ("topic.already-exists", 409),
     TopicWrongType => ("topic.wrong-type", 409),
@@ -70,8 +72,13 @@ catalog! {
     TopicNotEmpty => ("topic.not-empty", 409),
     MessageStaleReceipt => ("message.stale-receipt", 409),
     StreamOutOfOrderSequence => ("stream.out-of-order-sequence", 409),
+    StreamProducerFenced => ("stream.producer-fenced", 409),
     DrainConflict => ("drain.conflict", 409),
     ClusterConflict => ("cluster.conflict", 409),
+    TransactionAborted => ("transaction.aborted", 409),
+    TransactionIdConflict => ("transaction.id-conflict", 409),
+    TransactionInvalidState => ("transaction.invalid-state", 409),
+    TransactionInProgress => ("transaction.in-progress", 409),
     // Limits and configuration (413, 415, 416, 421, 422, 429)
     MessageTooLarge => ("message.too-large", 413),
     MediaUnsupported => ("media.unsupported", 415),

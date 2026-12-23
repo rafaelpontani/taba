@@ -188,6 +188,25 @@ In tests, since consumers depend only on the interface, swap the client for a mo
 
 Many messages in one request, next to the single calls (optional): `PublishBatchAsync(topic, IList<BatchMessage>)`, `AckBatchAsync(topic, messages)` and `ChangeVisibilityBatchAsync(topic, messages, seconds)` (and the synchronous forms) return one `BatchResult` per item (`IsOk`, `Status`, `Id`, `ErrorCode`). They are in the interface `ITabaBatchClient`, which `TabaClient` implements, so a mock of `ITabaClient` does not change. Each item is answered as its single call, in order, and an item that failed comes back with its `status` and error code instead of throwing. The bodies go in base64, so any type fits. Details: [Messages in batch](https://github.com/rafaelpontani/taba/blob/main/doc/en-US/16-client-api.md#messages-in-batch-post-messagesbatch-ack-and-visibility).
 
+## Transactions
+
+Acknowledge a message and publish what its processing produced, **all or none**. In a handler, what goes in the transaction of the context goes out with the acknowledgement of the message; if the handler fails, nothing is published and the message comes back.
+
+```csharp
+await client.ConsumeAsync<Order>("orders", async ctx =>
+{
+    ctx.Transaction.PublishJson("invoices", await InvoiceAsync(ctx.Body));
+});
+
+// Outside a handler
+ITabaTransaction tx = client.CreateTransaction();
+tx.Ack("orders", message);
+tx.PublishJson("invoices", invoice);
+TransactionResult result = await tx.CommitAsync();
+```
+
+A transaction is an object in memory until the commit, which is one request and is repeated by itself with the same `id` when the answer is lost: committing again is safe. The status `committing` is not an error: it is committed and still being applied. Here it also takes records for a stream and the offset of a consumer group. `CreateTransaction` is in the interface `ITabaTransactionClient`, which `TabaClient` implements, so a mock of `ITabaClient` does not change. It needs a server with transactions (every node updated). Details: [Transactions](https://github.com/rafaelpontani/taba/blob/main/doc/en-US/55-transactions.md).
+
 ## Errors
 
 A single exception, `TabaException`, with `Status`, `Code`, `Message`, `RequestId`, `RetryAfter`, `Details` and `Body`. Always test the `Code` (`topic.not-found`, `auth.forbidden`...), never the message. Failures of the client itself have `Status` zero and `Code` `client.network`, `client.timeout`, `client.invalid-config` or `client.invalid-response`.

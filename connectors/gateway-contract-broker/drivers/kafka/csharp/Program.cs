@@ -181,12 +181,18 @@ static class Program
         }
     }
 
-    static IConsumer<byte[], byte[]> Consumer(string group) =>
+    static IConsumer<byte[], byte[]> Consumer(string group, string isolation = null) =>
         new ConsumerBuilder<byte[], byte[]>(Config(new ConsumerConfig
         {
             GroupId = group,
             AutoOffsetReset = AutoOffsetReset.Earliest,
             EnableAutoCommit = false,
+            IsolationLevel = isolation switch
+            {
+                "read_committed" => IsolationLevel.ReadCommitted,
+                "read_uncommitted" => IsolationLevel.ReadUncommitted,
+                _ => null,
+            },
         })).SetLogHandler((_, _) => { }).Build();
 
     static List<ConsumeResult<byte[], byte[]>> Poll(IConsumer<byte[], byte[]> c, int count, int ms)
@@ -211,9 +217,9 @@ static class Program
     static Task<Dictionary<string, string>> Fetch(Dictionary<string, string> f)
     {
         // librdkafka needs a group id even to read without a group: one of its own, never joined (Assign, no commits).
-        using var c = Consumer($"{Args["prefix"]}-fetch-{Interlocked.Increment(ref fetches)}");
+        using var c = Consumer($"{Args["prefix"]}-fetch-{Interlocked.Increment(ref fetches)}", f.GetValueOrDefault("isolation"));
         c.Assign(new TopicPartitionOffset(f["topic"], int.Parse(f["partition"]), long.Parse(f["offset"])));
-        var records = Poll(c, int.Parse(f["count"]), TimeoutMs);
+        var records = Poll(c, int.Parse(f["count"]), int.Parse(f.GetValueOrDefault("wait", TimeoutMs.ToString())));
         c.Close();
         var last = records.LastOrDefault();
         return Task.FromResult(new Dictionary<string, string>
@@ -271,6 +277,94 @@ static class Program
         finally
         {
             c.Close();
+        }
+    }
+
+    static readonly Dictionary<string, IProducer<byte[], byte[]>> TxnProducers = new();
+
+    /// <summary>A producer that lost its transactional.id: the clients name it in more than one way.</summary>
+    static Exception TxnError(KafkaException e) => e.Error.Code switch
+    {
+        ErrorCode.Local_Fenced or ErrorCode.ProducerFenced or ErrorCode.InvalidProducerEpoch => new OpError("FENCED"),
+        _ => KafkaError(e.Error),
+    };
+
+    static IProducer<byte[], byte[]> TxnProducer(string id, string timeout)
+    {
+        var config = Config(new ProducerConfig { TransactionalId = id, LingerMs = 0, TransactionTimeoutMs = int.Parse(timeout ?? "60000") });
+        // librdkafka refuses a socket timeout above the transaction's.
+        config.SocketTimeoutMs = Math.Min(10000, config.TransactionTimeoutMs.Value);
+        var p = new ProducerBuilder<byte[], byte[]>(config).SetLogHandler((_, _) => { }).SetErrorHandler((_, _) => { }).Build();
+        p.InitTransactions(TimeSpan.FromMilliseconds(TimeoutMs));
+        return p;
+    }
+
+    static Task<Dictionary<string, string>> Txn(Action action)
+    {
+        try
+        {
+            action();
+            return Task.FromResult(new Dictionary<string, string>());
+        }
+        catch (KafkaException e)
+        {
+            throw TxnError(e);
+        }
+    }
+
+    static Task<Dictionary<string, string>> TxnBegin(Dictionary<string, string> f) => Txn(() =>
+    {
+        if (!TxnProducers.ContainsKey(f["name"])) TxnProducers[f["name"]] = TxnProducer(f["id"], f.GetValueOrDefault("timeout"));
+        TxnProducers[f["name"]].BeginTransaction();
+    });
+
+    static async Task<Dictionary<string, string>> TxnProduce(Dictionary<string, string> f)
+    {
+        try
+        {
+            var message = new Message<byte[], byte[]> { Value = Encoding.UTF8.GetBytes(Decode(f["value"])) };
+            var r = await TxnProducers[f["name"]].ProduceAsync(new TopicPartition(f["topic"], int.Parse(f["partition"])), message);
+            return new() { ["offset"] = r.Offset.Value.ToString() };
+        }
+        catch (KafkaException e)
+        {
+            throw TxnError(e);
+        }
+    }
+
+    static Task<Dictionary<string, string>> TxnCommit(Dictionary<string, string> f) =>
+        Txn(() => TxnProducers[f["name"]].CommitTransaction(TimeSpan.FromMilliseconds(TimeoutMs)));
+
+    static Task<Dictionary<string, string>> TxnAbort(Dictionary<string, string> f) =>
+        Txn(() => TxnProducers[f["name"]].AbortTransaction(TimeSpan.FromMilliseconds(TimeoutMs)));
+
+    static Task<Dictionary<string, string>> TxnTransform(Dictionary<string, string> f)
+    {
+        var limit = TimeSpan.FromMilliseconds(TimeoutMs);
+        using var input = Consumer(f["group"], "read_committed");
+        try
+        {
+            using var output = TxnProducer(f["id"], null);
+            input.Subscribe(f["from"]);
+            var records = Poll(input, int.Parse(f["count"]), 2 * TimeoutMs);
+            output.BeginTransaction();
+            foreach (var r in records)
+            {
+                output.Produce(new TopicPartition(f["to"], 0), new Message<byte[], byte[]> { Value = Encoding.UTF8.GetBytes("t-" + Text(r.Message.Value)) });
+            }
+            var next = records.GroupBy(r => r.TopicPartition).Select(g => new TopicPartitionOffset(g.Key, g.Max(r => r.Offset.Value) + 1));
+            output.SendOffsetsToTransaction(next, input.ConsumerGroupMetadata, limit);
+            if (f["end"] == "commit") output.CommitTransaction(limit);
+            else output.AbortTransaction(limit);
+            return Task.FromResult(new Dictionary<string, string> { ["values"] = string.Join(",", records.Select(r => Text(r.Message.Value))) });
+        }
+        catch (KafkaException e)
+        {
+            throw TxnError(e);
+        }
+        finally
+        {
+            input.Close();
         }
     }
 
@@ -342,6 +436,8 @@ static class Program
         ["deleteTopic"] = DeleteTopic, ["produce"] = Produce, ["fetch"] = Fetch, ["listOffset"] = ListOffset,
         ["groupConsume"] = GroupConsume, ["committed"] = Committed, ["describeConfig"] = DescribeConfig,
         ["alterConfig"] = AlterConfig, ["listGroups"] = ListGroups, ["describeGroup"] = DescribeGroup,
+        ["txnBegin"] = TxnBegin, ["txnProduce"] = TxnProduce, ["txnCommit"] = TxnCommit, ["txnAbort"] = TxnAbort,
+        ["txnTransform"] = TxnTransform,
     };
     // Metadata travels to the other parts of a cluster: a describe after a create or a delete may see the old state for a moment.
     static readonly HashSet<string> Eventual = new() { "describeTopic", "describeConfig", "listGroups", "describeGroup" };
@@ -375,7 +471,7 @@ static class Program
     static async Task<(string, string)> RunLine(string op, Dictionary<string, string> f, Dictionary<string, string> expected)
     {
         expected.Remove("error", out var wantError);
-        var deadline = DateTime.UtcNow.AddMilliseconds(Eventual.Contains(op) ? 60000 : 0);
+        var deadline = DateTime.UtcNow.AddMilliseconds(Eventual.Contains(op) || f.GetValueOrDefault("stable") == "yes" ? 60000 : 0);
         while (true)
         {
             string detail;

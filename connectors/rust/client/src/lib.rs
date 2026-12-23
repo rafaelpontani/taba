@@ -16,5 +16,6 @@ pub use client::stream;
 pub use client::{
     BatchMessage, BatchResult, Call, Client, Config, ConsumeError, ConsumeOptions, Delivery, Error,
     HandlerError, Message, Nullable, Page, PublishOptions, PublishResponse, Recreate, Reply, Topic,
-    TopicOutcome, TopicPut, TopicRequest, TopicUpdate, VisibilityResponse, CONTRACT_VERSION,
+    TopicOutcome, TopicPut, TopicRequest, TopicUpdate, Transaction, TransactionItem,
+    TransactionResult, TransactionStatus, VisibilityResponse, CONTRACT_VERSION,
 };

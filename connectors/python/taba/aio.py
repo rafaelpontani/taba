@@ -27,8 +27,10 @@ from .models import (
     TopicPut,
     TopicRequest,
     TopicUpdate,
+    TransactionResult,
     VisibilityResponse,
 )
+from .transaction import TransactionBuilder
 
 Sleep = Callable[[float], Awaitable[None]]
 
@@ -39,6 +41,18 @@ class AsyncMessageContext(MessageContext):
     async def change_visibility(self, seconds: int) -> None:  # type: ignore[override]
         await self._change(seconds)
         self._lease_seconds = seconds
+
+
+class AsyncTransaction(TransactionBuilder):
+    """The `taba.Transaction` of `asyncio`: only the commit waits."""
+
+    def __init__(self, commit: Callable[[str], Awaitable[TransactionResult]], serializer: Any) -> None:
+        super().__init__(serializer)
+        self._commit = commit
+
+    async def commit(self) -> TransactionResult:
+        """See `taba.Transaction.commit`."""
+        return await self._commit(self._json())
 
 
 class AsyncClient:
@@ -140,6 +154,13 @@ class AsyncClient:
     async def change_visibility_batch(self, topic: str, messages: List[Message], seconds: int) -> List[BatchResult]:
         return await self._run(self._client.change_visibility_batch, topic, messages, seconds)
 
+    def transaction(self) -> AsyncTransaction:
+        """A transaction to put together in memory and commit; nothing reaches the server before the commit."""
+        return AsyncTransaction(lambda body: self._run(self._client._commit, body), self._serializer)
+
+    async def get_transaction(self, transaction_id: str) -> TransactionResult:
+        return await self._run(self._client.get_transaction, transaction_id)
+
     async def consume_with(self, topic: str, handler: Callable[[MessageContext], Awaitable[None]], **options: Any) -> int:
         """
         The `Client.consume_with` for `asyncio`: `handler` is a coroutine function. The invisibility is renewed
@@ -175,6 +196,7 @@ class AsyncClient:
             message,
             options.visibility_timeout or _calls.HANDLER_VISIBILITY_TIMEOUT,
             lambda seconds: self.change_visibility(topic, message, seconds),
+            self.transaction,
         )
 
     async def _handle(self, topic: str, context: AsyncMessageContext, handler: Callable[[Any], Awaitable[None]]) -> None:
@@ -184,6 +206,14 @@ class AsyncClient:
         finally:
             renewal.cancel()
             await asyncio.gather(renewal, return_exceptions=True)
+        transaction = context._transaction
+        if transaction is not None:
+            if context.delete:
+                transaction.ack(topic, context.message)
+            if not transaction.is_empty:
+                # Shielded, as the ack: the message was already handled.
+                await asyncio.shield(transaction.commit())
+            return
         if context.delete:
             try:
                 # Shielded: the message was already handled, and acknowledging it must not be cut short.

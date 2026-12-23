@@ -1,6 +1,6 @@
 //! The stream engine (doc 53): the partitions of the stream topics this node holds, as primary or as replica, each a
 //! [`PartitionLog`] with the state that lives only in memory (the confirmed end, the replicas' progress, the
-//! idempotent producers and, in `groups`, the leases and offsets of the consumer groups).
+//! idempotent producers (which the log keeps) and, in `groups`, the leases and offsets of the consumer groups).
 //!
 //! - **Where a partition lives** is the ring's answer for the position `<topicId>:p:<n>` ([`Placement`]): the first
 //!   owner is the primary, the next ones replicate. The engine never asks the network itself: a partition whose
@@ -19,17 +19,22 @@ mod consume;
 pub mod coordinated;
 mod fetcher;
 pub mod groups;
+mod internal;
 pub mod murmur;
-mod producers;
 mod takeover;
 mod tier;
+mod transactional;
 
 pub use calls::{StreamCall, StreamReply};
 pub use consume::{
-    GroupReadReply, GroupReadRequest, PartitionInfo, Reset, parse_receipt_token, receipt_token,
+    GroupReadReply, GroupReadRequest, OffsetMove, PartitionInfo, Reset, parse_receipt_token,
+    receipt_token,
 };
-pub use groups::Committed;
+pub use groups::{Committed, GroupOffset, OffsetsVersion};
+pub(crate) use internal::not_yet;
+pub use internal::{INTERNAL_PARTITIONS, INTERNAL_TOPIC, internal_definition};
 pub use tier::Tier;
+pub use transactional::{Isolation, Marker};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -48,10 +53,10 @@ use crate::core::id;
 use crate::core::ring;
 use crate::core::topic::TopicDefinition;
 use crate::storage::log::batch::{self, BatchHeader, Batches, NewRecord, Records};
+use crate::storage::log::producers::{Aborted, ONCE, ProducerCheck, is_once};
 use crate::storage::log::{CompactRules, LogConfig, LogError, PartitionLog};
 
 use self::groups::Groups;
-use self::producers::{ProducerCheck, Producers};
 
 /// The reserved prefix of the record headers Taba writes itself (D292).
 pub const RESERVED_HEADER_PREFIX: &str = "taba.";
@@ -160,6 +165,13 @@ pub struct ProduceRequest {
     /// The stream is compacted: every record needs a key (D327).
     #[serde(default)]
     pub require_key: bool,
+    /// The transaction of the batches that say they are of one (doc 55).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactional_id: Option<String>,
+    /// The batch of a producer that writes only one may already be in the log, from this instant (ms) on: it is looked
+    /// for before it is written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub find_from_ms: Option<i64>,
 }
 
 /// Where the records went.
@@ -198,6 +210,12 @@ pub struct ReadRequest {
     pub max_bytes: usize,
     /// How long to wait for a record when there is none yet (ms).
     pub wait_ms: u64,
+    #[serde(default)]
+    pub isolation: Isolation,
+    /// The batches as they are on disk, for a client that knows the transactions: with the markers and the aborted
+    /// ones, which [`ReadReply::aborted`] lists.
+    #[serde(default)]
+    pub raw: bool,
 }
 
 /// What a read returned: whole batches as on disk (the records before the asked offset are skipped by whoever
@@ -214,8 +232,13 @@ pub struct ReadReply {
     pub next_offset: u64,
     /// The first offset in the log.
     pub start_offset: u64,
-    /// The confirmed end (nothing at or after it is read).
+    /// The confirmed end or, for a reader of committed records only, where the first open transaction begins.
     pub end_offset: u64,
+    /// Only of a raw read: where the first open transaction begins, and the aborted ones among the batches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stable_offset: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aborted: Vec<Aborted>,
 }
 
 impl ReadReply {
@@ -251,7 +274,7 @@ impl StreamRecord {
     }
 }
 
-/// Decodes the records of `bytes` (whole batches) from offset `from`, at most `max`.
+/// Decodes the records of `bytes` (whole batches, without markers) from offset `from`, at most `max`.
 pub fn decode_records(
     partition: u32,
     bytes: &[u8],
@@ -322,6 +345,28 @@ type OwnedHeader = (Vec<u8>, Option<Vec<u8>>);
 /// Encodes records of the JSON API into one batch: the key is the `groupId`, the value the body, the headers the
 /// given ones plus the `contentType` when it is not the default.
 pub fn encode_json_records(records: &[JsonRecord], timestamp: i64) -> Vec<u8> {
+    encode_records(records, timestamp, None)
+}
+
+/// [`encode_json_records`] as the first batch of the idempotent producer `producer_id`: a partition writes it once.
+pub fn encode_json_records_from(
+    records: &[JsonRecord],
+    timestamp: i64,
+    producer_id: i64,
+) -> Vec<u8> {
+    let producer = batch::Producer {
+        id: producer_id,
+        epoch: 0,
+        base_sequence: 0,
+    };
+    encode_records(records, timestamp, Some(producer))
+}
+
+fn encode_records(
+    records: &[JsonRecord],
+    timestamp: i64,
+    producer: Option<batch::Producer>,
+) -> Vec<u8> {
     let mut owned_headers: Vec<Vec<OwnedHeader>> = Vec::with_capacity(records.len());
     for r in records {
         let mut headers: Vec<OwnedHeader> = r
@@ -352,7 +397,47 @@ pub fn encode_json_records(records: &[JsonRecord], timestamp: i64) -> Vec<u8> {
                 .collect(),
         })
         .collect();
-    batch::encode(&new, None)
+    batch::encode(&new, producer)
+}
+
+/// The record's checks shared with a queue message: the body against its `contentType`, the `groupId` and the size.
+pub fn check_record(record: &JsonRecord, limit: u64) -> Result<(), TabaError> {
+    let content_type = crate::core::content::ContentType::parse(
+        record
+            .content_type
+            .as_deref()
+            .unwrap_or(crate::core::content::DEFAULT_CONTENT_TYPE),
+    )?;
+    content_type.validate_body(&record.body)?;
+    if let Some(group) = &record.group_id {
+        crate::core::validation::message_key("groupId", group)?;
+    }
+    if record.body.len() as u64 > limit {
+        return Err(TabaError::new(
+            ErrorCode::MessageTooLarge,
+            format!("The body exceeds the topic's limit of {limit} bytes."),
+        ));
+    }
+    Ok(())
+}
+
+pub fn check_header_names<'a>(
+    names: impl IntoIterator<Item = &'a String>,
+) -> Result<(), TabaError> {
+    for name in names {
+        if name.is_empty() || name.starts_with(RESERVED_HEADER_PREFIX) {
+            return Err(TabaError::new(
+                ErrorCode::ValidationFailed,
+                format!("A header name may not be empty or start with `{RESERVED_HEADER_PREFIX}`."),
+            )
+            .with_detail(
+                "headers",
+                ErrorCode::ValidationFailed,
+                "Reserved or empty header name.",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The engine's settings (the `stream.*` keys and the limits it shares with the queues).
@@ -457,6 +542,8 @@ pub struct PartitionKey {
 struct Follower {
     /// The offset it asked for: it has everything before.
     offset: u64,
+    /// The version of the groups' offsets it has; `None`: a node of an earlier release, which does not say.
+    groups: Option<OffsetsVersion>,
     at: Instant,
 }
 
@@ -465,10 +552,12 @@ struct Follower {
 pub(crate) struct PartitionState {
     /// `Some(epoch)` while this node is the primary.
     pub leader_epoch: Option<u32>,
+    /// Counts the times this node started to lead the partition.
+    pub term: u64,
     /// The primary has taken the partition over (`takeover.rs`): only then it writes and answers.
     pub ready: bool,
     followers: HashMap<String, Follower>,
-    producers: Producers,
+    guard: transactional::Guard,
     pub groups: Groups,
 }
 
@@ -480,6 +569,8 @@ pub struct Partition {
     pub log: PartitionLog,
     /// The confirmed end (*high watermark*): what the quorum has; only it is read.
     committed: watch::Sender<u64>,
+    /// The version of the groups' offsets the quorum has.
+    groups_confirmed: watch::Sender<OffsetsVersion>,
     state: Mutex<PartitionState>,
     /// One takeover at a time.
     takeover: tokio::sync::Mutex<()>,
@@ -498,6 +589,11 @@ impl Partition {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The committed offset of a consumer group in this node's copy.
+    pub fn group_offset(&self, group: &str) -> Option<u64> {
+        self.lock().groups.committed(group).map(|c| c.offset)
+    }
+
     fn advance_committed(&self, to: u64) {
         self.committed.send_if_modified(|current| {
             if to > *current {
@@ -507,6 +603,15 @@ impl Partition {
                 false
             }
         });
+    }
+
+    /// Waits until the quorum has the groups' offsets at `version` or `deadline` comes; returns whether it has.
+    async fn wait_groups(&self, version: OffsetsVersion, deadline: Instant) -> bool {
+        let mut rx = self.groups_confirmed.subscribe();
+        tokio::select! {
+            result = rx.wait_for(|confirmed| *confirmed >= version) => result.is_ok(),
+            () = tokio::time::sleep_until(deadline) => *self.groups_confirmed.borrow() >= version,
+        }
     }
 
     /// Waits until the confirmed end passes `offset` or `deadline` comes; returns whether it passed.
@@ -542,6 +647,16 @@ pub struct Streams {
     shares: Mutex<HashMap<(String, String, String), Vec<u32>>>,
     /// The groups led by a member that this node keeps (D367).
     coordinated: coordinated::Coordinated,
+    /// Every member of the table knows the internal stream (`internal.rs`).
+    internal: std::sync::atomic::AtomicBool,
+    /// Another member said it uses the internal stream.
+    internal_wanted: std::sync::atomic::AtomicBool,
+    /// One question to the members at a time.
+    probing: tokio::sync::Mutex<()>,
+    /// The members of the last question they all answered.
+    probed: Mutex<Option<Vec<String>>>,
+    /// The coordinator of the transactions of this node.
+    transactions: std::sync::OnceLock<std::sync::Weak<crate::engine::txn::Transactions>>,
 }
 
 impl Streams {
@@ -570,7 +685,24 @@ impl Streams {
             tier: RwLock::new(None),
             shares: Mutex::new(HashMap::new()),
             coordinated: coordinated::Coordinated::default(),
+            internal: std::sync::atomic::AtomicBool::new(false),
+            internal_wanted: std::sync::atomic::AtomicBool::new(false),
+            probing: tokio::sync::Mutex::new(()),
+            probed: Mutex::new(None),
+            transactions: std::sync::OnceLock::new(),
         })
+    }
+
+    pub(crate) fn set_transactions(&self, transactions: &Arc<crate::engine::txn::Transactions>) {
+        let _ = self.transactions.set(Arc::downgrade(transactions));
+    }
+
+    fn transactions(&self) -> Option<Arc<crate::engine::txn::Transactions>> {
+        self.transactions.get().and_then(std::sync::Weak::upgrade)
+    }
+
+    pub(crate) fn coordinated(&self) -> &coordinated::Coordinated {
+        &self.coordinated
     }
 
     pub fn rules(&self) -> &StreamRules {
@@ -659,6 +791,7 @@ impl Streams {
         let mut out: Vec<LedPartition> = self
             .local_partitions()
             .into_iter()
+            .filter(|p| p.topic != INTERNAL_TOPIC)
             .filter_map(|p| {
                 let groups = {
                     let state = p.lock();
@@ -714,7 +847,13 @@ impl Streams {
         {
             let _ = std::fs::remove_dir_all(&dir);
         }
-        let log = PartitionLog::open(&dir, topic_id, partition, self.rules.log.clone())
+        let mut config = self.rules.log.clone();
+        if topic_id == INTERNAL_TOPIC {
+            config.segment_max_bytes = config
+                .segment_max_bytes
+                .min(internal::INTERNAL_SEGMENT_BYTES);
+        }
+        let log = PartitionLog::open(&dir, topic_id, partition, config)
             .map_err(|e| self.io_failed(&e))?;
         let end = log.end_offset();
         let groups = Groups::load(&dir);
@@ -727,6 +866,7 @@ impl Streams {
             // A log that is reopened only counts as confirmed once the quorum says so again; alone, it is all
             // confirmed (it was the only copy).
             committed: watch::Sender::new(0),
+            groups_confirmed: watch::Sender::new(OffsetsVersion::default()),
             log,
             takeover: tokio::sync::Mutex::new(()),
             uploaded: AtomicU64::new(0),
@@ -734,8 +874,9 @@ impl Streams {
             state: Mutex::new(PartitionState {
                 ready: false,
                 leader_epoch: None,
+                term: 0,
                 followers: HashMap::new(),
-                producers: Producers::default(),
+                guard: transactional::Guard::default(),
                 groups,
             }),
         });
@@ -801,8 +942,7 @@ impl Streams {
         })
     }
 
-    /// Becomes (or stays) the primary of the partition, under its lock: a new epoch starts at the ring's epoch, and the
-    /// producers' state is rebuilt from the end of the log (what a previous primary wrote).
+    /// Becomes (or stays) the primary of the partition, under its lock: a new epoch starts at the ring's epoch.
     fn ensure_leader(
         &self,
         partition: &Partition,
@@ -820,8 +960,10 @@ impl Streams {
             .log
             .begin_epoch(epoch)
             .map_err(|e| self.io_failed(&LogError::Io(e)))?;
-        state.producers = Producers::rebuild(&partition.log);
+        state.forget_transactions();
+        state.groups.lead(epoch);
         state.leader_epoch = Some(epoch);
+        state.term += 1;
         tracing::info!(
             event.name = "stream.partition.leader",
             topic = %partition.topic,
@@ -844,11 +986,14 @@ impl Streams {
         let quorum = placement.quorum().clamp(1, owners.len().max(1));
         let now = Instant::now();
         let mut ends: Vec<u64> = vec![partition.log.end_offset()];
+        let mine = state.groups.version();
+        let mut groups: Vec<OffsetsVersion> = vec![mine];
         for owner in owners.iter().skip(1) {
             if let Some(f) = state.followers.get(owner)
                 && now.duration_since(f.at) <= self.rules.replica_lag_max
             {
                 ends.push(f.offset.min(partition.log.end_offset()));
+                groups.push(f.groups.map_or(mine, |v| v.min(mine)));
             }
         }
         if ends.len() < quorum {
@@ -856,6 +1001,40 @@ impl Streams {
         }
         ends.sort_unstable_by(|a, b| b.cmp(a));
         partition.advance_committed(ends[quorum - 1]);
+        groups.sort_unstable_by(|a, b| b.cmp(a));
+        let confirmed = groups[quorum - 1];
+        partition.groups_confirmed.send_if_modified(|current| {
+            let moved = confirmed > *current;
+            if moved {
+                *current = confirmed;
+            }
+            moved
+        });
+    }
+
+    /// Waits until `write.quorum` owners have the last move of the group's offset on this partition, which this node
+    /// leads: only then the move is answered, so no change of primary takes it back.
+    async fn wait_group_offset(&self, partition: &Partition, group: &str) -> Result<(), TabaError> {
+        let owners = self.owners(&partition.key.topic_id, partition.key.partition);
+        let version = {
+            let state = partition.lock();
+            self.recompute_committed(partition, &state, &owners);
+            let Some(entry) = state.groups.committed(group) else {
+                return Ok(());
+            };
+            entry.version
+        };
+        self.appended.notify_waiters();
+        let deadline = Instant::now() + self.rules.commit_timeout;
+        if partition.wait_groups(version, deadline).await {
+            Ok(())
+        } else {
+            Err(TabaError::new(
+                ErrorCode::ClusterQuorumUnavailable,
+                "The replicas of the partition did not confirm the group's offset in time.",
+            )
+            .with_retry_after(1))
+        }
     }
 
     /// Publishes on one partition: here if this node is its primary, on the primary otherwise.
@@ -934,6 +1113,10 @@ impl Streams {
             }
         }
         let idempotent = headers.iter().any(|h| h.producer_id >= 0);
+        let transactional = headers.iter().find(|h| h.is_transactional());
+        if transactional.is_some() && request.transactional_id.is_none() {
+            return Err(invalid_batch(&batch::BatchError::Transactional));
+        }
         if idempotent && request.acks != Acks::Quorum {
             return Err(TabaError::new(
                 ErrorCode::ValidationNotApplicable,
@@ -945,13 +1128,34 @@ impl Streams {
                 "Use acks=quorum with a producerId.",
             ));
         }
+        if let (Some(from_ms), Some(first)) = (request.find_from_ms, headers.first())
+            && is_once(first.producer_id)
+        {
+            self.find_once(&partition, first.producer_id, from_ms)?;
+        }
         let now = self.clock.now_millis();
-        let appended = {
+        let appended = loop {
+            // The first batch of a transaction here: its coordinator says whether it can be.
+            let verified = match (transactional, &request.transactional_id) {
+                (Some(h), Some(id))
+                    if partition.log.check_producer(&headers) == ProducerCheck::Append =>
+                {
+                    self.verify(&partition, id, h.producer_id, h.producer_epoch)
+                        .await?
+                }
+                _ => None,
+            };
             let mut state = partition.lock();
             let epoch = self.ensure_leader(&partition, &mut state)?;
             let mut duplicate = None;
             if idempotent {
-                match state.producers.check(&headers) {
+                match partition.log.check_producer(&headers) {
+                    ProducerCheck::Fenced { epoch } => return Err(transactional::fenced(epoch)),
+                    ProducerCheck::InTransaction => {
+                        return Err(transactional::invalid_state(
+                            "The producer has a transaction open and the batch is not part of it.",
+                        ));
+                    }
                     ProducerCheck::Append => {}
                     ProducerCheck::Duplicate(offsets) => duplicate = Some(offsets),
                     ProducerCheck::OutOfOrder { expected, got } => {
@@ -964,7 +1168,21 @@ impl Streams {
                     }
                 }
             }
-            if let Some(offsets) = duplicate {
+            if let Some(h) = transactional
+                && duplicate.is_none()
+            {
+                let holds = match verified {
+                    Some(verified) => state.admit(h.producer_id, verified),
+                    None => partition
+                        .log
+                        .producer(h.producer_id)
+                        .is_some_and(|p| p.open.is_some() && p.epoch == h.producer_epoch),
+                };
+                if !holds {
+                    continue;
+                }
+            }
+            break if let Some(offsets) = duplicate {
                 Err(offsets)
             } else {
                 let appended =
@@ -975,12 +1193,9 @@ impl Streams {
                             LogError::InvalidBatch(b) => invalid_batch(&b),
                             other => self.io_failed(&other),
                         })?;
-                if idempotent {
-                    state.producers.record(&headers, &appended);
-                }
                 self.recompute_committed(&partition, &state, &owners);
                 Ok(appended)
-            }
+            };
         };
         let appended = match appended {
             Ok(appended) => appended,
@@ -1046,14 +1261,15 @@ impl Streams {
         self.read_local(request).await
     }
 
-    /// The primary's side of a read: from the position, only what is confirmed, waiting up to `wait_ms` for a record.
+    /// The primary's side of a read: from the position, only what is confirmed (and committed, when the reader wants no
+    /// more), waiting up to `wait_ms` for a record.
     pub async fn read_local(&self, request: ReadRequest) -> Result<ReadReply, TabaError> {
         let partition = self.open(&request.topic, &request.topic_id, request.partition)?;
         self.ensure_ready(&partition).await?;
         let mut from = match request.position {
             Position::Offset(o) => o,
             Position::Earliest => self.first_offset(&partition),
-            Position::Latest => partition.committed(),
+            Position::Latest => partition.readable_end(request.isolation),
             Position::Time(t) => self.offset_at(&partition, t).await?,
         };
         let deadline = Instant::now() + Duration::from_millis(request.wait_ms);
@@ -1063,10 +1279,37 @@ impl Streams {
             if from < start || from > committed {
                 return Err(out_of_range(from, start, committed));
             }
-            if from < committed {
+            // Never past `committed`: a marker the quorum has not confirmed decides nothing yet.
+            let stable = partition.log.stable_end(committed);
+            let end = match request.isolation {
+                Isolation::Committed => stable,
+                Isolation::Uncommitted => committed,
+            };
+            let reply = ReadReply {
+                partition: request.partition,
+                from,
+                batches: Vec::new(),
+                next_offset: from,
+                start_offset: start,
+                end_offset: if request.raw { committed } else { end },
+                stable_offset: request.raw.then_some(stable),
+                aborted: Vec::new(),
+            };
+            if from < end {
                 let max_bytes = request.max_bytes.min(self.rules.fetch_max_bytes).max(1);
+                // Before the bytes: a compaction may forget them once their records are gone.
+                let aborted = if request.raw {
+                    partition.log.aborted_between(from, end)
+                } else {
+                    Vec::new()
+                };
+                let view = if request.raw {
+                    tier::View::Raw
+                } else {
+                    tier::View::Settled(request.isolation)
+                };
                 let read = self
-                    .read_batches(&partition, from, max_bytes, committed)
+                    .read_batches(&partition, from, max_bytes, end, view)
                     .await?;
                 // Only batches a compaction emptied: there is nothing to answer yet.
                 if !has_records(&read.bytes) && read.next_offset > from {
@@ -1074,25 +1317,21 @@ impl Streams {
                     continue;
                 }
                 return Ok(ReadReply {
-                    partition: request.partition,
-                    from,
                     batches: read.bytes,
                     next_offset: read.next_offset,
-                    start_offset: start,
-                    end_offset: committed,
+                    aborted: aborted
+                        .into_iter()
+                        .filter(|a| a.first < read.next_offset)
+                        .collect(),
+                    ..reply
                 });
             }
             if request.wait_ms == 0 || Instant::now() >= deadline {
-                return Ok(ReadReply {
-                    partition: request.partition,
-                    from,
-                    batches: Vec::new(),
-                    next_offset: from,
-                    start_offset: start,
-                    end_offset: committed,
-                });
+                return Ok(reply);
             }
-            partition.wait_committed_past(from, deadline).await;
+            partition
+                .wait_readable_past(from, request.isolation, deadline)
+                .await;
         }
     }
 
@@ -1100,8 +1339,14 @@ impl Streams {
     /// the cluster without asking anyone.
     pub fn new_producer_id(&self) -> i64 {
         let ms = self.clock.now_millis() & ((1 << 41) - 1);
-        let random: u16 = rand::random();
-        ((ms << 16) | u64::from(random)) as i64
+        let random = rand::random::<u32>() & ((1 << 20) - 1);
+        ((ms << 20) | u64::from(random)) as i64
+    }
+
+    /// The id of a producer that will write a single batch. All of it is random: many are born in the same millisecond, and
+    /// the batch of one that repeats another's id would be taken for the other's, already written.
+    pub fn new_once_producer_id(&self) -> i64 {
+        (rand::random::<i64>() & (ONCE - 1)) | ONCE
     }
 
     /// The periodic work of every partition here: the groups' offsets to disk (always), the retention (`retention`)
@@ -1114,7 +1359,7 @@ impl Streams {
         flush: bool,
     ) {
         for partition in self.local_partitions() {
-            let Some(definition) = topics(&partition.topic) else {
+            let Some(definition) = definition_of(topics, &partition.topic) else {
                 continue;
             };
             let Some(spec) = definition.stream() else {
@@ -1148,6 +1393,11 @@ impl Streams {
             if flush && let Err(e) = partition.log.flush() {
                 self.io_failed(&LogError::Io(e));
             }
+            if retention && let Some(transactions) = self.transactions() {
+                partition
+                    .log
+                    .expire_producers(now_ms, transactions.producer_expiration_ms());
+            }
             let mut state = partition.lock();
             state
                 .groups
@@ -1158,16 +1408,16 @@ impl Streams {
         }
     }
 
-    /// One compaction pass over the compacted streams here (D327): each node compacts its own log, up to the confirmed
-    /// end. A partition with nothing new and no tombstone due is left alone.
+    /// One compaction pass over the compacted streams here (D327): each node compacts its own log, up to where the
+    /// first open transaction begins. A partition with nothing new and no tombstone due is left alone.
     pub fn compact(&self, topics: &dyn Fn(&str) -> Option<Arc<TopicDefinition>>, now_ms: u64) {
         for partition in self.local_partitions() {
-            let compacts = topics(&partition.topic)
+            let compacts = definition_of(topics, &partition.topic)
                 .is_some_and(|d| d.stream().is_some_and(|s| s.cleanup.compacts()));
             if !compacts {
                 continue;
             }
-            let committed = partition.committed();
+            let committed = partition.readable_end(Isolation::Committed);
             let due = partition.tombstones_due.load(Ordering::Acquire);
             if partition.log.compactable_end(committed) <= partition.log.compacted()
                 && (due == 0 || due > now_ms)
@@ -1233,7 +1483,7 @@ impl Streams {
     /// `fsync` of every partition (the drain).
     pub fn flush_all(&self) {
         for partition in self.local_partitions() {
-            if let Err(e) = partition.log.flush() {
+            if let Err(e) = partition.log.checkpoint() {
                 self.io_failed(&LogError::Io(e));
             }
             partition
@@ -1289,11 +1539,19 @@ impl Streams {
                 follower.to_owned(),
                 Follower {
                     offset: item.offset,
+                    groups: item.groups_version,
                     at: Instant::now(),
                 },
             );
             self.recompute_committed(&partition, &state, &owners);
-            out.groups = state.groups.offsets_snapshot();
+            match item.groups_version {
+                None => out.groups = state.groups.offsets_snapshot(),
+                Some(theirs) if theirs != state.groups.version() => {
+                    out.groups_version = Some(state.groups.version());
+                    out.offsets = state.groups.versioned();
+                }
+                Some(_) => {}
+            }
         }
         out.committed = partition.committed();
         out.start_offset = partition.log.start_offset();
@@ -1341,6 +1599,7 @@ impl Streams {
             follower.to_owned(),
             Follower {
                 offset: item.offset,
+                groups: item.groups_version,
                 at: Instant::now(),
             },
         );
@@ -1369,7 +1628,11 @@ impl Streams {
         out.leader_epoch = position.epoch.unwrap_or(0);
         out.committed = partition.committed();
         out.start_offset = partition.log.start_offset();
-        out.groups = partition.lock().groups.offsets_snapshot();
+        if item.groups_version.is_some() {
+            out.offsets = partition.lock().groups.versioned();
+        } else {
+            out.groups = partition.lock().groups.offsets_snapshot();
+        }
         if let Some(their) = item.epoch
             && let Some((found, end)) = partition.log.end_offset_for_epoch(their)
             && (found != their || end < item.offset)
@@ -1394,12 +1657,17 @@ impl Streams {
         out
     }
 
-    /// Whether any partition in the fetch has something new for the replica (records after its offset or a confirmed
-    /// end it has not seen), so the primary answers at once instead of waiting.
+    /// Whether any partition in the fetch has something new for the replica (records after its offset, a confirmed end
+    /// or a move of a group's offset it has not seen), so the primary answers at once instead of waiting.
     pub fn fetch_ready(&self, items: &[FetchItem]) -> bool {
         items.iter().any(|item| {
-            self.local(&item.topic_id, item.partition)
-                .is_some_and(|p| p.log.end_offset() > item.offset || p.committed() > item.committed)
+            self.local(&item.topic_id, item.partition).is_some_and(|p| {
+                p.log.end_offset() > item.offset
+                    || p.committed() > item.committed
+                    || item
+                        .groups_version
+                        .is_some_and(|theirs| p.lock().groups.version() > theirs)
+            })
         })
     }
 
@@ -1451,7 +1719,10 @@ impl Streams {
             state.followers.clear();
         }
         if let Some(to) = fetched.truncate_to {
-            partition.log.truncate(to).map_err(|e| self.io_failed(&e))?;
+            partition
+                .log
+                .cut_diverged(to)
+                .map_err(|e| self.io_failed(&e))?;
         }
         if let Some(start) = fetched.reset_to {
             // The primary no longer has what this replica would ask: start over at its first offset.
@@ -1472,11 +1743,22 @@ impl Streams {
         }
         let end = partition.log.end_offset();
         partition.advance_committed(fetched.committed.min(end));
-        if !fetched.groups.is_empty() {
+        let now_ms = self.clock.now_millis();
+        if let Some(version) = fetched.groups_version {
             partition
                 .lock()
                 .groups
-                .merge_offsets(&fetched.groups, self.clock.now_millis());
+                .adopt(&fetched.offsets, version, now_ms);
+        } else if !fetched.offsets.is_empty() {
+            partition
+                .lock()
+                .groups
+                .merge_versioned(&fetched.offsets, now_ms);
+        } else if !fetched.groups.is_empty() {
+            partition
+                .lock()
+                .groups
+                .merge_offsets(&fetched.groups, now_ms);
         }
         Ok(end)
     }
@@ -1565,6 +1847,9 @@ pub struct FetchItem {
     pub epoch: Option<u32>,
     /// The confirmed end the replica knows.
     pub committed: u64,
+    /// The version of the groups' offsets the replica has; absent from a node of an earlier release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups_version: Option<OffsetsVersion>,
 }
 
 /// What the primary returned for one partition of a fetch.
@@ -1582,9 +1867,15 @@ pub struct FetchedItem {
     pub reset_to: Option<u64>,
     #[serde(with = "serde_bytes_base64")]
     pub batches: Vec<u8>,
-    /// The committed offsets of the consumer groups (STR-06).
+    /// The committed offsets of the consumer groups (STR-06), for a replica of an earlier release.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<(String, u64)>,
+    /// The version of `offsets`, when it is not the one the replica has: they replace the replica's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups_version: Option<OffsetsVersion>,
+    /// The committed offsets with their versions; without `groups_version` (a catch-up) the newest of each group stays.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offsets: Vec<GroupOffset>,
     /// The offset after the last record the bucket has (the S3 backup); 0 without one.
     #[serde(default)]
     pub uploaded: u64,
@@ -1597,7 +1888,18 @@ pub(crate) fn unexpected_reply() -> TabaError {
     TabaError::internal()
 }
 
-fn no_table() -> TabaError {
+/// The definition of a stream here: the internal one is not in the topic registry.
+fn definition_of(
+    topics: &dyn Fn(&str) -> Option<Arc<TopicDefinition>>,
+    name: &str,
+) -> Option<Arc<TopicDefinition>> {
+    if name == INTERNAL_TOPIC {
+        return Some(internal_definition());
+    }
+    topics(name)
+}
+
+pub(crate) fn no_table() -> TabaError {
     TabaError::new(
         ErrorCode::ClusterNodeSyncing,
         "The node does not know the cluster yet.",
@@ -1615,9 +1917,9 @@ fn primary_unavailable() -> TabaError {
 
 fn invalid_batch(e: &batch::BatchError) -> TabaError {
     let code = match e {
-        batch::BatchError::Compressed(_) | batch::BatchError::Transactional => {
-            ErrorCode::ValidationNotApplicable
-        }
+        batch::BatchError::Compressed(_)
+        | batch::BatchError::Transactional
+        | batch::BatchError::Control => ErrorCode::ValidationNotApplicable,
         batch::BatchError::TooLarge => ErrorCode::MessageTooLarge,
         _ => ErrorCode::ValidationInvalidBody,
     };
@@ -1625,7 +1927,7 @@ fn invalid_batch(e: &batch::BatchError) -> TabaError {
 }
 
 /// `416 stream.offset-out-of-range`, with the limits of the log in the details.
-fn key_required() -> TabaError {
+pub(crate) fn key_required() -> TabaError {
     TabaError::new(
         ErrorCode::ValidationRequired,
         "A record of a compacted stream needs a key (groupId).",
@@ -1652,7 +1954,7 @@ pub fn out_of_range(offset: u64, start: u64, end: u64) -> TabaError {
 }
 
 /// Bytes as base64 in the JSON between nodes.
-mod serde_bytes_base64 {
+pub(crate) mod serde_bytes_base64 {
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
     use serde::{Deserialize, Deserializer, Serializer};

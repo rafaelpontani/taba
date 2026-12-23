@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:00 UTC
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways │ 6 Transações
+ Transações
+┌ Nenhuma transação ainda ─────────────────────────────────────────────────────┐
+│T começa uma transação. Ou tudo nela acontece, ou nada acontece.              │
+│                                                                              │
+│1. Receba: abra uma fila (aba 2, x) e leia mensagens com r.                   │
+│2. Decida o que fazer com cada uma: a dá ack, v devolve, D manda para a       │
+│dead-letter.                                                                  │
+│3. Publique com p, em quantos tópicos quiser: filas, distribuidores e streams.│
+│4. T abre esta janela de novo, e Enter confirma tudo de uma vez.              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ Só as desta sessão: a lista toda pede admin. / abre uma pelo id.
+ T transação  Enter detalhe  l idioma  h ajuda  q sair           ⟳ 5s · L pt-BR

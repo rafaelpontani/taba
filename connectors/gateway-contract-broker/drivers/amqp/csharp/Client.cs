@@ -83,6 +83,9 @@ public interface IAmqp
     Task Reject(ulong tag, bool requeue);
     Task Qos(ushort prefetch, bool global);
     Task TxSelect();
+    /// <summary>Commits; the reply codes of the messages the broker returned with the commit.</summary>
+    Task<List<int>> TxCommit();
+    Task TxRollback();
 }
 
 #if CLIENT7
@@ -114,6 +117,7 @@ public sealed class Amqp : IAmqp
     IConnection conn;
     IChannel ch;
     bool confirm;
+    readonly List<int> returned = new List<int>();
 
     public string Version => typeof(IConnection).Assembly.GetName().Version.ToString();
     public bool ConnectionOpen => conn != null && conn.IsOpen;
@@ -309,7 +313,25 @@ public sealed class Amqp : IAmqp
     public Task Nack(ulong tag, bool multiple, bool requeue) => Run(async () => await ch.BasicNackAsync(tag, multiple, requeue));
     public Task Reject(ulong tag, bool requeue) => Run(async () => await ch.BasicRejectAsync(tag, requeue));
     public Task Qos(ushort prefetch, bool global) => Run(() => ch.BasicQosAsync(0, prefetch, global));
-    public Task TxSelect() => Run(() => ch.TxSelectAsync());
+    public async Task TxSelect()
+    {
+        await Run(() => ch.TxSelectAsync());
+        lock (returned) returned.Clear();
+        var selected = ch;
+        selected.BasicReturnAsync += (s, ea) => { if (ch == selected) lock (returned) returned.Add(ea.ReplyCode); return Task.CompletedTask; };
+    }
+
+    public async Task<List<int>> TxCommit()
+    {
+        lock (returned) returned.Clear();
+        await Run(() => ch.TxCommitAsync());
+        // The events of a channel are dispatched one after the other: a synchronous call later, the return was handed over.
+        await Run(() => ch.ExchangeDeclarePassiveAsync("amq.direct"));
+        for (var i = 0; i < 20; i++) { lock (returned) if (returned.Count > 0) break; await Task.Delay(10); }
+        lock (returned) return returned.ToList();
+    }
+
+    public Task TxRollback() => Run(() => ch.TxRollbackAsync());
 }
 #else
 public sealed class Amqp : IAmqp
@@ -529,5 +551,14 @@ public sealed class Amqp : IAmqp
     public Task Reject(ulong tag, bool requeue) => Run(() => ch.BasicReject(tag, requeue));
     public Task Qos(ushort prefetch, bool global) => Run(() => ch.BasicQos(0, prefetch, global));
     public Task TxSelect() => Run(() => ch.TxSelect());
+
+    public async Task<List<int>> TxCommit()
+    {
+        lock (returned) returned.Clear();
+        await Run(() => ch.TxCommit());
+        lock (returned) return returned.ToList();
+    }
+
+    public Task TxRollback() => Run(() => ch.TxRollback());
 }
 #endif

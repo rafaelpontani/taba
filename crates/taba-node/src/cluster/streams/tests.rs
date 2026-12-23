@@ -1,5 +1,5 @@
 use super::*;
-use crate::engine::log::{ReadRequest, StreamRules};
+use crate::engine::log::{Isolation, ReadRequest, StreamRules};
 
 /// UC: UC-LOG-027
 #[tokio::test]
@@ -28,6 +28,8 @@ fn a_long_polling_read_waits_longer_than_a_plain_call() {
         max_records: 10,
         max_bytes: 1024,
         wait_ms: 2_000,
+        isolation: Isolation::Committed,
+        raw: false,
     });
     assert_eq!(wait_of(&read), Duration::from_secs(2));
     let info = StreamCall::Info {

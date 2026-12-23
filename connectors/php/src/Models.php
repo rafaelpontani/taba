@@ -155,9 +155,12 @@ class MessageContext
     public $body;
     private $leaseSeconds;
     private $change;
+    private $begin;
+    private $transaction;
 
-    public function __construct(Message $message, $leaseSeconds, $change)
+    public function __construct(Message $message, $leaseSeconds, $change, $begin)
     {
+        $this->begin = $begin;
         $this->message = $message;
         $this->leaseSeconds = $leaseSeconds;
         $this->change = $change;
@@ -167,6 +170,27 @@ class MessageContext
     public function leaseSeconds()
     {
         return $this->leaseSeconds;
+    }
+
+    /**
+     * What the handler publishes with it goes out with the acknowledgement of the message, all or none, once it
+     * returns without throwing; if it throws, nothing of it is sent. With `$context->delete = false` it goes out
+     * without the acknowledgement. A handler that never calls it is acknowledged as always.
+     *
+     * @return Transaction
+     */
+    public function transaction()
+    {
+        if ($this->transaction === null) {
+            $this->transaction = call_user_func($this->begin);
+        }
+        return $this->transaction;
+    }
+
+    /** @internal The transaction, or null when the handler did not use it. */
+    public function startedTransaction()
+    {
+        return $this->transaction;
     }
 
     /** Changes the invisibility to `$seconds` from now on. */
@@ -364,6 +388,38 @@ final class Parser
         } catch (JsonError $e) {
             throw self::invalid('batch results', $e);
         }
+    }
+
+    public static function transaction($raw)
+    {
+        $f = self::fields($raw, 'transaction');
+        try {
+            $result = new TransactionResult();
+            $result->id = self::orEmpty($f->string('id'));
+            $result->status = self::orEmpty($f->string('status'));
+            $result->results = self::transactionItems($f->raw('results'));
+            $result->raw = $raw;
+            return $result;
+        } catch (JsonError $e) {
+            throw self::invalid('transaction', $e);
+        }
+    }
+
+    private static function transactionItems($listing)
+    {
+        $items = array();
+        foreach ($listing === null ? array() : Json::items($listing) as $fragment) {
+            $r = JsonFields::parse($fragment);
+            $item = new TransactionItem();
+            $item->topic = self::orEmpty($r->string('topic'));
+            $item->id = $r->string('id');
+            $item->duplicate = $r->boolean('duplicate');
+            $item->partition = $r->integer('partition');
+            $item->offset = $r->integer('offset');
+            $item->deliveries = self::transactionItems($r->raw('deliveries'));
+            $items[] = $item;
+        }
+        return $items;
     }
 
     public static function visibility($raw)

@@ -24,8 +24,11 @@ from .models import (
     TopicPut,
     TopicRequest,
     TopicUpdate,
+    TransactionItem,
+    TransactionResult,
     VisibilityResponse,
 )
+from .transaction import Transaction
 
 __version__ = VERSION
 
@@ -50,5 +53,8 @@ __all__ = [
     "TopicPut",
     "TopicRequest",
     "TopicUpdate",
+    "Transaction",
+    "TransactionItem",
+    "TransactionResult",
     "VisibilityResponse",
 ]

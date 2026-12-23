@@ -33,6 +33,8 @@ var (
 	files    []string
 	admin    *kadm.Client
 	produced = map[string]*kgo.Client{}
+	// The transactional producers by name.
+	txns = map[string]*kgo.Client{}
 )
 
 // opError is a refusal with the Kafka error name.
@@ -235,9 +237,18 @@ func fetch(f map[string]string) (result, error) {
 	p, _ := strconv.Atoi(f["partition"])
 	off, _ := strconv.ParseInt(f["offset"], 10, 64)
 	count, _ := strconv.Atoi(f["count"])
-	cl := client(kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{f["topic"]: {int32(p): kgo.NewOffset().At(off)}}))
+	isolation := kgo.ReadUncommitted()
+	if f["isolation"] == "read_committed" {
+		isolation = kgo.ReadCommitted()
+	}
+	wait := timeout
+	if ms, err := strconv.Atoi(f["wait"]); err == nil {
+		wait = time.Duration(ms) * time.Millisecond
+	}
+	cl := client(kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{f["topic"]: {int32(p): kgo.NewOffset().At(off)}}),
+		kgo.FetchIsolationLevel(isolation))
 	defer cl.Close()
-	records, err := poll(cl, count, timeout, func(*kgo.Record) bool { return true })
+	records, err := poll(cl, count, wait, func(*kgo.Record) bool { return true })
 	if err != nil {
 		return nil, err
 	}
@@ -318,6 +329,100 @@ func committed(f map[string]string) (result, error) {
 	return result{"offset": strconv.FormatInt(o.At, 10)}, nil
 }
 
+// txnErr names a producer that lost its transactional.id the same way for every client.
+func txnErr(err error) error {
+	err = kafkaErr(err)
+	var oe opError
+	if errors.As(err, &oe) && (strings.Contains(oe.name, "FENCED") || strings.Contains(oe.name, "INVALID_PRODUCER_EPOCH")) {
+		return opError{"FENCED"}
+	}
+	return err
+}
+
+func txnBegin(f map[string]string) (result, error) {
+	cl, ok := txns[f["name"]]
+	if !ok {
+		limit := 60 * time.Second
+		if ms, err := strconv.Atoi(f["timeout"]); err == nil {
+			limit = time.Duration(ms) * time.Millisecond
+		}
+		cl = client(kgo.TransactionalID(f["id"]), kgo.TransactionTimeout(limit), kgo.RecordPartitioner(kgo.ManualPartitioner()),
+			kgo.ProducerBatchCompression(kgo.NoCompression()), kgo.ProducerLinger(0))
+		c, cancel := ctx(timeout)
+		defer cancel()
+		// The coordinator is still ending the transaction the previous owner of the id left: the other clients retry by
+		// themselves, franz-go hands the error over.
+		for {
+			_, _, err := cl.ProducerID(c)
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, kerr.ConcurrentTransactions) || c.Err() != nil {
+				cl.Close()
+				return nil, txnErr(err)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		txns[f["name"]] = cl
+	}
+	return result{}, txnErr(cl.BeginTransaction())
+}
+
+func txnProduce(f map[string]string) (result, error) {
+	p, _ := strconv.Atoi(f["partition"])
+	value, _ := url.PathUnescape(f["value"])
+	c, cancel := ctx(timeout)
+	defer cancel()
+	out, err := txns[f["name"]].ProduceSync(c, &kgo.Record{Topic: f["topic"], Partition: int32(p), Value: []byte(value)}).First()
+	if err != nil {
+		return nil, txnErr(err)
+	}
+	return result{"offset": strconv.FormatInt(out.Offset, 10)}, nil
+}
+
+func txnEnd(how kgo.TransactionEndTry) func(map[string]string) (result, error) {
+	return func(f map[string]string) (result, error) {
+		c, cancel := ctx(timeout)
+		defer cancel()
+		return result{}, txnErr(txns[f["name"]].EndTransaction(c, how))
+	}
+}
+
+func txnTransform(f map[string]string) (result, error) {
+	count, _ := strconv.Atoi(f["count"])
+	s, err := kgo.NewGroupTransactSession(options(kgo.TransactionalID(f["id"]), kgo.ConsumerGroup(f["group"]),
+		kgo.ConsumeTopics(f["from"]), kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()), kgo.FetchIsolationLevel(kgo.ReadCommitted()),
+		kgo.RequireStableFetchOffsets(), kgo.RecordPartitioner(kgo.ManualPartitioner()))...)
+	if err != nil {
+		return nil, txnErr(err)
+	}
+	defer s.Close()
+	if err := s.Begin(); err != nil {
+		return nil, txnErr(err)
+	}
+	records, err := poll(s.Client(), count, 2*timeout, func(*kgo.Record) bool { return true })
+	if err != nil {
+		return nil, err
+	}
+	c, cancel := ctx(timeout)
+	defer cancel()
+	var values []string
+	for _, r := range records {
+		values = append(values, text(r.Value))
+		if err := s.ProduceSync(c, &kgo.Record{Topic: f["to"], Value: []byte("t-" + text(r.Value))}).FirstErr(); err != nil {
+			return nil, txnErr(err)
+		}
+	}
+	committed, err := s.End(c, kgo.TransactionEndTry(f["end"] == "commit"))
+	if err != nil {
+		return nil, txnErr(err)
+	}
+	if committed != (f["end"] == "commit") {
+		return nil, opError{"the session did not end as asked"}
+	}
+	return result{"values": strings.Join(values, ",")}, nil
+}
+
 func describeConfig(f map[string]string) (result, error) {
 	c, cancel := ctx(timeout)
 	defer cancel()
@@ -392,6 +497,8 @@ var ops = map[string]func(map[string]string) (result, error){
 	"deleteTopic": deleteTopic, "produce": produce, "fetch": fetch, "listOffset": listOffset,
 	"groupConsume": groupConsume, "committed": committed, "describeConfig": describeConfig, "alterConfig": alterConfig,
 	"listGroups": listGroups, "describeGroup": describeGroup,
+	"txnBegin": txnBegin, "txnProduce": txnProduce, "txnCommit": txnEnd(kgo.TryCommit), "txnAbort": txnEnd(kgo.TryAbort),
+	"txnTransform": txnTransform,
 }
 
 // Metadata travels to the other parts of a cluster: a describe after a create or a delete may see the old state for a moment.
@@ -429,7 +536,7 @@ func runLine(op string, f, expected map[string]string) (string, string) {
 	wantError := expected["error"]
 	delete(expected, "error")
 	deadline := time.Now()
-	if eventual[op] {
+	if eventual[op] || f["stable"] == "yes" {
 		deadline = deadline.Add(60 * time.Second)
 	}
 	for {

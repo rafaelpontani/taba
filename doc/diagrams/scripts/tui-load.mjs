@@ -71,6 +71,9 @@ async function setup() {
   for (const name of FANOUT) await create({ name, type: 'queue' });
   await create({ name: DISTRIBUTOR.name, type: 'distributor', prefixes: DISTRIBUTOR.prefixes });
   await create({ name: STREAM.name, type: 'stream', partitions: STREAM.partitions, tags: { team: 'demo' } });
+  // reservations is only filled: the captures read it by hand to put a transaction together.
+  for (const name of ['checkout', 'shipments', 'reservations']) await create({ name, type: 'queue', tags: { team: 'demo' } });
+  for (let n = 1; n <= 20; n++) await call('POST', '/topics/reservations/messages', { reservation: n, seats: 1 + (n % 4) });
 }
 
 const PAGES = ['/', '/pricing', '/checkout', '/docs', '/blog'];
@@ -92,6 +95,29 @@ async function readAsGroup(group, max) {
   const n = r.json?.messages?.length ?? 0;
   counts.consumed += n;
   return n;
+}
+
+// One with an id that is known (`--aborted <id>`), to be opened on the screen: its second message has a receipt that is
+// not valid, so nothing of it happens.
+async function abortedOne(id) {
+  const r = await call('GET', '/topics/reservations/messages?maxMessages=2&visibilityTimeout=5');
+  const settle = (r.json?.messages ?? []).map((m, i) => ({
+    topic: 'reservations', id: m.id, receiptToken: i === 0 ? m.receiptToken : 'late', action: i === 0 ? 'ack' : 'release',
+  }));
+  await call('POST', '/transactions', { id, settle, publish: [{ topic: 'shipments', body: { shipment: 1 } }] });
+}
+
+// One order of the checkout becomes a shipment in a transaction; one in ten has a receipt that is not valid, and is aborted.
+async function ship() {
+  await call('POST', '/topics/checkout/messages', { order: ++seq });
+  const r = await call('GET', '/topics/checkout/messages?maxMessages=1&visibilityTimeout=5');
+  for (const m of r.json?.messages ?? []) {
+    const receiptToken = seq % 10 ? m.receiptToken : 'not-valid';
+    await call('POST', '/transactions', {
+      settle: [{ topic: 'checkout', id: m.id, receiptToken }],
+      publish: [{ topic: 'shipments', body: { shipmentOf: m.body } }],
+    });
+  }
 }
 
 let seq = 0;
@@ -146,6 +172,10 @@ async function main() {
   workers.push(pace(STREAM.pub, (n) => many(n, publishClick), start));
   for (const g of STREAM.groups) workers.push(pace(g.con, (n) => readAsGroup(g.name, n), start));
 
+  workers.push(pace((t) => 6 + 4 * Math.sin(t / 25), (n) => many(n, ship), start));
+  workers.push(pace(() => 12, drain('shipments'), start));
+
+  if (args.aborted) await abortedOne(args.aborted);
   console.log(`carga em ${URL_BASE} por ${SECONDS}s`);
   const report = setInterval(() => {
     const t = (Date.now() - start) / 1000;

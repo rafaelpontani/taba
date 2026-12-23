@@ -1,12 +1,12 @@
 """Builds the `ApiCall` of each operation. Shared by the synchronous and the asynchronous client."""
 
-import base64
 import json
 from typing import Any, Dict, List, Optional, Union
 
 from ._transport import ApiCall, segment
 from .errors import TabaError
 from .models import UNSET, BatchMessage, ConsumeOptions, Message, TopicRequest, TopicUpdate
+from .transaction import publish_item
 
 #: `consume` waits `wait_time` plus this slack (seconds), not the `request_timeout`.
 LONG_POLL_SLACK = 10.0
@@ -133,18 +133,7 @@ def publish_call(
 
 
 def publish_batch_call(topic: str, messages: List[BatchMessage]) -> ApiCall:
-    items = []
-    for m in messages:
-        data = m.body.encode("utf-8") if isinstance(m.body, str) else bytes(m.body)
-        item: Dict[str, Any] = {"body": base64.b64encode(data).decode("ascii"), "bodyEncoding": "base64"}
-        for value, key in (
-            (m.content_type, "contentType"),
-            (m.group_id, "groupId"),
-            (m.deduplication_id, "deduplicationId"),
-        ):
-            if value is not None:
-                item[key] = value
-        items.append(item)
+    items = [publish_item(m) for m in messages]
     body = json.dumps({"messages": items}, separators=(",", ":"), ensure_ascii=False)
     return ApiCall("POST", "/topics/%s/messages/batch" % segment(topic)).with_json(body)
 
@@ -159,6 +148,17 @@ def receipts_call(topic: str, route: str, messages: List[Message], seconds: Opti
         items.append(item)
     body = json.dumps({"messages": items}, separators=(",", ":"), ensure_ascii=False)
     return ApiCall("POST", "/topics/%s/messages/%s" % (segment(topic), route)).with_json(body)
+
+
+def commit_call(body: str) -> ApiCall:
+    """`POST /transactions`: the same `id` is applied once, so a 502 and a 504 are repeated too."""
+    call = ApiCall("POST", "/transactions").with_json(body)
+    call.retry_gateway = True
+    return call
+
+
+def transaction_call(transaction_id: str) -> ApiCall:
+    return ApiCall("GET", "/transactions/" + segment(transaction_id))
 
 
 def consume_call(topic: str, options: Optional[ConsumeOptions]) -> ApiCall:

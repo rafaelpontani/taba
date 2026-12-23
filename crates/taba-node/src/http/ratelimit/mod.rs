@@ -177,6 +177,9 @@ pub fn classify(method: &Method, route: &str, query: Option<&str>) -> Option<Cat
         // A batch counts as one call, like a `GET` that delivers many messages.
         "/topics/{topic}/messages" if method == Method::POST => Some(Category::Publish),
         "/topics/{topic}/messages/batch" => Some(Category::Publish),
+        // The list asks every coordinator.
+        "/transactions" if method == Method::GET => Some(Category::Ops),
+        "/transactions" => Some(Category::Publish),
         "/topics/{topic}/messages"
         | "/topics/{topic}/messages/{id}"
         | "/topics/{topic}/messages/{id}/visibility"

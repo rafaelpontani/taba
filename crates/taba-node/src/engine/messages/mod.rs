@@ -36,6 +36,7 @@
 mod backup;
 mod blocks;
 mod dedup;
+pub mod held;
 mod hold;
 mod index;
 mod lives;
@@ -325,6 +326,8 @@ struct TopicState {
     replicas: ReplicaSet,
     /// In the cluster: the messages the owner already sent to the dead-letter and that await the commit.
     dead_letter_inflight: HashSet<String>,
+    /// The held messages set aside, whose transaction is being asked about (`held.rs`).
+    held_asked: HashSet<String>,
     /// The last "has ready messages" notified to the other nodes.
     ready_signaled: bool,
     /// FIFO queue only, on the group's primary during the restoration of the previous lives (doc 07, section
@@ -472,11 +475,15 @@ pub struct DeadLetterJob {
 /// Notifies the cluster when the topic starts (or stops) having ready messages.
 pub type ReadyHook = Arc<dyn Fn(&str, bool) + Send + Sync>;
 
+pub use held::HeldJob;
+
 /// What the cluster hands to the message engine.
 pub struct ClusterHooks {
     pub placement: Arc<dyn Placement>,
     /// The queue of moves to the dead-letter, emptied by whoever coordinates the write.
     pub dead_letters: tokio::sync::mpsc::UnboundedSender<DeadLetterJob>,
+    /// The messages a transaction holds and whose deadline passed, for whoever asks about the transaction.
+    pub held: tokio::sync::mpsc::UnboundedSender<HeldJob>,
     /// Called when the topic starts (or stops) having ready messages on this node.
     pub ready: ReadyHook,
 }
@@ -495,6 +502,9 @@ pub enum VisibilityCheck {
     Delivery,
     /// Change (and ack): the `receiptToken` must match.
     Receipt,
+    /// The hold of a transaction: the `receiptToken` inside the held one must match, or the message is already held
+    /// with it.
+    Hold,
 }
 
 /// A message chosen for delivery, already with the new counter, deadline and token, but not yet
@@ -1004,6 +1014,7 @@ impl Messages {
             stats: TopicCounters::new(),
             replicas: ReplicaSet::default(),
             dead_letter_inflight: HashSet::new(),
+            held_asked: HashSet::new(),
             ready_signaled: false,
             provisional: BTreeMap::new(),
         };
@@ -1820,14 +1831,20 @@ impl Messages {
             visibility_timeout,
             (0, self.rules.visibility_max_secs.unwrap_or(u64::MAX)),
         )?;
+        if held::parts_of(receipt_token).is_some() {
+            return Err(stale_receipt());
+        }
         Ok((receipt_token.to_owned(), secs))
     }
 
     /// Is something missing from the ack's query? (the `receiptToken`).
     pub fn ack_params(&self, receipt_token: Option<&str>) -> Result<String, TabaError> {
-        receipt_token
-            .map(str::to_owned)
-            .ok_or_else(|| required(&["receiptToken"]))
+        let token = receipt_token.ok_or_else(|| required(&["receiptToken"]))?;
+        // Only a transaction settles a message it holds.
+        if held::parts_of(token).is_some() {
+            return Err(stale_receipt());
+        }
+        Ok(token.to_owned())
     }
 
     /// The waiting `GET` is counted as long polling while this guard exists.
@@ -2137,7 +2154,7 @@ impl Messages {
             self.move_to_dead_letter(state, view, ids, now, MAX_DELIVERIES_REASON);
             return;
         };
-        for id in ids {
+        for id in self.without_held(&view.definition.name, state, ids, now) {
             if state.dead_letter_inflight.insert(id.clone()) {
                 self.know(&view.definition.name, state, &id);
                 state.index.set_until(&id, u64::MAX / 2, now);
@@ -3596,6 +3613,12 @@ impl Messages {
                 Err(stale_receipt())
             }
             VisibilityCheck::Receipt => Ok(()),
+            VisibilityCheck::Hold => match info.meta.receipt_token.as_deref() {
+                Some(held) if held == receipt_token || held == held::receipt_of(receipt_token) => {
+                    Ok(())
+                }
+                _ => Err(stale_receipt()),
+            },
         }
     }
 
@@ -3760,11 +3783,21 @@ impl Messages {
             .iter()
             .map(
                 |(id, until, count, token)| match self.info_held(topic, &mut state, id)? {
-                    // A change of deadline that referred to this delivery got here first (KI-028): the delivery is
-                    // older than it, so only its counter is taken, and the deadline of the change stays.
-                    Some(info) if info.meta.receipt_token.as_deref() == Some(token.as_str()) => {
+                    // A change of deadline that referred to this delivery, or the hold of a transaction, got here first
+                    // (KI-028): the delivery is older than it, so only its counter is taken, and the deadline of the
+                    // change (or the held receipt) stays.
+                    Some(info)
+                        if info.meta.receipt_token.as_deref().map(held::receipt_of)
+                            == Some(token.as_str()) =>
+                    {
                         if info.meta.delivery_count < *count {
-                            let kept = info.meta.invisible_until_ms;
+                            let held = info.meta.receipt_token.clone();
+                            let token = held.as_deref().unwrap_or(token);
+                            let kept = if held::parts_of(token).is_some() {
+                                info.meta.invisible_until_ms.max(*until)
+                            } else {
+                                info.meta.invisible_until_ms
+                            };
                             self.visibility_held(
                                 topic,
                                 &mut state,
@@ -4017,6 +4050,7 @@ impl Messages {
             self.remove_message(&mut state, topic, id, place)?;
         }
         state.dead_letter_inflight.clear();
+        state.held_asked.clear();
         self.ready_changed(topic, &mut state);
         Ok(removed)
     }
@@ -4155,6 +4189,15 @@ impl Messages {
                     Err(e) => return Err(self.disk_error("failed to read the body on disk", &e)),
                 }
             };
+            // A transaction holds it: it is not delivered before the transaction says what happens to it.
+            if let Some(token) = meta
+                .receipt_token
+                .as_deref()
+                .filter(|token| held::parts_of(token).is_some())
+            {
+                self.set_aside(name, state, &id, token, now);
+                continue;
+            }
             // The delivery limit is also checked here, at the moment of choosing: a commit that reaches the owner
             // after its own invisibility ended (the clock moved on the way) puts the message in ready without
             // going through the release of `settle`, and the next delivery would be one past the limit. The message is

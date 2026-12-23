@@ -94,6 +94,7 @@ impl Streams {
                     offset: partition.log.end_offset(),
                     epoch: partition.log.latest_epoch().map(|(e, _)| e),
                     committed: partition.committed(),
+                    groups_version: Some(partition.lock().groups.version()),
                 })
             })
             .collect()
@@ -148,6 +149,18 @@ impl Streams {
         topics: Arc<dyn Fn() -> Vec<Arc<TopicDefinition>> + Send + Sync>,
         cancel: CancellationToken,
     ) {
+        // The internal stream is not in the topic registry.
+        let topics: Arc<dyn Fn() -> Vec<Arc<TopicDefinition>> + Send + Sync> = {
+            let this = Arc::clone(&self);
+            let internal = super::internal_definition();
+            Arc::new(move || {
+                let mut all = topics();
+                if this.internal_on() {
+                    all.push(Arc::clone(&internal));
+                }
+                all
+            })
+        };
         let mut running: HashMap<String, (tokio::task::JoinHandle<()>, CancellationToken)> =
             HashMap::new();
         loop {
@@ -170,6 +183,11 @@ impl Streams {
                     stop.clone(),
                 ));
                 running.insert(primary.clone(), (task, stop));
+            }
+            // Every node follows the internal stream from its first use on.
+            if !self.internal_on() {
+                let this = Arc::clone(&self);
+                tokio::spawn(async move { this.follow_internal().await });
             }
             self.reconcile();
             self.take_over_led(&topics());

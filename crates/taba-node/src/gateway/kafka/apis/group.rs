@@ -1,5 +1,5 @@
 //! `JoinGroup` v0 to v5, `SyncGroup` v0 to v3, `Heartbeat` v0 to v3, `LeaveGroup` v0 to v3, `OffsetCommit` v2 to v7
-//! and `OffsetFetch` v1 to v5, on the stream engine's groups (the rules are in [`groups`](super::super::groups)).
+//! and `OffsetFetch` v1 to v7, on the stream engine's groups (the rules are in [`groups`](super::super::groups)).
 //! Every topic a request names is read with `GET /topics/{topic}` (the token's prefixes), and the token needs the
 //! `consume` permission.
 
@@ -10,9 +10,10 @@ use crate::core::token::Permission;
 use crate::core::validation;
 use crate::engine::log::Reset;
 use crate::engine::log::groups::share;
+use crate::engine::txn::{Pending, Standing};
 use crate::gateway::kafka::codec::{Reader, Result, Writer};
 use crate::gateway::kafka::groups::{
-    Member, TopicRef, assignment, generation, subscription_topics,
+    Member, TopicRef, assignment, members, shares, subscription_topics, view,
 };
 use crate::gateway::kafka::{code_of, code_of_failure, error};
 
@@ -21,6 +22,11 @@ pub async fn resolve(ctx: &Ctx<'_>, name: &str) -> std::result::Result<TopicRef,
     if !ctx.principal.allows(Permission::Consume) {
         return Err(error::TOPIC_AUTHORIZATION_FAILED);
     }
+    stream(ctx, name).await
+}
+
+/// The stream `name`, whatever it is for.
+pub async fn stream(ctx: &Ctx<'_>, name: &str) -> std::result::Result<TopicRef, i16> {
     let path = ctx.kafka.topic_path(name);
     match ctx
         .kafka
@@ -106,8 +112,11 @@ pub async fn join(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
     } else {
         requested_member
     };
-    // Another protocol type (Kafka Connect, Schema Registry): a group led by a member (D367).
-    if protocol_type != "consumer" && group_ok(&group) {
+    // Another protocol type (Kafka Connect, Schema Registry) or a consumer whose assignors are all its own (Kafka
+    // Streams): a group led by a member (D367).
+    let shared = protocols.iter().position(|p| shares(&p.name));
+    let led = protocol_type != "consumer" || (shared.is_none() && !protocols.is_empty());
+    if led && group_ok(&group) {
         let mut w = Writer::new();
         if v >= 2 {
             w.i32(0);
@@ -136,18 +145,28 @@ pub async fn join(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
         if protocol_type != "consumer" {
             return Err(error::INCONSISTENT_GROUP_PROTOCOL);
         }
-        let chosen = protocols
-            .first()
+        let chosen = shared
+            .and_then(|at| protocols.get(at))
             .ok_or(error::INCONSISTENT_GROUP_PROTOCOL)?;
         let topics = subscription_topics(&chosen.metadata)
             .map_err(|_| error::INCONSISTENT_GROUP_PROTOCOL)?;
         let views = members_of(ctx, &group, &member, &topics).await?;
-        let generation = generation(&views);
+        let view = view(&views);
+        let generation = if ctx.kafka.transactions.ready().await {
+            ctx.kafka
+                .transactions
+                .group_enter(&group, format!("shared:{view}"), members(&views))
+                .await
+                .map_err(|_| error::COORDINATOR_NOT_AVAILABLE)?
+        } else {
+            view
+        };
         ctx.kafka.groups.put(
             &group,
             &member,
             Member {
                 topics: views.into_iter().map(|(t, _)| t).collect(),
+                view,
                 generation,
                 protocol: chosen.name.clone(),
             },
@@ -200,10 +219,48 @@ async fn current(
         .ok_or(error::UNKNOWN_MEMBER_ID)?;
     let names: Vec<String> = known.topics.iter().map(|t| t.name.clone()).collect();
     let views = members_of(ctx, group, member, &names).await?;
-    if generation(&views) != known.generation || generation_id != known.generation {
+    if view(&views) != known.view || generation_id != known.generation {
+        return Err(error::REBALANCE_IN_PROGRESS);
+    }
+    // The members may have changed and be again what they were.
+    if ctx.kafka.transactions.ready().await
+        && standing(ctx, group, member, generation_id).await? != Standing::Current
+    {
         return Err(error::REBALANCE_IN_PROGRESS);
     }
     Ok((known, views))
+}
+
+/// Where the member stands in the group, from the group's coordinator.
+pub async fn standing(
+    ctx: &Ctx<'_>,
+    group: &str,
+    member: &str,
+    generation: i32,
+) -> std::result::Result<Standing, i16> {
+    ctx.kafka
+        .transactions
+        .group_check(group, member, generation)
+        .await
+        .map_err(|_| error::COORDINATOR_NOT_AVAILABLE)
+}
+
+/// Whether a member may move the group's offsets: one of the current generation, or one that is in no group (a
+/// consumer that chose its partitions says generation -1).
+pub async fn may_commit(
+    ctx: &Ctx<'_>,
+    group: &str,
+    member: &str,
+    generation: i32,
+) -> std::result::Result<(), i16> {
+    if generation < 0 || !ctx.kafka.transactions.ready().await {
+        return Ok(());
+    }
+    match standing(ctx, group, member, generation).await? {
+        Standing::Current => Ok(()),
+        Standing::Illegal => Err(error::ILLEGAL_GENERATION),
+        Standing::Unknown => Err(error::UNKNOWN_MEMBER_ID),
+    }
 }
 
 pub async fn sync(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
@@ -326,8 +383,8 @@ pub async fn offset_commit(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
     let v = ctx.version();
     let mut r = Reader::new(body);
     let group = r.string(false)?;
-    let _generation = r.i32()?;
-    let _member = r.string(false)?;
+    let generation = r.i32()?;
+    let member = r.string(false)?;
     if v >= 7 {
         let _instance = r.nullable_string(false)?;
     }
@@ -347,12 +404,16 @@ pub async fn offset_commit(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
         })?;
         Ok((name, partitions))
     })?;
+    let allowed = if group_ok(&group) {
+        may_commit(ctx, &group, &member, generation).await
+    } else {
+        Err(error::INVALID_GROUP_ID)
+    };
     let mut results = Vec::with_capacity(topics.len());
     for (name, partitions) in &topics {
-        let topic = if group_ok(&group) {
-            resolve(ctx, name).await
-        } else {
-            Err(error::INVALID_GROUP_ID)
+        let topic = match allowed {
+            Ok(()) => resolve(ctx, name).await,
+            Err(code) => Err(code),
         };
         let commits = partitions.iter().map(|(partition, offset)| {
             let (topic, group) = (&topic, &group);
@@ -367,7 +428,7 @@ pub async fn offset_commit(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
                         .kafka
                         .streams
                         .group_reset(
-                            &t.name,
+                            &t.topic,
                             &t.id,
                             u32::try_from(*partition).unwrap_or(0),
                             group,
@@ -399,20 +460,31 @@ pub async fn offset_commit(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
 
 pub async fn offset_fetch(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
     let v = ctx.version();
+    let compact = super::flexible(super::key::OFFSET_FETCH, v);
     let mut r = Reader::new(body);
-    let group = r.string(false)?;
-    let requested: Option<Vec<(String, Vec<i32>)>> = match r.array_len(false)? {
+    let group = r.string(compact)?;
+    let requested: Option<Vec<(String, Vec<i32>)>> = match r.array_len(compact)? {
         None => None,
         Some(n) => {
             let mut topics = Vec::with_capacity(n);
             for _ in 0..n {
-                let name = r.string(false)?;
-                let partitions = r.array(false, Reader::i32)?;
+                let name = r.string(compact)?;
+                let partitions = r.array(compact, Reader::i32)?;
+                r.tags_if(compact)?;
                 topics.push((name, partitions));
             }
             Some(topics)
         }
     };
+    let stable = v >= 7 && r.bool()?;
+    r.tags_if(compact)?;
+    // Before the offsets are read: a transaction that ends in between has already moved them.
+    let pending = if stable {
+        ctx.kafka.transactions.pending_offsets(&group).await
+    } else {
+        Ok(Pending::default())
+    };
+    let pending = &pending;
     // Every topic (a null list, from v2): Kafka answers the partitions where the group has an offset. The group may
     // have no member now, so every stream the token reaches is read, and only what the group committed is kept.
     let every = requested.is_none();
@@ -445,6 +517,14 @@ pub async fn offset_fetch(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
                     {
                         (*partition, -1, error::UNKNOWN_TOPIC_OR_PARTITION)
                     }
+                    // The client asks again.
+                    Ok(t)
+                        if pending.as_ref().map_or(true, |p| {
+                            p.has(&t.id, u32::try_from(*partition).unwrap_or(0))
+                        }) =>
+                    {
+                        (*partition, -1, error::UNSTABLE_OFFSET_COMMIT)
+                    }
                     Ok(t) => match ctx
                         .kafka
                         .streams
@@ -470,7 +550,9 @@ pub async fn offset_fetch(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
         });
         let mut read = futures_util::future::join_all(reads).await;
         if every {
-            read.retain(|(_, committed, _)| *committed >= 0);
+            read.retain(|(_, committed, code)| {
+                *committed >= 0 || *code == error::UNSTABLE_OFFSET_COMMIT
+            });
             if read.is_empty() {
                 continue;
             }
@@ -481,15 +563,16 @@ pub async fn offset_fetch(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
     if v >= 3 {
         w.i32(0);
     }
-    w.array(&results, false, |w, (name, partitions)| {
-        w.string(name, false);
-        w.array(partitions, false, |w, (partition, offset, code)| {
+    w.array(&results, compact, |w, (name, partitions)| {
+        w.string(name, compact);
+        w.array(partitions, compact, |w, (partition, offset, code)| {
             w.i32(*partition).i64(*offset);
             if v >= 5 {
                 w.i32(-1);
             }
-            w.nullable_string(None, false).i16(*code);
+            w.nullable_string(None, compact).i16(*code).tags_if(compact);
         });
+        w.tags_if(compact);
     });
     if v >= 2 {
         w.i16(if group_ok(&group) {
@@ -498,5 +581,6 @@ pub async fn offset_fetch(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
             error::INVALID_GROUP_ID
         });
     }
+    w.tags_if(compact);
     Ok(w.buf)
 }

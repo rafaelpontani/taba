@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:01 UTC
+ 1┌ Publicar uma mensagem ───────────────────────────────────────────────────┐
+ ◆│▶ Corpo              (1 linhas)                                           │ic
+Tó│    1 │▏                                                                  │
+Fi│      │                                                                   │
+┌ │      │                                                                   │─┐
+│H│      │                                                                   │ │
+│ │      │                                                                   │t│
+│▶│      │                                                                   │t│
+│ │      │                                                                   │t│
+│ │  Tipo de conteúdo   application/json                                     │t│
+│ │  Corpo em base64    [ ]                                                  │ │
+│ │  Id do grupo                                                             │ │
+└─│  Id de deduplicação                                                      │─┘
+┌ │  Na transação       [x]                                                  │─┐
+│I│                                                                          │ │
+│a│                                                                          │ │
+│{│O corpo vai como digitado e pode ter várias linhas. Marque base64 para    │ │
+│ │digitar os bytes em base64 (enviados decodificados). Grupo e id de        │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+└─│Tab próximo campo · Enter nova linha no corpo · Ctrl+s enviar · Esc cancel│─┘
+ ✔└──────────────────────────────────────────────────────────────────────────┘
+ Esc voltar  Enter ações  p publicar  r ler  l idioma  h ajuda   ⟳ 5s · L pt-BR

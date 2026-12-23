@@ -1,0 +1,40 @@
+ prod https://taba.example:8080  ✔ healthy                                                                 12:00:01 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
+ ◆ Transaction open  T review  held 120s  1 to ack · 1 to return · 1 to publish
+┌ Conditions ──────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│✔ healthy                                                                                                             │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+Members: active 3 · ✔ quorum · table v 7 · syncing blocks 0
+┌ 3 nodes ────┌ Transaction 01a2a35e-a375-7b40-a5df-1792065601000 ───────────────────────────────────────┐─────────────┐
+│Node         │Nothing below has happened yet. Enter commits it all together: if one item cannot be done,│             │
+│▶ 01a1…000001│none is.                                                                                  │             │
+│  01a1…000002│                                                                                          │             │
+│  01a1…000003│Received messages (2)                                                                     │             │
+│             │▶ ack         orders 01a1-m1  {"order":1,"total":19.9}  held 120s                         │             │
+│             │  return      orders 01a1-m2  {"order":2,"total":19.9}  held 120s                         │             │
+│             │Messages to publish (1)                                                                   │             │
+│             │  publish     invoices  {"invoice":1}                                                     │             │
+│             │                                                                                          │             │
+│             │                                                                                          │             │
+│             │                                                                                          │             │
+│             │                                                                                          │             │
+│             │                                                                                          │             │
+│             │                                                                                          │             │
+│             │                                                                                          │             │
+│             │                                                                                          │             │
+│             │                                                                                          │             │
+│             │                                                                                          │             │
+│             │                                                                                          │             │
+│             │                                                                                          │             │
+└─────────────│                                                                                          │─────────────┘
+┌ Memory · 768│                                                                                          │─────────────┐
+│844.8 MiB│   │ Enter commit  Del take out  e hold 120s more  d discard  Esc keep adding                 │             │
+│         │   │                                                                                          │             │
+│         │   └──────────────────────────────────────────────────────────────────────────────────────────┘             │
+│768.0 MiB│                           ⠈││1,200 │                              ⠈││3     │                              ⠈│
+│         │                            ││      │                               ││      │                               │
+│691.2 MiB│                            ││1,080 │                               ││3     │                               │
+│         └────────────────────────────││      └───────────────────────────────││      └───────────────────────────────│
+│   -5m 00s                         now││-5m 00s                            now││-5m 00s                            now│
+└──────────────────────────────────────┘└──────────────────────────────────────┘└──────────────────────────────────────┘
+ Enter actions  d drain  u return  b flush  B flush all  S stop cluster  l language  h help  q quit      ⟳ 2s · L en-US

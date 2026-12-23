@@ -201,6 +201,33 @@ pub fn grown_partitions_json(unanswered: Option<u32>, grown: u64) -> String {
     format!(r#"{{"partitions":[{}]}}"#, items.join(","))
 }
 
+/// A publication to `invoices`.
+pub fn invoice() -> crate::tui::api::PublishSpec {
+    crate::tui::api::PublishSpec {
+        topic: "invoices".to_owned(),
+        body: br#"{"invoice":1}"#.to_vec(),
+        content_type: "application/json".to_owned(),
+        group_id: None,
+        deduplication_id: None,
+        partition: None,
+        headers: Vec::new(),
+    }
+}
+
+/// `GET /transactions`: one of a Kafka producer still open, and three that ended, the newest first.
+pub fn transactions_json() -> &'static str {
+    r#"{"items":[{"id":"payments-1","origin":"kafka","status":"open","startedAt":"2026-10-15T11:59:50.000Z","expiresAt":"2026-10-15T12:00:50.000Z","topics":["events"]},{"id":"0191f3a2-7c1e-7000-8000-0000000000c1","origin":"native","status":"committed","startedAt":"2026-10-15T11:59:40.000Z","topics":["invoices","orders"],"settled":2,"published":1},{"id":"0191f3a2-7c1e-7000-8000-0000000000c2","origin":"native","status":"aborted","startedAt":"2026-10-15T11:59:30.000Z","topics":["orders"],"settled":1,"published":0,"reason":"receipt.invalid"},{"id":"0191f3a2-7c1e-7000-8000-0000000000c3","origin":"amqp","status":"committed","startedAt":"2026-10-15T11:59:20.000Z","topics":["orders"],"settled":0,"published":3}]}"#
+}
+
+/// The counters of one node at reading `step`.
+fn transaction_metrics(step: u64) -> String {
+    format!(
+        "# TYPE taba_transactions_total counter\ntaba_transactions_total{{taba_outcome=\"committed\"}} {}\ntaba_transactions_total{{taba_outcome=\"aborted\"}} {}\n",
+        1000 + step * step * 20,
+        10 + step * 5
+    )
+}
+
 pub fn ok(body: &str) -> Result<Reply, Error> {
     Ok(Reply {
         status: 200,
@@ -248,8 +275,10 @@ impl Sim {
     }
 
     pub fn with_options(options: Options) -> Sim {
+        let mut m = Model::new(options);
+        m.new_id = |ms| format!("01a2a35e-a375-7b40-a5df-{ms:012}");
         Sim {
-            m: Model::new(options),
+            m,
             log: Vec::new(),
             wall: 1_792_065_600_000,
         }
@@ -528,8 +557,20 @@ impl Sim {
     pub fn on_stream_charts(lang: Lang) -> Sim {
         let mut sim = Sim::on_topics_with(lang, topics_with_stream_json());
         sim.press('g');
+        sim.read_partitions_twice();
+        sim
+    }
+
+    /// The list of topics on the stream `events`, with the same two readings of its partitions in the strip.
+    pub fn on_stream_strip(lang: Lang) -> Sim {
+        let mut sim = Sim::on_topics_with(lang, topics_with_stream_json());
+        sim.read_partitions_twice();
+        sim
+    }
+
+    fn read_partitions_twice(&mut self) {
         for (now, grown) in [(2_000, 0), (7_100, 50)] {
-            let effects = sim.tick(now);
+            let effects = self.tick(now);
             let asked = effects
                 .iter()
                 .find(|e| {
@@ -543,7 +584,58 @@ impl Sim {
                 })
                 .expect("the charts ask for the partitions")
                 .clone();
-            sim.answer(&asked, ok(&grown_partitions_json(None, grown)));
+            self.answer(&asked, ok(&grown_partitions_json(None, grown)));
+        }
+    }
+
+    /// A transaction on the queue `orders` with `m1` to acknowledge, `m2` to return and a message to `invoices`: the
+    /// four messages were read with the hold of a transaction, at 1 s.
+    pub fn with_transaction(lang: Lang) -> Sim {
+        let mut sim = Sim::on_topic_messages(lang);
+        sim.press('T');
+        sim.code(KeyCode::Esc);
+        sim.press('r');
+        sim.code(KeyCode::Enter);
+        let effects = sim.code(KeyCode::Enter);
+        sim.answer(&effects[0], ok(&messages_json(4)));
+        sim.press('a');
+        sim.press('j');
+        sim.press('v');
+        crate::tui::screens::transactions::add_publication(&mut sim.m, invoice());
+        sim
+    }
+
+    /// A root session on the Transactions tab, with its list and two readings of the counters of each node.
+    pub fn on_transactions(lang: Lang) -> Sim {
+        let mut sim = Sim::root_with_status(lang);
+        sim.press('6');
+        // The list of nodes was asked for on the first tick of the session.
+        let nodes = sim.log.iter().find(|e| {
+            matches!(
+                e,
+                Effect::Call {
+                    call: ApiCall::Nodes,
+                    ..
+                }
+            )
+        });
+        if let Some(nodes) = nodes.cloned() {
+            sim.answer(&nodes, ok(&nodes_json()));
+        }
+        for (step, now) in [1_000u64, 6_100, 11_200, 16_300].into_iter().enumerate() {
+            for effect in sim.tick(now) {
+                let Effect::Call { call, .. } = &effect else {
+                    continue;
+                };
+                match call {
+                    ApiCall::Nodes => sim.answer(&effect, ok(&nodes_json())),
+                    ApiCall::Transactions => sim.answer(&effect, ok(transactions_json())),
+                    ApiCall::NodeMetrics(_) => {
+                        sim.answer(&effect, ok(&transaction_metrics(step as u64)))
+                    }
+                    _ => continue,
+                };
+            }
         }
         sim
     }

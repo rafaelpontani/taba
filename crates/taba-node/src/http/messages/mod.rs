@@ -52,7 +52,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 /// The only copy of the body on the publish path: what hyper hands over can be a slice of the connection's
 /// read buffer, and a message kept in memory would hold the whole buffer alive (and the memory count, which
 /// adds up the body sizes, would be short). From here to the engine the body is shared, never copied.
-async fn read_body(body: Body, limit: u64) -> Result<Bytes, TabaError> {
+pub(super) async fn read_body(body: Body, limit: u64) -> Result<Bytes, TabaError> {
     let limit = usize::try_from(limit).unwrap_or(usize::MAX);
     match axum::body::to_bytes(body, limit).await {
         Ok(bytes) => Ok(Bytes::copy_from_slice(&bytes)),
@@ -139,6 +139,7 @@ fn annotate(state: &AppState, topic: &str, operation: &'static str) {
 )]
 async fn publish(
     State(state): State<AppState>,
+    gateway: Option<Extension<super::streams::GatewayCall>>,
     Path(topic): Path<String>,
     Query(params): Query<HashMap<String, String>>,
     headers: HeaderMap,
@@ -146,7 +147,15 @@ async fn publish(
 ) -> Result<Response, ApiError> {
     annotate(&state, &topic, "send");
     if let Some(view) = super::streams::stream_of(&state, &topic) {
-        return super::streams::publish(&state, view, &params, &headers, body).await;
+        return super::streams::publish(
+            &state,
+            view,
+            &params,
+            &headers,
+            body,
+            gateway.map(|g| g.0),
+        )
+        .await;
     }
     // The topic is checked (`404`) and the limit found out before reading the body.
     let limit = state.messages.publish_limit(&topic)?;
@@ -376,7 +385,8 @@ impl From<Delivered> for MessageDto {
         ("autoCreate" = Option<bool>, Query, description = "Create the queue if it does not exist. The next parameters only apply at creation."),
         ("volatile" = Option<bool>, Query, description = "With `autoCreate`. Default `true`."),
         ("idleTimeout" = Option<u32>, Query, description = "With `autoCreate`. Default 600."),
-        ("fifo" = Option<bool>, Query, description = "With `autoCreate`. Default `false`.")
+        ("fifo" = Option<bool>, Query, description = "With `autoCreate`. Default `false`."),
+        ("isolation" = Option<String>, Query, description = "Streams only: `committed` (default), the records of the transactions that were committed, or `uncommitted`, also of the open and the aborted ones.")
     ),
     responses(
         (status = 200, description = "The messages that were ready; an empty list if none.", body = ConsumeResponse),
@@ -390,14 +400,15 @@ impl From<Delivered> for MessageDto {
 async fn consume(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
-    wait: Option<Extension<super::streams::WaitMillis>>,
+    gateway: Option<Extension<super::streams::GatewayCall>>,
     Path(topic): Path<String>,
     Query(params): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     annotate(&state, &topic, "receive");
     if let Some(view) = super::streams::stream_of(&state, &topic) {
-        return super::streams::consume(&state, view, &params, &headers, wait.map(|w| w.0)).await;
+        return super::streams::consume(&state, view, &params, &headers, gateway.map(|g| g.0))
+            .await;
     }
     let query = ConsumeQuery {
         max_messages: params.get("maxMessages").cloned(),

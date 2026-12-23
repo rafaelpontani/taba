@@ -84,7 +84,7 @@ fn at_most_three_groups_are_followed_and_an_empty_queue_has_an_age_of_zero() {
         groups: Vec::new(),
         partitions: None,
         partition: 0,
-        last_ends: None,
+        last_offsets: None,
     };
     let sample = parse_topic_sample(
         r#"{"topGroups":[{"groupId":"a","oldestAge":1},{"groupId":"b","oldestAge":2},{"groupId":"c","oldestAge":3},{"groupId":"d","oldestAge":4}]}"#,
@@ -286,10 +286,17 @@ fn g_opens_the_charts_of_a_stream_fed_by_its_partitions() {
     // The end of each partition.
     assert_eq!(last(&mon, "p:0"), Some(150.0));
     assert_eq!(last(&mon, "p:5"), Some(900.0));
-    // The growth needs two readings: 1050 records in 5.1 s.
-    assert_eq!(mon.series["growth"].len(), 1);
-    let growth = last(&mon, "growth").expect("a rate");
-    assert!((growth - 1050.0 / 5.1).abs() < 0.01, "{growth}");
+    // The flow needs two readings: 1050 records in 5.1 s, and what each group processed of them.
+    assert_eq!(mon.series["appended"].len(), 1);
+    for (key, records) in [
+        ("appended", 1050.0),
+        ("r:audit", 1050.0),
+        ("r:billing", 1020.0),
+        ("r:late", 0.0),
+    ] {
+        let rate = last(&mon, key).expect("a rate");
+        assert!((rate - records / 5.1).abs() < 0.01, "{key}: {rate}");
+    }
     // A stream never asks for the numbers of a queue.
     assert!(!sim.log.iter().any(|e| matches!(
         e,
@@ -310,16 +317,18 @@ fn a_partition_that_did_not_answer_leaves_a_gap_and_the_reading_is_partial() {
     let second =
         crate::tui::api::parse_partitions(&grown_partitions_json(Some(4), 50)).expect("read");
     record_stream(&mut mon, 10, 6_000, &second);
-    // Partition 4 has no point for the second reading; the growth counts only the partitions that answered twice.
+    // Partition 4 has no point for the second reading; the flow counts only the partitions that answered twice.
     assert_eq!(mon.series["p:4"].len(), 1);
     assert_eq!(mon.series["p:3"].len(), 2);
-    assert_eq!(last(&mon, "growth"), Some((1050.0 - 250.0) / 5.0));
-    assert!(mon.series["growth"].last().expect("a point").partial);
+    assert_eq!(last(&mon, "appended"), Some((1050.0 - 250.0) / 5.0));
+    assert_eq!(last(&mon, "r:audit"), Some((1050.0 - 250.0) / 5.0));
+    assert!(mon.series["appended"].last().expect("a point").partial);
     assert!(mon.series["lag"].last().expect("a point").partial);
     // A partition back with a smaller end (a new primary behind) does not give a negative rate.
     let third = crate::tui::api::parse_partitions(&partitions_json(None)).expect("read");
     record_stream(&mut mon, 10, 11_000, &third);
-    assert_eq!(last(&mon, "growth"), Some(0.0));
+    assert_eq!(last(&mon, "appended"), Some(0.0));
+    assert_eq!(last(&mon, "r:audit"), Some(0.0));
 }
 
 /// UC: UC-CLI-046
@@ -337,7 +346,7 @@ fn the_charts_of_a_stream_are_chosen_with_the_arrows_and_exported() {
     let mut lines = csv.lines();
     assert_eq!(
         lines.next(),
-        Some("time,largest,late,billing,audit,appended,p0,p1,p2,p3,p4,p5")
+        Some("time,largest,late,billing,audit,in,out late,out billing,out audit,p0,p1,p2,p3,p4,p5")
     );
     assert_eq!(lines.count(), 2);
     assert_eq!(no_charts(TopicKind::Stream), None);
@@ -345,4 +354,43 @@ fn the_charts_of_a_stream_are_chosen_with_the_arrows_and_exported() {
         no_charts(TopicKind::Distributor),
         Some("gate.topic-no-charts")
     );
+}
+
+/// UC: UC-CLI-071
+#[test]
+fn the_strip_under_the_list_shows_the_charts_of_a_stream_and_g_goes_on_from_them() {
+    let mut sim = Sim::on_stream_strip(Lang::EnUs);
+    let strip = crate::tui::screens::topics::preview::current(&sim.m).expect("the strip");
+    assert_eq!(
+        (strip.name.as_str(), strip.kind),
+        ("events", TopicKind::Stream)
+    );
+    assert_eq!(last(strip, "lag"), Some(72.0));
+    assert_eq!(strip.series["lag"].len(), 2);
+    assert_eq!(strip.series["appended"].len(), 1);
+    // The strip is of the partitions: the numbers of a queue are never asked for a stream.
+    assert!(!sim.log.iter().any(|e| matches!(
+        e,
+        Effect::Call {
+            call: ApiCall::TopicDetail(_),
+            ..
+        }
+    )));
+    // `g` opens with what the strip already sampled, the partitions included.
+    sim.press('g');
+    let mon = the_reading(&sim);
+    assert_eq!(mon.series["lag"].len(), 2);
+    assert_eq!(mon.partitions.as_ref().map(Vec::len), Some(6));
+    assert!(mon.last_offsets.is_some());
+}
+
+/// UC: UC-CLI-071
+#[test]
+fn a_name_created_again_as_another_type_starts_its_strip_over() {
+    let mut sim = Sim::on_stream_strip(Lang::EnUs);
+    sim.m.topics.previews[0].kind = TopicKind::Queue;
+    crate::tui::screens::topics::preview::prepare(&mut sim.m);
+    let strip = crate::tui::screens::topics::preview::current(&sim.m).expect("the strip");
+    assert_eq!(strip.kind, TopicKind::Stream);
+    assert!(strip.series.is_empty());
 }

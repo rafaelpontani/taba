@@ -3,7 +3,7 @@ title: Configuration
 summary: How to configure the node (YAML file and TABA_* variables), the precedence, and the complete table of parameters with the effective default and what each one does.
 type: reference
 status: stable
-verified-on: 2026-12-05 @ ac45aee
+verified-on: 2026-12-23
 sources: [crates/taba-node/src/config/params/mod.rs, crates/taba-node/src/config/mod.rs, crates/taba-node/src/config/source/mod.rs]
 ---
 
@@ -66,7 +66,8 @@ The node **does not start** (message in Portuguese, one per problem) when:
 - `auth.enabled=true` without a root token; a root token with fewer than 32 characters; a defined `auth.root-token-file` that does not exist;
 - `cluster.tls.enabled=false` or `auth.dev-token` with a `replication.factor` other than 1; an `auth.dev-token` shorter than 32 characters or with a dot;
 - `operations.allowed-ips` or `client-ip.trusted-proxies` have an invalid entry;
-- `backup.s3.access-key` without `backup.s3.secret-key` (or the reverse); `backup.segment.max-bytes` or `backup.segment.max-messages` equal to zero; the rule `backup.disk.evict-to` < `backup.disk.evict-above` < `backup.disk.pause-at` ≤ 100 violated; `backup.dead-after` that does not exceed `backup.heartbeat.interval` (every node would look dead).
+- `backup.s3.access-key` without `backup.s3.secret-key` (or the reverse); `backup.segment.max-bytes` or `backup.segment.max-messages` equal to zero; the rule `backup.disk.evict-to` < `backup.disk.evict-above` < `backup.disk.pause-at` ≤ 100 violated; `backup.dead-after` that does not exceed `backup.heartbeat.interval` (every node would look dead);
+- `transactions.max-operations` or `transactions.max-bytes` is zero; `transactions.max-bytes` is set above two thirds of `api.batch.max-bytes`; `transactions.timeout.default` is outside 1 ms up to `transactions.timeout.max`; `transactions.retention` is outside 60 s up to `transactions.producer-id.expiration`.
 
 `mode` and `development.resume-on-start` **no longer exist** (the development mode went away, [07-cluster.md](07-cluster.md), section 8): a file or a variable that still sets them keeps starting, with a warning in the log, and they do nothing. To run a single node, use the one-node profile (`replication.factor=1`, and if you want `cluster.tls.enabled=false` and `auth.dev-token`). Three keys that **never had an effect** (the code read them and did not use them) went the same way: `cluster.sync.stream.max-line-bytes` and `cluster.sync.stream.idle-timeout` (the streams between nodes are read whole, one page per call, bounded by `cluster.sync.stream.max-items` and `.max-bytes` and by the call's timeout) and `stats.topics.cache-ttl` (`/stats/topics` has no cache). Whoever still sets them starts with a warning in the log.
 
@@ -330,6 +331,20 @@ The `stream` topics ([53-streams.md](53-streams.md)): the partitions' logs, thei
 | `stream.group.retention` | `TABA_STREAM_GROUP_RETENTION` | **7d** | A group with no member, no lease and no commit for this long is forgotten. |
 | `stream.compaction.interval` | `TABA_STREAM_COMPACTION_INTERVAL` | **5m** | How often each node compacts its copy of the compacted streams ([53](53-streams.md#compaction)). Above zero. |
 | `stream.compaction.tombstone-retention` | `TABA_STREAM_COMPACTION_TOMBSTONE_RETENTION` | **24h** | How long a tombstone stays before a later pass removes it. |
+
+## Transactions
+
+The transactions of the client API, of the Kafka producers and of the AMQP channels ([55-transactions.md](55-transactions.md)).
+
+| Key | Variable | Default | What it does |
+|---|---|---|---|
+| `transactions.max-operations` | `TABA_TRANSACTIONS_MAX_OPERATIONS` | **1000** | Operations of one transaction, from 1. A publication on a distributor counts one per queue and stream it reaches. Through AMQP, the channel closes with `406` at the operation that passed. |
+| `transactions.max-bytes` | `TABA_TRANSACTIONS_MAX_BYTES` | **5MB** | The bodies of one transaction together. They go in the record of the decision: at most two thirds of `api.batch.max-bytes`; without a value of its own, it follows a smaller one. |
+| `transactions.timeout.default` | `TABA_TRANSACTIONS_TIMEOUT_DEFAULT` | **60s** | How long the commit of an AMQP channel waits for the outcome before the connection closes with `541`. At most `transactions.timeout.max`. |
+| `transactions.timeout.max` | `TABA_TRANSACTIONS_TIMEOUT_MAX` | **15m** | The largest `transaction.timeout.ms` a Kafka producer may ask for. An open transaction holds back the readers of its partitions for up to this long. |
+| `transactions.retention` | `TABA_TRANSACTIONS_RETENTION` | **1h** | How long the outcome of a transaction is remembered by its `id`; an older `id` is refused. At least 60 s and at most `transactions.producer-id.expiration`. |
+| `transactions.producer-id.expiration` | `TABA_TRANSACTIONS_PRODUCER_ID_EXPIRATION` | **24h** | A producer that writes nothing for this long is forgotten by the partition. |
+| `transactions.transactional-id.expiration` | `TABA_TRANSACTIONS_TRANSACTIONAL_ID_EXPIRATION` | **7d** | A Kafka `transactional.id` idle for this long is forgotten. |
 
 ## AMQP 0-9-1 gateway
 

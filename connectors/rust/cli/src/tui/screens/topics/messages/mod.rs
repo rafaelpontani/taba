@@ -14,6 +14,7 @@ use crate::tui::model::{
     Toward, Typed, MAX_RECEIVED,
 };
 use crate::tui::screens::cluster::moved;
+use crate::tui::screens::transactions::{self, Fate, Phase};
 use crate::tui::update::run;
 
 use super::refuse;
@@ -58,6 +59,7 @@ pub fn gate(m: &Model, action: Action) -> Option<&'static str> {
         Action::MsgAck
         | Action::MsgAckAll
         | Action::MsgRelease
+        | Action::MsgDeadLetter
         | Action::MsgVisibility
         | Action::MsgPrune
             if !mon.has_queue() =>
@@ -69,12 +71,20 @@ pub fn gate(m: &Model, action: Action) -> Option<&'static str> {
         | Action::MsgAck
         | Action::MsgAckAll
         | Action::MsgRelease
+        | Action::MsgDeadLetter
         | Action::MsgVisibility
             if !me.can("consume") =>
         {
             Some("gate.need-consume")
         }
-        Action::MsgAck | Action::MsgRelease | Action::MsgVisibility
+        Action::MsgDeadLetter if mon.dead_letter => Some("gate.already-dead"),
+        Action::MsgDeadLetter if transactions::draft(m).is_none() => Some("gate.no-transaction"),
+        Action::MsgAck | Action::MsgAckAll | Action::MsgRelease | Action::MsgDeadLetter
+            if transactions::locked(m).is_some() =>
+        {
+            transactions::locked(m)
+        }
+        Action::MsgAck | Action::MsgRelease | Action::MsgDeadLetter | Action::MsgVisibility
             if selected_held(m).is_none() =>
         {
             Some("gate.no-held-message")
@@ -193,6 +203,7 @@ pub fn on_action(m: &mut Model, action: Action) -> Vec<Effect> {
         | Action::MsgAck
         | Action::MsgAckAll
         | Action::MsgRelease
+        | Action::MsgDeadLetter
         | Action::MsgPrune => {
             if let Some(key) = gate(m, action) {
                 return refuse(m, key);
@@ -209,6 +220,16 @@ fn carry_out(m: &mut Model, action: Action) -> Vec<Effect> {
     };
     let topic = mon.name.clone();
     let stream = mon.kind == TopicKind::Stream;
+    // With a transaction open, what is done to a message waits in it for the commit.
+    if transactions::draft(m).is_some() {
+        match action {
+            Action::MsgAck => return decide(m, &topic, Fate::Ack),
+            Action::MsgRelease => return decide(m, &topic, Fate::Release),
+            Action::MsgDeadLetter => return decide(m, &topic, Fate::DeadLetter),
+            Action::MsgAckAll => return decide_all(m, &topic),
+            _ => {}
+        }
+    }
     match action {
         Action::MsgPublish if stream => {
             open_stream_publish(m, topic);
@@ -218,7 +239,7 @@ fn carry_out(m: &mut Model, action: Action) -> Vec<Effect> {
             open_publish(m, topic);
             Vec::new()
         }
-        // Reading a stream is this screen: the partition is read again from its newest records, live.
+        // Reading a stream is this screen: the partition is read again from its newest records.
         Action::MsgReceive if stream => browse(m),
         Action::MsgSeek => {
             open_stream_read(m, topic);
@@ -247,6 +268,53 @@ fn carry_out(m: &mut Model, action: Action) -> Vec<Effect> {
         Action::MsgAckAll => ack_all(m, &topic),
         _ => Vec::new(),
     }
+}
+
+/// Puts the selected message in the open transaction, or takes it out when it was there for the same thing.
+fn decide(m: &mut Model, topic: &str, fate: Fate) -> Vec<Effect> {
+    let Some(row) = selected_held(m).cloned() else {
+        return Vec::new();
+    };
+    transactions::toggle(m, topic, &row, fate);
+    let tx = m.tx();
+    let id = short(&row.id);
+    let line = match transactions::fate_of(m, topic, &row.id) {
+        Some(fate) => {
+            let what = tx.t(&format!("transaction.fate.{}", fate.word()));
+            tx.tw("transaction.added", &[("id", &id), ("what", &what)])
+        }
+        None => tx.tw("transaction.removed", &[("id", &id)]),
+    };
+    say(m, Severity::Ok, line);
+    Vec::new()
+}
+
+/// Every message still held that is not in the open transaction yet goes in, to be acknowledged.
+fn decide_all(m: &mut Model, topic: &str) -> Vec<Effect> {
+    let rows: Vec<Received> = monitor(m)
+        .map(|mon| {
+            mon.messages
+                .rows
+                .iter()
+                .filter(|row| is_held(row, m.now))
+                .filter(|row| transactions::fate_of(m, topic, &row.id).is_none())
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    for row in &rows {
+        transactions::toggle(m, topic, row, Fate::Ack);
+    }
+    let line = m.tx().tw("transaction.added-all", &[("n", &rows.len())]);
+    say(m, Severity::Ok, line);
+    Vec::new()
+}
+
+/// The box of a publication form that says whether it waits for the open transaction; none without one.
+fn transaction_box(m: &Model) -> Option<Field> {
+    transactions::draft(m)
+        .filter(|d| d.phase == Phase::Editing)
+        .map(|_| Field::check("transaction", "editor.field.transaction", true))
 }
 
 fn confirm(m: &mut Model, pending: Pending, typed: Option<Typed>) {
@@ -337,8 +405,8 @@ fn newest_first(records: Vec<taba_client::stream::StreamMessage>, now: u64) -> V
         .collect()
 }
 
-/// Starts over on the newest records of the partition under the cursor, live: what is appended keeps coming in on
-/// top. Reading a stream moves nothing, so this is done without asking (D333). The end of the partition comes from
+/// Starts over on the newest records of the partition under the cursor. What is appended comes in on top only when
+/// that was asked for (`follow`). Reading a stream moves nothing, so this is done without asking (D333). The end of the partition comes from
 /// the reading of the partitions; before the first one, that reading is asked for now and the page follows it.
 pub fn browse(m: &mut Model) -> Vec<Effect> {
     let Some(mon) = &mut m.topics.monitor else {
@@ -355,7 +423,8 @@ pub fn browse(m: &mut Model) -> Vec<Effect> {
     msgs.select_last = false;
     // A filter (D346) starts over on the newest records too, but does not follow the end: its rows are only the
     // records that have the text.
-    msgs.live = msgs.find.is_none();
+    msgs.live = msgs.follow && msgs.find.is_none();
+    msgs.waiting = false;
     if let Some(find) = &mut msgs.find {
         *find = Find {
             text: std::mem::take(&mut find.text),
@@ -368,7 +437,10 @@ pub fn browse(m: &mut Model) -> Vec<Effect> {
             ask_page(m, StreamStart::Offset(from), end - from, Toward::Start)
         }
         None if mon.partitions.is_some() => oldest_first(m),
-        None => ask_partitions(m),
+        None => {
+            mon.messages.waiting = true;
+            ask_partitions(m)
+        }
     }
 }
 
@@ -376,6 +448,7 @@ pub fn browse(m: &mut Model) -> Vec<Effect> {
 fn oldest_first(m: &mut Model) -> Vec<Effect> {
     if let Some(mon) = &mut m.topics.monitor {
         mon.messages.live = false;
+        mon.messages.waiting = false;
     }
     ask_page(m, StreamStart::Earliest, PAGE, Toward::Start)
 }
@@ -475,14 +548,14 @@ fn near_an_edge(m: &mut Model, delta: i32) -> Vec<Effect> {
     Vec::new()
 }
 
-/// `Home` goes to the newest records (live again), `End` to the oldest the partition keeps; when the rows already
+/// `Home` goes to the newest records, `End` to the oldest the partition keeps; when the rows already
 /// reach that end, the cursor only moves.
 fn to_an_end(m: &mut Model, oldest: bool) -> Vec<Effect> {
     let Some(mon) = monitor(m) else {
         return Vec::new();
     };
     if mon.messages.find.is_some() {
-        // A filter: `Home` ends it and goes back to every record, live; `End` goes to its last row, which reads
+        // A filter: `Home` ends it and goes back to every record; `End` goes to its last row, which reads
         // further back.
         if oldest {
             return step(m, i32::MAX / 2);
@@ -533,7 +606,7 @@ fn other_partition(m: &mut Model, delta: i32) -> Vec<Effect> {
     browse(m)
 }
 
-/// `Space` pauses the live view, or goes back to the newest records and follows them again.
+/// `Space` goes to the newest records and follows them, or stops.
 fn live(m: &mut Model) -> Vec<Effect> {
     let Some(mon) = &mut m.topics.monitor else {
         return Vec::new();
@@ -543,8 +616,10 @@ fn live(m: &mut Model) -> Vec<Effect> {
     }
     if mon.messages.live {
         mon.messages.live = false;
+        mon.messages.follow = false;
         return Vec::new();
     }
+    mon.messages.follow = true;
     if mon.messages.find.is_some() {
         return end_filter(m);
     }
@@ -561,7 +636,7 @@ pub fn clear_filter(m: &mut Model) -> Vec<Effect> {
     end_filter(m)
 }
 
-/// The filter of a stream ends: every record again, from the newest, live.
+/// The filter of a stream ends: every record again, from the newest.
 fn end_filter(m: &mut Model) -> Vec<Effect> {
     if let Some(mon) = &mut m.topics.monitor {
         mon.messages.find = None;
@@ -586,7 +661,7 @@ pub fn on_partitions(m: &mut Model) -> Vec<Effect> {
     if mon.messages.next_read.is_none() {
         // Opened before the end of the partition was known: start now (a partition that did not answer is read
         // from its first record).
-        if !mon.messages.rows.is_empty() || !mon.messages.live {
+        if !mon.messages.waiting && !(mon.messages.rows.is_empty() && mon.messages.live) {
             return Vec::new();
         }
         return match bounds(mon) {
@@ -1043,7 +1118,7 @@ pub fn instant_of(text: &str, wall_ms: i64) -> Option<String> {
 // ---------- publishing ----------
 
 fn open_publish(m: &mut Model, topic: String) {
-    let fields = vec![
+    let mut fields = vec![
         Field::area("body", "editor.field.body", ""),
         Field::text(
             "content-type",
@@ -1054,6 +1129,7 @@ fn open_publish(m: &mut Model, topic: String) {
         Field::text("group", "editor.field.group", ""),
         Field::text("dedup", "editor.field.dedup", ""),
     ];
+    fields.extend(transaction_box(m));
     m.modal = Some(Modal::Editor(Editor::new(
         Purpose::MessagePublish { topic },
         fields,
@@ -1063,7 +1139,7 @@ fn open_publish(m: &mut Model, topic: String) {
 /// A record of a stream: the body as for a queue, then its key (which chooses the partition), a partition that
 /// overrides it and the headers, one `name=value` per line (D337).
 fn open_stream_publish(m: &mut Model, topic: String) {
-    let fields = vec![
+    let mut fields = vec![
         Field::area("body", "editor.field.body", ""),
         Field::text(
             "content-type",
@@ -1075,6 +1151,7 @@ fn open_stream_publish(m: &mut Model, topic: String) {
         Field::text("partition", "editor.field.partition", ""),
         Field::area("headers", "editor.field.headers", ""),
     ];
+    fields.extend(transaction_box(m));
     m.modal = Some(Modal::Editor(Editor::new(
         Purpose::StreamPublish { topic },
         fields,
@@ -1267,9 +1344,14 @@ fn build_stream_publish(
 
 /// Reading asks first how long the messages stay invisible: the form is the confirmation (D-TUI-6).
 fn open_receive(m: &mut Model, topic: String) {
+    // Putting a transaction together takes longer than looking at a message.
+    let hold = match transactions::draft(m) {
+        Some(_) => transactions::HOLD_SECS,
+        None => RECEIVE_HOLD_SECS,
+    };
     let fields = vec![
         Field::text("max", "editor.field.max", &RECEIVE_MAX.to_string()),
-        Field::text("hold", "editor.field.hold", &RECEIVE_HOLD_SECS.to_string()),
+        Field::text("hold", "editor.field.hold", &hold.to_string()),
     ];
     m.modal = Some(Modal::Editor(Editor::new(
         Purpose::MessageReceive { topic },
@@ -1347,6 +1429,7 @@ pub fn detail_key(m: &mut Model, event: ratatui::crossterm::event::KeyEvent) -> 
         KeyCode::Char('b') => return set_view(m, BodyView::Base64),
         KeyCode::Char('v') => Action::MsgVisibility,
         KeyCode::Delete | KeyCode::Char('d' | 'a') => Action::MsgAck,
+        KeyCode::Char('D') => Action::MsgDeadLetter,
         _ => return Vec::new(),
     };
     if let Some(key) = gate(m, action) {
@@ -1356,7 +1439,7 @@ pub fn detail_key(m: &mut Model, event: ratatui::crossterm::event::KeyEvent) -> 
         open_visibility(m);
         return Vec::new();
     }
-    carry_out(m, Action::MsgAck)
+    carry_out(m, action)
 }
 
 fn build_publish(editor: &Editor, topic: &str) -> Result<ApiCall, Wrong> {
@@ -1450,6 +1533,17 @@ pub fn editor_key(m: &mut Model, mut editor: Editor, outcome: Outcome) -> Vec<Ef
                         None => editor.focus_on(wrong.field),
                     }
                     m.modal = Some(Modal::Editor(editor));
+                    Vec::new()
+                }
+                Ok(ApiCall::Publish(spec)) if editor.checked("transaction") => {
+                    let topic = spec.topic.clone();
+                    m.modal = None;
+                    if transactions::add_publication(m, spec) {
+                        let line = m
+                            .tx()
+                            .tw("transaction.publication-added", &[("topic", &topic)]);
+                        say(m, Severity::Ok, line);
+                    }
                     Vec::new()
                 }
                 Ok(call) => {

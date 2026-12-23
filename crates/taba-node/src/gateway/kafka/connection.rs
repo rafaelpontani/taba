@@ -59,9 +59,10 @@ fn next_request(buf: &mut BytesMut, max: usize) -> Result<Option<Request>, ()> {
 }
 
 fn frame(header: &RequestHeader, body: &[u8]) -> Vec<u8> {
-    // The response header of `ApiVersions` is always version 0; the other APIs are answered in versions before the
-    // flexible encoding.
-    response_frame(header.correlation_id, false, body)
+    // The response header of `ApiVersions` is always version 0.
+    let flexible =
+        header.api_key != key::API_VERSIONS && apis::flexible(header.api_key, header.api_version);
+    response_frame(header.correlation_id, flexible, body)
 }
 
 async fn answer(

@@ -1,0 +1,40 @@
+ prod https://taba.example:8080  ✔ healthy                                                                 12:00:16 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
+ Transactions 2,360 committed and 50 aborted since the nodes started
+┌ Transactions per second  ● committed 31.37/s  ◆ aborted 1.96/s ──────────────────────────────────────────────────────┐
+│31.37/s│                                                                                                             ⡸│
+│       │                                                                                                            ⢀⠇│
+│       │                                                                                                            ⡸ │
+│       │                                                                                                           ⢀⠇ │
+│       │                                                                                                           ⡜  │
+│       │                                                                                                          ⢠⠃  │
+│       │                                                                                                          ⡜   │
+│0.00/s │                                                                                                          ⠤⠒⠒⠒│
+│       └──────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ -5m 00s                                                                                                           now│
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+┌ 1 in progress · last 3 that ended · still · Space: live ─────────────────────────────────────────────────────────────┐
+│Time        Id                                     From      State          In→Out   Topics                           │
+│▶ 11:59:50  payments-1                             Kafka     open           —        events                           │
+│  11:59:40  0191f3a2-7c1e-7000-8000-0000000000c1   Taba      committed      2 → 1    invoices, orders                 │
+│  11:59:30  0191f3a2-7c1e-7000-8000-0000000000c2   Taba      aborted        1 → 0    orders · receipt.invalid         │
+│  11:59:20  0191f3a2-7c1e-7000-8000-0000000000c3   RabbitMQ  committed      0 → 3    orders                           │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+ T transaction  Enter detail  Space live  / by id  r refresh  l language  h help  q quit                 ⟳ 5s · L en-US

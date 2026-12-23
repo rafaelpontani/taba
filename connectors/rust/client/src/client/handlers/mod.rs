@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
-use super::{Client, ConsumeOptions, Error, Message, VisibilityResponse};
+use super::{Client, ConsumeOptions, Error, Message, Transaction, VisibilityResponse};
 
 /// One message at a time (the `maxMessages` of consuming with a *handler*).
 pub const DEFAULT_MAX_MESSAGES: u32 = 1;
@@ -54,12 +54,21 @@ pub struct Delivery<'a, T = ()> {
     /// stays in the queue and becomes visible again at the end of the invisibility.
     pub delete: bool,
     client: &'a Client,
+    transaction: Option<Transaction<'a>>,
     topic: &'a str,
     lease: &'a AtomicU32,
     lost: &'a AtomicBool,
 }
 
-impl<T> Delivery<'_, T> {
+impl<'a, T> Delivery<'a, T> {
+    /// What the *handler* publishes with it goes out **with the acknowledgement of the message**, all or none, once it
+    /// returns `Ok`; on an error nothing of it is sent. With `delete` in `false` it goes out without the
+    /// acknowledgement. A handler that never calls it is acknowledged as always.
+    pub fn transaction(&mut self) -> &mut Transaction<'a> {
+        let client = self.client;
+        self.transaction.get_or_insert_with(|| client.transaction())
+    }
+
     /// Changes the invisibility to `seconds` from now on; the value becomes the renewal's.
     pub fn change_visibility(&self, seconds: u32) -> Result<VisibilityResponse, Error> {
         let reply = self.client.change_visibility(
@@ -144,6 +153,7 @@ impl Client {
             body,
             delete: true,
             client: self,
+            transaction: None,
             topic,
             lease: &lease,
             lost: &lost,
@@ -156,6 +166,15 @@ impl Client {
             result
         });
         result.map_err(ConsumeError::Handler)?;
+        if let Some(mut transaction) = delivery.transaction.take() {
+            if delivery.delete {
+                transaction.ack(topic, message);
+            }
+            if !transaction.is_empty() {
+                transaction.commit()?;
+            }
+            return Ok(());
+        }
         if delivery.delete {
             match self.ack(topic, &message.id, &message.receipt_token) {
                 // The message already went back to the queue (deadline expired, `409`) or is already gone (`404`).

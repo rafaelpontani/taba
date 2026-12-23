@@ -15,6 +15,7 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 
 | Código | Problema | Status | Achado em | Corrigido em |
 |---|---|---|---|---|
+| KI-052 | [Testes de stream que falhavam quando a máquina parava por meio segundo](#ki-052-testes-de-stream-que-falhavam-quando-a-máquina-parava-por-meio-segundo) | Corrigido | 2026-12-23 | 2026-12-23 |
 | KI-051 | [Uma criação de tópico do driver Node que falha antes de o broker ter o metadado](#ki-051-uma-criação-de-tópico-do-driver-node-que-falha-antes-de-o-broker-ter-o-metadado) | Corrigido | 2026-12-22 | 2026-12-22 |
 | KI-049 | [Um teste que contava com o anel dando uma fila ao nó novo](#ki-049-um-teste-que-contava-com-o-anel-dando-uma-fila-ao-nó-novo) | Corrigido | 2026-12-08 | 2026-12-09 |
 | KI-046 | [Testes que ainda dependiam de tempo](#ki-046-testes-que-ainda-dependiam-de-tempo) | Corrigido | 2026-12-05 | 2026-12-05 |
@@ -59,6 +60,22 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | KI-003 | [Reingresso depois de uma partição simétrica](#ki-003-reingresso-depois-de-uma-partição-simétrica) | Corrigido | 2026-10-19 | 2026-10-20 |
 | KI-002 | [Canal saudável que não volta](#ki-002-canal-saudável-que-não-volta) | Corrigido | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Inversão de ordem de travas ao escolher réplicas](#ki-001-inversão-de-ordem-de-travas-ao-escolher-réplicas) | Corrigido | 2026-10-18 | 2026-10-18 |
+
+## KI-052: Testes de stream que falhavam quando a máquina parava por meio segundo
+
+**Status:** Corrigido · **Achado em:** 2026-12-23 · **Corrigido em:** 2026-12-23
+
+- **Teste:** `stream_cluster.rs` › `when_a_primary_is_excluded_a_replica_takes_over_with_every_confirmed_record` (UC-LOG-034) e `a_publication_on_any_node_reaches_the_primary_and_every_replica`.
+- **Sintoma:** uma publicação respondeu `503 cluster.quorum-unavailable` ("The replicas of the partition did not confirm the records in time.") onde o teste espera `201`.
+- **Causa:** os testes rodam com `write.commit.timeout` em 400 ms, e uma pausa da máquina maior que isso encerra a espera. Em 24 execuções, 4 por vez, as 3 que falharam eram 3 processos separados cujas respostas têm um `requestId` do **mesmo milissegundo**: a máquina inteira tinha parado. A resposta está certa, e uma publicação não pode ser repetida nesses testes, porque as leituras contam os registros.
+- **Correção (2026-12-23):** nenhum teste deste arquivo é sobre um commit cujo tempo acaba, então todos sobem o cluster com 5 s.
+- **Verificação:** 48 execuções do binário, 6 por vez, com o disco da máquina ocupado: nenhuma falha.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-23 | Falhou uma vez numa execução completa no Windows com o disco quase cheio, e em 3 de 24 execuções seguidas; corrigido e verificado como acima. |
 
 ## KI-051: Uma criação de tópico do driver Node que falha antes de o broker ter o metadado
 

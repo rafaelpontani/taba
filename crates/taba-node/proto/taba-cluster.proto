@@ -36,6 +36,8 @@ enum WriteMode {
   WRITE_MODE_UNSPECIFIED = 0;
   WRITE_MODE_PUBLISH = 1;
   WRITE_MODE_DEAD_LETTER = 2;
+  // A publication a transaction decided, which may come again after a crash (D375).
+  WRITE_MODE_TRANSACTION = 3;
 }
 
 enum VisibilityMode {
@@ -44,6 +46,9 @@ enum VisibilityMode {
   VISIBILITY_MODE_CHANGE = 2;
   // A delivery the owner already made on a plain queue: applied at once on the copy, with no commit (D199).
   VISIBILITY_MODE_REPLICATED = 3;
+  // A transaction holds the message, or gives it back (D378).
+  VISIBILITY_MODE_HOLD = 4;
+  VISIBILITY_MODE_UNHOLD = 5;
 }
 
 message Item {

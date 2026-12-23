@@ -185,6 +185,46 @@ class Client
         return Parser::batchResults($this->send(Calls::publishBatch($topic, $messages), $cancel)->body);
     }
 
+    // -- transactions ---------------------------------------------------------------------------------------
+
+    /**
+     * A transaction to put together in memory and commit (doc 55); nothing reaches the server before the commit.
+     *
+     *     $client->transaction()->ack('orders', $message)->publishText('invoices', 'x')->commit();
+     *
+     * @return Transaction
+     */
+    public function transaction()
+    {
+        $transport = $this->transport;
+        return new Transaction(function (ApiCall $call, $cancel) use ($transport) {
+            $cancel = $cancel !== null ? $cancel : new CancelToken();
+            for ($attempt = 1; ; $attempt++) {
+                try {
+                    return Parser::transaction($transport->send($call, $cancel)->body);
+                } catch (TabaException $e) {
+                    // The answer was lost after the request went out: only the same id makes sending it again safe.
+                    $lost = $e->errorCode === 'client.network' || $e->errorCode === 'client.timeout';
+                    if (!$lost || $attempt >= $transport->config()->maxAttempts) {
+                        throw $e;
+                    }
+                }
+                $transport->sleep(1 << min($attempt - 1, 6), $cancel);
+            }
+        });
+    }
+
+    /**
+     * `GET /transactions/{id}`: what became of a transaction this token sent.
+     *
+     * @return TransactionResult
+     */
+    public function getTransaction($id, $cancel = null)
+    {
+        $call = new ApiCall('GET', '/transactions/' . Transport::segment($id));
+        return Parser::transaction($this->send($call, $cancel)->body);
+    }
+
     // -- consuming ------------------------------------------------------------------------------------------
 
     /**
@@ -297,10 +337,18 @@ class Client
             $client = $this;
             $context = new MessageContext($message, $opts->visibilityTimeout, function ($seconds) use ($client, $topic, $message, $cancel) {
                 $client->changeVisibility($topic, $message, $seconds, null, $cancel);
-            });
+            }, array($this, 'transaction'));
             $context->body = $body;
             call_user_func($handler, $context);
-            if ($context->delete) {
+            $transaction = $context->startedTransaction();
+            if ($transaction !== null) {
+                if ($context->delete) {
+                    $transaction->ack($topic, $message);
+                }
+                if (!$transaction->isEmpty()) {
+                    $transaction->commit(); // without the token, as the ack
+                }
+            } elseif ($context->delete) {
                 $this->settle($topic, $message);
             }
             $handled++;

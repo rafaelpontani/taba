@@ -33,8 +33,8 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 | `LIM` | Rate limit and client IP | 13 | 2 |
 | `PAG` | Pagination | 8 | 1 |
 | `CNV` | Common API conventions (format, headers, errors, status) | 14 | 3 |
-| `CNT` | Connectors | 48 | 0 |
-| `CLI` | `taba-cli`, the client command line | 40 | 0 |
+| `CNT` | Connectors | 50 | 0 |
+| `CLI` | `taba-cli`, the client command line | 58 | 0 |
 | `ESC` | Write: register + commit, quorum, rollback, commit ceiling | 32 | 9 |
 | `ANE` | Hash ring, blocks and roles | 8 | 4 |
 | `DEF` | Topic and token definition replicated in the cluster | 26 | 8 |
@@ -60,7 +60,8 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 | `CHS` | Chaos with a verified history | 5 | 0 |
 | `BNC` | Local comparative benchmark (`bench/run.sh`) | 5 | 1 |
 | `IAC` | Terraform, OpenTofu and Pulumi providers | 29 | 7 |
-| `LOG` | Streams: partitioned log, offsets and consumer groups | 37 | 0 |
+| `LOG` | Streams: partitioned log, offsets and consumer groups | 56 | 0 |
+| `TRX` | Transactions | 24 | 0 |
 
 ## TOP: Topics: create, list, read, change and remove
 
@@ -4746,6 +4747,52 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Tests:**
   - `connectors/go/client_test.go::TestAStreamTopicSendsAndReadsItsPartitionsAndMaxBytes`
 
+### UC-CNT-049
+
+**Case:** A transaction of a connector is an object put together in memory: one call with everything in it (the messages to settle, the messages to publish with the bytes in base64), born with a GUID v7 of its own; a commit that got `502`, `503`, `504` or no answer is sent again with the same id and the same content, a refusal is not, `committing` is not an error, and the outcome can be asked for by the id ([21-connectors.md](21-connectors.md#transactions))  
+**Level:** K  
+**Tests:**
+  - `connectors/rust/client/src/client/transaction/tests.rs::a_transaction_is_one_call_with_everything_in_it`
+  - `connectors/rust/client/src/client/transaction/tests.rs::the_id_is_a_guid_v7_of_now_and_no_two_are_the_same`
+  - `connectors/rust/client/src/client/transaction/tests.rs::a_commit_with_no_answer_is_sent_again_with_the_same_id_and_content`
+  - `connectors/csharp/Taba.Client.Tests/TransactionTests.cs::a_transaction_is_one_call_with_everything_in_it`
+  - `connectors/csharp/Taba.Client.Tests/TransactionTests.cs::the_id_is_a_guid_v7_of_now_and_no_two_are_the_same`
+  - `connectors/csharp/Taba.Client.Tests/TransactionTests.cs::a_commit_with_no_answer_is_sent_again_with_the_same_id_and_content`
+  - `connectors/java/src/test/java/io/github/rafaelpontani/taba/TransactionTest.java::aTransactionIsOneCallWithEverythingInIt`
+  - `connectors/java/src/test/java/io/github/rafaelpontani/taba/TransactionTest.java::theIdIsAGuidV7OfNowAndNoTwoAreTheSame`
+  - `connectors/java/src/test/java/io/github/rafaelpontani/taba/TransactionTest.java::aCommitWithNoAnswerIsSentAgainWithTheSameIdAndContent`
+  - `connectors/node/test/transaction.test.js::a transaction is one call with everything in it`
+  - `connectors/node/test/transaction.test.js::the id of a transaction is a guid v7 of now and no two are the same`
+  - `connectors/node/test/transaction.test.js::a commit with no answer is sent again with the same id and content`
+  - `connectors/python/tests/test_transaction.py::test_a_transaction_is_one_call_with_everything_in_it`
+  - `connectors/python/tests/test_transaction.py::test_the_id_is_a_guid_v7_of_now_and_no_two_are_the_same`
+  - `connectors/python/tests/test_transaction.py::test_a_commit_with_no_answer_is_sent_again_with_the_same_id_and_content`
+  - `connectors/go/transaction_test.go::TestATransactionIsOneCallWithEverythingInIt`
+  - `connectors/go/transaction_test.go::TestTheIDOfATransactionIsAGuidV7OfNowAndNoTwoAreTheSame`
+  - `connectors/go/transaction_test.go::TestACommitWithNoAnswerIsSentAgainWithTheSameIDAndContent`
+  - `connectors/php/tests/TransactionTest.php::testATransactionIsOneCallWithEverythingInIt`
+  - `connectors/php/tests/TransactionTest.php::testTheIdIsAGuidV7OfNowAndNoTwoAreTheSame`
+  - `connectors/php/tests/TransactionTest.php::testACommitWithNoAnswerIsSentAgainWithTheSameIdAndContent`
+  - `connectors/ruby/test/transaction_test.rb::test_a_transaction_is_one_call_with_everything_in_it`
+  - `connectors/ruby/test/transaction_test.rb::test_the_id_is_a_guid_v7_of_now_and_no_two_are_the_same`
+  - `connectors/ruby/test/transaction_test.rb::test_a_commit_with_no_answer_is_sent_again_with_the_same_id_and_content`
+  - `connectors/ruby/test/transaction_test.rb::test_a_block_commits_at_its_end_and_sends_nothing_when_it_raises`
+
+### UC-CNT-050
+
+**Case:** A handler that uses the transaction of its context sends the acknowledgement of the message in it, with what it published, in one call; with `delete` off the publications go out without the acknowledgement, an error publishes nothing, a `409` reaches whoever called, and a handler that does not use it is acknowledged as always ([21-connectors.md](21-connectors.md#transactions))  
+**Level:** K  
+**Tests:**
+  - `connectors/rust/client/src/client/transaction/tests.rs::a_handler_that_uses_the_transaction_acknowledges_in_it`
+  - `connectors/csharp/Taba.Client.Tests/TransactionTests.cs::a_handler_that_uses_the_transaction_acknowledges_in_it`
+  - `connectors/java/src/test/java/io/github/rafaelpontani/taba/TransactionTest.java::aHandlerThatUsesTheTransactionAcknowledgesInIt`
+  - `connectors/node/test/transaction.test.js::a handler that uses the transaction acknowledges in it`
+  - `connectors/python/tests/test_transaction.py::test_a_handler_that_uses_the_transaction_acknowledges_in_it`
+  - `connectors/python/tests/test_transaction.py::test_the_asyncio_client_has_the_same_transaction`
+  - `connectors/go/transaction_test.go::TestAHandlerThatUsesTheTransactionAcknowledgesInIt`
+  - `connectors/php/tests/TransactionTest.php::testAHandlerThatUsesTheTransactionAcknowledgesInIt`
+  - `connectors/ruby/test/transaction_test.rb::test_a_handler_that_uses_the_transaction_acknowledges_in_it`
+
 ---
 
 ## CLI: `taba-cli`, the client command line
@@ -5258,7 +5305,7 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 ### UC-CLI-041
 
 **Case:** The Topics tab of the screen gets a stream from `GET /topics`  
-**Then:** the list labels it `stream` and its summary shows `(stream, N partitions)` and the limits message · ttl · partition; the strip under the list and the polling do not sample it as a queue; editing it locks the idle timeout and the maximum deliveries and leaves the ttl and the bytes editable.  
+**Then:** the list labels it `stream` and its summary shows `(stream, N partitions)` and the limits message · ttl · partition; the polling does not sample it as a queue; editing it locks the idle timeout and the maximum deliveries and leaves the ttl and the bytes editable.  
 **Level:** U  
 **Tests:**
   - `connectors/rust/cli/src/tui/screens/topics/tests.rs::a_stream_is_recognized_with_its_partitions_and_its_limits`
@@ -5326,7 +5373,7 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 ### UC-CLI-046
 
 **Case:** The charts of a stream (`g` on a stream)  
-**Then:** three charts fed by the reading of `/partitions`, never by `GET /topics/{topic}` statistics: the lag of the groups (the largest and up to three followed groups), the growth per second (the ends appended between two readings, an end that went back counts 0) and the end of each partition; a partition that did not answer leaves a gap and marks the point partial; the arrows choose the chart and `e` exports the CSV.  
+**Then:** three charts fed by the reading of `/partitions`, never by `GET /topics/{topic}` statistics: the lag of the groups (the largest and up to three followed groups), the flow per second (between two readings, the records appended and those each group followed processed; an offset that went back counts 0) and the end of each partition; a partition that did not answer leaves a gap and marks the point partial; the arrows choose the chart and `e` exports the CSV.  
 **Level:** U  
 **Tests:**
   - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::g_opens_the_charts_of_a_stream_fed_by_its_partitions`
@@ -5339,10 +5386,10 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 ### UC-CLI-047
 
 **Case:** Browsing the records of a stream in its Messages screen (`x`, the menu, or `Enter` on a partition)  
-**Then:** the partitions are listed on the left and `←` `→` choose one; its last 100 records are read with the end given by `/partitions` and shown newest first; going down near the bottom reads the older page, until the first record kept, one page at a time; `Home` and `End` go to the newest and the oldest; while live, each reading of the partitions that shows a larger end brings the appended records on top (the cursor follows the newest on the top row, and stays on its record lower down); `Space` pauses and goes back to the newest; `r` reads the partition again from the newest with no form, and `/` opens the form to go to an offset (refused on a queue); a page that fails is a line and the rows stay.  
+**Then:** the partitions are listed on the left and `←` `→` choose one; its last 100 records are read with the end given by `/partitions` and shown newest first; going down near the bottom reads the older page, until the first record kept, one page at a time; `Home` and `End` go to the newest and the oldest; the view opens still, and `Space` follows the newest: while live, each reading of the partitions that shows a larger end brings the appended records on top (the cursor follows the newest on the top row, and stays on its record lower down); `Space` again stops; `r` reads the partition again from the newest with no form, and `/` opens the form to go to an offset (refused on a queue); a page that fails is a line and the rows stay.  
 **Level:** U  
 **Tests:**
-  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::a_stream_opens_on_the_newest_records_of_a_partition_newest_first_and_live`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::a_stream_opens_on_the_newest_records_of_a_partition_newest_first_and_does_not_follow_them`
   - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::going_down_reads_the_older_records_until_the_first_the_partition_keeps`
   - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::live_the_appended_records_come_in_on_top_and_space_pauses_and_resumes`
   - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::enter_on_a_partition_reads_its_records`
@@ -5461,6 +5508,133 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Tests:**
   - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::r_moves_a_group_after_its_name_is_typed`
   - `connectors/rust/cli/src/tui/view/tests.rs::a_stream_with_a_group_of_reference_a_search_and_the_move_of_the_group`
+
+### UC-CLI-060
+
+**Case:** `transaction commit` sends the acks, releases, dead-letters and publications of its options in one call and prints the answer; an option in another form, or no option, sends nothing; with an unknown outcome the message says how to ask for it with `transaction get <id>` ([20-cli.md](20-cli.md))  
+**Level:** K  
+**Tests:**
+  - `connectors/rust/cli/tests/commands.rs::a_transaction_is_one_call_with_the_acks_and_the_publications`
+  - `connectors/rust/cli/tests/commands.rs::a_wrong_transaction_is_not_sent_and_one_with_no_known_outcome_says_how_to_ask`
+
+### UC-CLI-061
+
+**Case:** `T` in the TUI, on any tab, begins a transaction ([20b](20b-cli-ui.md#transactions))  
+**Then:** nothing is called: it is put together in memory; the box says what a transaction is and the steps; an empty one is not committed; `Esc` keeps it open and `d` throws it away, asking first when it has something; a token with neither `publish` nor `consume` is refused with the reason; another profile starts without it.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::t_begins_a_transaction_on_any_tab_and_nothing_is_sent`
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::a_transaction_with_something_asks_before_it_is_thrown_away`
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::a_token_that_neither_publishes_nor_consumes_cannot_begin_one`
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::another_profile_starts_without_the_transaction`
+
+### UC-CLI-062
+
+**Case:** The keys of the messages with a transaction open: `a`, `v`, `D` and `A`  
+**Then:** nothing is sent: the message goes into the transaction to be acknowledged, given back or sent to the dead-letter; another key replaces the first, the same one takes it out; `A` takes the ones not decided yet; a reading holds for 120 s. With no transaction open the keys do what they always did, and `D` says how to begin one.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::the_keys_of_the_messages_wait_in_the_transaction_and_the_same_key_takes_out`
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::without_a_transaction_the_keys_do_what_they_always_did`
+
+### UC-CLI-063
+
+**Case:** Publishing with a transaction open  
+**Then:** the form has a ticked box "In the transaction": sent, the message waits in the transaction and nobody sees it; with the box cleared it is published at once.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::a_publication_waits_in_the_transaction_unless_its_box_is_cleared`
+
+### UC-CLI-064
+
+**Case:** Committing the open transaction (`T`, `Enter`)  
+**Then:** one `POST /transactions` with an `id` made here (GUID v7) and every item; nothing of it changes while it is on its way; committed, the messages of the screen show what became of them and a box says where each publication went, without taking away what the person opened meanwhile.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::the_commit_is_one_call_and_then_the_messages_are_settled_and_its_result_is_shown`
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::an_answer_does_not_take_away_what_was_opened_meanwhile`
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::a_new_id_is_a_guid_v7_of_the_moment`
+
+### UC-CLI-065
+
+**Case:** The commit is `409 transaction.aborted`, or is refused  
+**Then:** the transaction stays open with everything in it, the item the server names marked and under the cursor, and the next commit has another `id`; an aborted one is in the list of the session, a refused one is not.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::an_aborted_one_stays_open_with_the_item_marked_to_be_fixed_and_sent_as_another`
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::a_refused_one_was_never_a_transaction`
+
+### UC-CLI-066
+
+**Case:** The commit gets no answer (or a `5xx`), or `202`  
+**Then:** with no answer nothing of it can change, and `Enter` repeats it with the same `id` until an answer decides it, an error in between notwithstanding; with `202` it is asked about once a second until it ends.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::with_no_answer_only_the_same_id_is_repeated_until_it_is_decided`
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::one_still_being_applied_is_asked_about_until_it_ends`
+
+### UC-CLI-067
+
+**Case:** `e` in the review of the transaction  
+**Then:** every message of it is held for 120 s more, one call each; one whose hold could not be extended is shown as over.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::e_holds_every_message_of_the_transaction_for_longer`
+
+### UC-CLI-068
+
+**Case:** The Transactions tab (`6`)  
+**Then:** with `admin`, the totals and the rates of all the nodes and the last transactions of the cluster, what is in progress first, read only while the tab is open; `Enter` opens one, `/` opens one by its `id`; without `admin`, only the ones of this session.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::the_tab_lists_the_transactions_of_the_cluster_and_opens_one`
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::slash_opens_one_by_its_id`
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::without_admin_the_tab_has_the_ones_of_this_session`
+
+### UC-CLI-069
+
+**Case:** How the transactions are drawn  
+**Then:** a line under the tabs, on every tab, while one is open; the box with the steps, the review, the hold that is over, the commit with no answer, the aborted and the committed; the tab with and without `admin`; in both languages and sizes.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_transaction_being_put_together_its_review_and_its_end`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_transactions_tab_in_both_sizes_and_languages`
+
+### UC-CLI-070
+
+**Case:** The TUI shows any condition of the cluster ([20b](20b-cli-ui.md#cluster))  
+**Then:** each of the twelve conditions the server reports has, in both languages, its name, what it means and what to do.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/i18n/tests.rs::every_condition_of_the_server_has_its_name_meaning_and_what_to_do`
+
+### UC-CLI-071
+
+**Case:** The cursor is on a stream in the list of the Topics tab ([20b](20b-cli-ui.md#charts-of-a-stream))  
+**Then:** the strip under the list shows its lag, its flow and its ends, read from `/partitions` and never from the statistics of a queue; `g` goes on from what was sampled; a name created again as another type starts over; in the strip only values that fit whole are shown.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::the_strip_under_the_list_shows_the_charts_of_a_stream_and_g_goes_on_from_them`
+  - `connectors/rust/cli/src/tui/screens/topics/monitor/tests.rs::a_name_created_again_as_another_type_starts_its_strip_over`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_strip_of_a_stream_has_its_lag_its_flow_and_its_ends`
+
+### UC-CLI-072
+
+**Case:** `Enter` on a transaction of the Transactions tab ([20b](20b-cli-ui.md#the-tab))  
+**Then:** its messages received with what was done to each, the groups moved and the publications are listed, and the item that aborted it is marked; the arrows go through them; the bodies show only in the ones of this session.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::an_opened_transaction_shows_its_items_and_marks_the_one_that_aborted_it`
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::one_of_this_session_also_shows_what_its_messages_say`
+
+### UC-CLI-073
+
+**Case:** The Transactions tab, or the messages of a stream, is opened while the cluster is busy  
+**Then:** what is shown is that moment and stays still; `r` reads it again once, `Space` follows it live and `Space` again stops; coming back to the tab shows the ones of that moment.  
+**Level:** U  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::the_list_stays_as_it_was_opened_until_live_is_asked_for`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::a_stream_opens_on_the_newest_records_of_a_partition_newest_first_and_does_not_follow_them`
 
 ---
 
@@ -12425,6 +12599,257 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
   - `src/storage/log/tests.rs::a_compressed_batch_that_does_not_decompress_or_inflates_past_the_limit_is_refused`
   - `src/engine/log/tests.rs::a_compressed_batch_is_stored_written_out_and_an_unknown_codec_is_refused`
 
+### UC-LOG-050
+
+**Case:** The committed offset of a group is answered with the quorum and survives the loss of the primary of its partition, forward and also when a reset moved it back (D380) ([53-streams.md](53-streams.md#consumer-groups))  
+**Level:** C  
+**Tests:**
+  - `tests/stream_cluster.rs::a_groups_offset_is_answered_with_the_quorum_and_survives_its_primary_in_both_directions`
+
+### UC-LOG-051
+
+**Case:** Each move of a group has a version (epoch, sequence): a new primary keeps the latest one it finds, a copy follows its primary even backwards, and the offsets file of an earlier version is read (D380) ([53-streams.md](53-streams.md#consumer-groups))  
+**Level:** U  
+**Tests:**
+  - `src/engine/log/tests.rs::a_new_primary_keeps_the_latest_move_of_each_group_and_a_copy_follows_its_primary`
+  - `src/engine/log/tests.rs::the_offsets_file_reads_back_with_its_versions_and_without_them`
+
+### UC-LOG-052
+
+**Case:** A replica that has records of an epoch the primary never had cuts them and catches up ([53-streams.md](53-streams.md))  
+**Level:** U  
+**Tests:**
+  - `src/engine/log/tests.rs::a_replica_with_an_epoch_the_primary_never_had_cuts_it_and_catches_up`
+
+### UC-LOG-053
+
+**Case:** An open transaction holds the stable end of the partition until its marker is confirmed; an aborted one is left out of the committed reads and listed for the Kafka clients ([55-transactions.md](55-transactions.md#in-a-stream))  
+**Level:** U  
+**Tests:**
+  - `src/storage/log/tests.rs::an_open_transaction_holds_the_stable_end_until_its_marker_is_confirmed`
+  - `src/storage/log/tests.rs::an_aborted_transaction_is_left_out_and_listed`
+
+### UC-LOG-054
+
+**Case:** The producers and the transactions of a partition are what its log says: they come back when it opens again, from the last snapshot, and a cut of the log takes back the end of a transaction ([55-transactions.md](55-transactions.md#in-a-stream))  
+**Level:** U  
+**Tests:**
+  - `src/storage/log/tests.rs::the_producers_and_the_transactions_come_back_when_the_log_opens_again`
+  - `src/storage/log/tests.rs::a_cut_takes_back_the_end_of_a_transaction`
+
+### UC-LOG-055
+
+**Case:** Compaction drops the records of an aborted transaction and keeps the markers ([53-streams.md](53-streams.md#compaction))  
+**Level:** U  
+**Tests:**
+  - `src/storage/log/tests.rs::compaction_drops_what_was_aborted_and_keeps_the_markers`
+
+### UC-LOG-056
+
+**Case:** The batch a native transaction already wrote is found again in the log, even after its producer left the memory, so applying it twice writes it once ([55-transactions.md](55-transactions.md#how-it-works))  
+**Level:** U  
+**Tests:**
+  - `src/storage/log/tests.rs::the_batch_of_a_one_batch_producer_is_found_in_the_log`
+  - `src/engine/log/tests.rs::the_producers_of_the_transactions_of_one_millisecond_do_not_repeat`
+
+## TRX: Transactions
+
+### UC-TRX-001
+
+**Case:** What a coordinator remembers is what its log says after a restart ([55-transactions.md](55-transactions.md#how-it-works))  
+**Level:** U  
+**Tests:**
+  - `src/engine/txn/tests.rs::the_state_is_what_the_log_says_after_a_restart`
+
+### UC-TRX-002
+
+**Case:** The generation of a consumer group only goes up: a member that left and came back is in a later one, in the groups Taba divides and in the ones led by a member (D381) ([55-transactions.md](55-transactions.md))  
+**Level:** U  
+**Tests:**
+  - `src/engine/txn/tests.rs::a_member_that_left_and_came_back_is_in_a_later_generation`
+  - `src/engine/txn/tests.rs::a_group_led_by_a_member_has_increasing_generations_too`
+
+### UC-TRX-003
+
+**Case:** The generations go on from where they were when their coordinator is lost (D381) ([55-transactions.md](55-transactions.md))  
+**Level:** C  
+**Tests:**
+  - `tests/transactions_cluster.rs::the_generations_go_on_from_where_they_were_when_their_coordinator_is_lost`
+
+### UC-TRX-004
+
+**Case:** A transaction consumes from a queue and publishes to a queue, a FIFO queue, a distributor and a stream; repeated with the same id it answers the same and nothing is published twice; with another content it is `409 transaction.id-conflict` ([55-transactions.md](55-transactions.md))  
+**Level:** I  
+**Tests:**
+  - `tests/transactions.rs::a_transaction_consumes_from_a_queue_and_publishes_to_every_kind_of_topic_once`
+
+### UC-TRX-005
+
+**Case:** An item that is not valid refuses the whole transaction, with its place in `details`, and nothing happens ([55-transactions.md](55-transactions.md))  
+**Level:** I  
+**Tests:**
+  - `tests/transactions.rs::an_item_that_is_refused_refuses_the_whole_transaction`
+
+### UC-TRX-006
+
+**Case:** A message that is no longer the consumer's aborts the transaction (`409 transaction.aborted`): nothing is published and the other messages go on with their receipts ([55-transactions.md](55-transactions.md))  
+**Level:** I  
+**Tests:**
+  - `tests/transactions.rs::a_message_that_is_no_longer_the_consumers_aborts_and_the_others_go_back`
+
+### UC-TRX-007
+
+**Case:** `release` gives the message back, ready at once, and `deadLetter` moves it to the dead-letter of the queue, with the rest of the transaction ([55-transactions.md](55-transactions.md))  
+**Level:** I  
+**Tests:**
+  - `tests/transactions.rs::a_message_can_be_given_back_or_sent_to_the_dead_letter`
+
+### UC-TRX-008
+
+**Case:** A held message whose deadline passed is delivered to nobody until the outcome of its transaction is known (D374, D378) ([55-transactions.md](55-transactions.md))  
+**Level:** I  
+**Tests:**
+  - `tests/transactions.rs::a_held_message_is_nobodys_until_its_transaction_is_known`
+
+### UC-TRX-009
+
+**Case:** After `transactions.retention` a transaction is forgotten and its id is refused (`400 transaction.expired`), not executed again ([55-transactions.md](55-transactions.md))  
+**Level:** I  
+**Tests:**
+  - `tests/transactions.rs::a_transaction_is_forgotten_after_its_retention`
+
+### UC-TRX-010
+
+**Case:** The permissions and prefixes of the token are checked on every topic of the transaction, and only the token that sent it, or an `admin` one, sees its outcome ([55-transactions.md](55-transactions.md))  
+**Level:** I  
+**Tests:**
+  - `tests/transactions.rs::the_permissions_are_the_ones_of_each_topic_and_only_the_sender_sees_the_outcome`
+
+### UC-TRX-011
+
+**Case:** A transaction sent to any node, and its outcome asked of any other, are the same ([55-transactions.md](55-transactions.md))  
+**Level:** C  
+**Tests:**
+  - `tests/transactions_cluster.rs::a_transaction_is_the_same_from_every_node`
+
+### UC-TRX-012
+
+**Case:** A transaction decided by a coordinator that went down before applying it is applied by the next one ([55-transactions.md](55-transactions.md))  
+**Level:** C  
+**Tests:**
+  - `tests/transactions_cluster.rs::a_decided_transaction_is_applied_by_the_next_coordinator`
+
+### UC-TRX-013
+
+**Case:** A transaction whose coordinator was lost before deciding did not commit: its messages go back, and the same call can be sent again ([55-transactions.md](55-transactions.md))  
+**Level:** C  
+**Tests:**
+  - `tests/transactions_cluster.rs::a_transaction_whose_coordinator_was_lost_before_deciding_can_be_sent_again`
+
+### UC-TRX-014
+
+**Case:** A process that restarts with its disk joins the cluster while the transactions are in use, and takes part in them ([55-transactions.md](55-transactions.md))  
+**Level:** C  
+**Tests:**
+  - `tests/transactions_cluster.rs::a_process_that_restarts_with_its_disk_joins_while_the_transactions_are_in_use`
+
+### UC-TRX-015
+
+**Case:** A transaction that stays open between calls (Kafka) shows in every partition or in none ([55-transactions.md](55-transactions.md))  
+**Level:** U  
+**Tests:**
+  - `src/engine/txn/open_tests.rs::a_transaction_shows_in_every_partition_or_in_none`
+
+### UC-TRX-016
+
+**Case:** A transactional batch in a partition that was not added to the open transaction is refused ([55-transactions.md](55-transactions.md))  
+**Level:** U  
+**Tests:**
+  - `src/engine/txn/open_tests.rs::a_batch_outside_the_open_transaction_is_refused`
+
+### UC-TRX-017
+
+**Case:** Whoever starts again with the same `transactional.id` fences the last instance and aborts what it had open ([55-transactions.md](55-transactions.md))  
+**Level:** U  
+**Tests:**
+  - `src/engine/txn/open_tests.rs::whoever_starts_again_fences_the_last_instance_and_aborts_what_it_had_open`
+
+### UC-TRX-018
+
+**Case:** A transaction open for longer than its timeout is aborted and its producer fenced ([55-transactions.md](55-transactions.md))  
+**Level:** U  
+**Tests:**
+  - `src/engine/txn/open_tests.rs::a_transaction_open_for_longer_than_its_timeout_is_aborted`
+
+### UC-TRX-019
+
+**Case:** The offsets sent in a transaction move with its commit, and are pending until then for whoever reads them ([55-transactions.md](55-transactions.md))  
+**Level:** U  
+**Tests:**
+  - `src/engine/txn/open_tests.rs::the_offsets_move_with_the_commit_and_are_pending_until_then`
+
+### UC-TRX-020
+
+**Case:** A transaction of a producer decided by a coordinator that went down is finished by the next one, in every partition ([55-transactions.md](55-transactions.md))  
+**Level:** C  
+**Tests:**
+  - `src/engine/txn/open_tests.rs::a_decided_transaction_is_applied_by_the_next_coordinator`
+  - `tests/transactions_cluster.rs::an_open_transaction_survives_the_loss_of_its_coordinator_and_of_the_partitions_it_led`
+
+### UC-TRX-021
+
+**Case:** A transaction open in a partition that no coordinator knows is aborted there, so it does not hold the readers for ever ([55-transactions.md](55-transactions.md))  
+**Level:** U  
+**Tests:**
+  - `src/engine/txn/open_tests.rs::an_open_transaction_no_coordinator_knows_is_aborted_in_the_partition`
+
+### UC-TRX-022
+
+**Case:** A transaction moves the offset of a consumer group in a stream with what it publishes; a lease that is over aborts it ([55-transactions.md](55-transactions.md))  
+**Level:** I  
+**Tests:**
+  - `tests/transactions.rs::a_transaction_moves_the_offsets_of_a_group_with_what_it_publishes`
+
+### UC-TRX-023
+
+**Case:** An open transaction survives the loss of its coordinator and of the partitions that node led: it can still be committed, and the readers see all of it ([55-transactions.md](55-transactions.md))  
+**Level:** C  
+**Tests:**
+  - `tests/transactions_cluster.rs::an_open_transaction_survives_the_loss_of_its_coordinator_and_of_the_partitions_it_led`
+
+### UC-TRX-024
+
+**Case:** Under a seeded sequence of faults (isolation, partitions, lost replies, lossy links, a mute node), clients that move messages from a queue to a queue and to a stream in transactions leave exactly one output in each place for each confirmed input ([37-guarantees.md](37-guarantees.md#transactions-under-chaos))  
+**Level:** C  
+**Tests:**
+  - `tests/chaos_transactions.rs::seed_1_applies_every_transaction_once_and_whole`
+  - `tests/chaos_transactions.rs::seed_2_applies_every_transaction_once_and_whole`
+  - `tests/chaos_transactions.rs::seed_3_applies_every_transaction_once_and_whole`
+  - `tests/chaos_transactions.rs::a_range_of_seeds_applies_every_transaction_once_and_whole`
+
+### UC-TRX-025
+
+**Case:** `GET /transactions` lists the last transactions of the cluster, of every origin (native, RabbitMQ and Kafka): what is in progress, never cut by the limit, and the ones that ended, the newest first, each with its state, its topics and the reason of an aborted one; only an `admin` token lists ([55](55-transactions.md#the-list))  
+**Level:** N  
+**Tests:**
+  - `tests/transactions.rs::the_last_transactions_are_listed_the_newest_first_with_how_each_one_ended`
+  - `tests/transactions.rs::only_an_admin_lists_the_transactions_of_everybody`
+  - `src/engine/txn/summary_tests.rs::what_is_in_progress_is_never_cut_by_what_ended`
+  - `tests/transactions_cluster.rs::a_transaction_is_the_same_from_every_node`
+  - `tests/transactions_cluster.rs::a_decided_transaction_is_applied_by_the_next_coordinator`
+  - `tests/gateway_kafka.rs::an_open_transaction_is_listed_and_described_with_its_partitions_and_producer`
+  - `tests/gateway_amqp.rs::a_channel_with_tx_select_publishes_and_acknowledges_at_the_commit`
+
+### UC-TRX-026
+
+**Case:** `GET /transactions/{id}` says what is in a transaction, in the order of the request and without the contents: the messages received and their action, the offsets moved and, of an aborted one, also the publications that did not happen ([55](55-transactions.md#one-call))  
+**Level:** N, C  
+**Tests:**
+  - `tests/transactions.rs::a_transaction_consumes_from_a_queue_and_publishes_to_every_kind_of_topic_once`
+  - `tests/transactions.rs::a_message_that_is_no_longer_the_consumers_aborts_and_the_others_go_back`
+  - `tests/transactions.rs::a_transaction_moves_the_offsets_of_a_group_with_what_it_publishes`
+  - `tests/transactions_cluster.rs::a_transaction_is_the_same_from_every_node`
+
 ## Sources and evidence
 
 - The cases came from `doc/20a`, `20b` and `20c` (the historical catalogue, removed in commit `efeb47a`); the tests, from the `/// UC:` lines of the code. The test `crates/taba-node/tests/uc_coverage.rs` checks the codes.
@@ -12692,3 +13117,48 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Level:** I  
 **Tests:**
   - `tests/gateway_amqp.rs::an_exchange_redeclared_with_other_arguments_is_the_same_one_and_another_flag_is_refused`
+
+### UC-GTW-060
+
+**Case:** Kafka: an offset commit of a generation that is over is refused (`ILLEGAL_GENERATION`), also when a member left and came back and the members are the same as before (D381) ([39-gateway.md](39-gateway.md#consumer-groups))  
+**Level:** I  
+**Tests:**
+  - `tests/gateway_kafka.rs::a_commit_of_a_generation_that_is_over_is_refused_even_when_the_members_are_the_same_again`
+
+### UC-GTW-061
+
+**Case:** Kafka: a group whose assignor is its own (Kafka Streams) is led by a member: each member gets what its leader assigned, not the Taba share ([39-gateway.md](39-gateway.md#consumer-groups))  
+**Level:** I  
+**Tests:**
+  - `tests/gateway_kafka.rs::a_consumer_with_an_assignor_of_its_own_gets_what_its_leader_assigned`
+
+### UC-GTW-062
+
+**Case:** Kafka: `InitProducerId` with a `transactional.id` needs a timeout above zero and up to `transactions.timeout.max` (`INVALID_TRANSACTION_TIMEOUT`) ([39-gateway.md](39-gateway.md#kafka-transactions))  
+**Level:** I  
+**Tests:**
+  - `tests/gateway_kafka.rs::a_transactional_producer_needs_a_timeout_within_the_limit`
+
+### UC-GTW-063
+
+**Case:** AMQP: on a channel with `tx.select`, what it publishes and acknowledges takes effect at `tx.commit`, all of it; `tx.rollback` discards it and the deliveries can be acknowledged again; an unrouted mandatory message returns before `commit-ok`; the ack of a message whose queue was deleted does not fail the commit ([39-gateway.md](39-gateway.md#amqp-transactions))  
+**Level:** I  
+**Tests:**
+  - `tests/gateway_amqp.rs::a_channel_with_tx_select_publishes_and_acknowledges_at_the_commit`
+  - `tests/gateway_amqp.rs::an_acknowledged_message_whose_queue_was_deleted_does_not_fail_the_commit`
+
+### UC-GTW-064
+
+**Case:** AMQP: a transaction above `transactions.max-operations` or `transactions.max-bytes` closes its channel with `406` at the operation that passed; a channel is transactional or has confirms, never both, and `tx.commit` without `tx.select` is `406` ([39-gateway.md](39-gateway.md#amqp-transactions))  
+**Level:** I  
+**Tests:**
+  - `tests/gateway_amqp.rs::a_transaction_over_the_limits_closes_its_channel_at_the_operation_that_passed`
+  - `tests/gateway_amqp.rs::a_channel_is_transactional_or_has_confirms`
+
+### UC-GTW-065
+
+**Case:** Kafka: `ListTransactions` and `DescribeTransactions` show each `transactional.id` the token reaches with its state, producer, timeout and partitions, and `DescribeProducers` the producers a partition remembers and where the open transaction of each begins ([39-gateway.md](39-gateway.md#kafka-transactions))  
+**Level:** I  
+**Tests:**
+  - `tests/gateway_kafka.rs::an_open_transaction_is_listed_and_described_with_its_partitions_and_producer`
+  - `tests/gateway_kafka.rs::the_producers_of_a_partition_are_described_with_where_they_are`

@@ -11,17 +11,18 @@
 # espera o histórico encher (WARMUP, 330 s).
 # Rode da raiz do repositório.
 #
-#   SHOTS="stream gateways" capture-tui.sh       # só essas sessões (padrão: cluster topics stream gateways)
+#   SHOTS="stream gateways" capture-tui.sh       # só essas sessões (padrão: cluster topics stream gateways transactions)
 #   TABA_CLI_BIN=/caminho/taba-cli capture-tui.sh # um taba-cli Linux local em vez do último Release
 #
 # Sessões e capturas: cluster (tui-cluster, tui-node), topics (tui-topics, tui-queue-chart),
-# stream (tui-stream-charts, tui-stream-partitions, tui-stream) e gateways (tui-gateways).
+# stream (tui-stream-strip, tui-stream-charts, tui-stream-partitions, tui-stream), gateways (tui-gateways) e transactions
+# (tui-transactions, tui-transaction-detail, tui-transaction-review, tui-transaction-committed).
 set -euo pipefail
 
 LANGS=(en-US pt-BR)
 if [[ "${1:-}" == "--lang" ]]; then LANGS=("$2"); fi
 
-SHOTS=(${SHOTS:-cluster topics stream gateways})
+SHOTS=(${SHOTS:-cluster topics stream gateways transactions})
 VHS_IMAGE="${VHS_IMAGE:-ghcr.io/charmbracelet/vhs:v0.10.0}"
 WARMUP="${WARMUP:-330}"
 NETWORK="${NETWORK:-taba_default}"
@@ -55,7 +56,10 @@ profiles:
     token-file: /vhs/root-token
 EOF
 
-node doc/diagrams/scripts/tui-load.mjs --token-file "$WORK/root-token" --seconds $((WARMUP + 120)) > "$WORK/load.log" 2>&1 &
+# Uma transação abortada de id conhecido, para abrir na tela (tui-transaction-detail).
+ABORTED="$(node -e 'const t=Date.now().toString(16).padStart(12,"0"),u=crypto.randomUUID();console.log(`${t.slice(0,8)}-${t.slice(8)}-7${u.slice(15)}`)')"
+
+node doc/diagrams/scripts/tui-load.mjs --aborted "$ABORTED" --token-file "$WORK/root-token" --seconds $((WARMUP + 120)) > "$WORK/load.log" 2>&1 &
 LOAD_PID=$!
 
 # Uma sessão da TUI por tela e por idioma: o histórico dos gráficos de um tópico só é medido
@@ -105,8 +109,10 @@ Screenshot tui-queue-chart-$lang.png"
 Sleep 2s
 Type \"/clicks\"
 Enter
-Sleep 1s
-Type \"g\"" "Screenshot tui-stream-charts-$lang.png
+Sleep 1s" "Screenshot tui-stream-strip-$lang.png
+Type \"g\"
+Sleep 2s
+Screenshot tui-stream-charts-$lang.png
 Escape
 Sleep 1s
 Type \"t\"
@@ -120,6 +126,58 @@ Type \"c\"
 Sleep 1s
 Screenshot tui-stream-$lang.png"
   tape "$lang" gateways "Type \"5\"" "Screenshot tui-gateways-$lang.png"
+  # Uma transação montada à mão: lê reservations, dá ack numa mensagem, devolve outra, publica em shipments e confirma.
+  tape "$lang" transactions "Type \"6\"" "Screenshot tui-transactions-$lang.png
+Type \"/$ABORTED\"
+Enter
+Sleep 2s
+Screenshot tui-transaction-detail-$lang.png
+Escape
+Sleep 1s
+Type \"2\"
+Sleep 2s
+Type \"/reservations\"
+Enter
+Sleep 1s
+Type \"x\"
+Sleep 1s
+Type \"T\"
+Sleep 1s
+Escape
+Sleep 1s
+Type \"r\"
+Sleep 1s
+Enter
+Sleep 1s
+Enter
+Sleep 2s
+Type \"a\"
+Sleep 1s
+Down
+Type \"v\"
+Sleep 1s
+Escape
+Sleep 1s
+Escape
+Sleep 1s
+Type \"/\"
+Backspace 20
+Type \"shipments\"
+Enter
+Sleep 1s
+Type \"x\"
+Sleep 1s
+Type \"p\"
+Sleep 1s
+Type '{\"shipment\":1}'
+Ctrl+S
+Sleep 1s
+Type \"T\"
+Sleep 1s
+Screenshot tui-transaction-review-$lang.png
+Enter
+Sleep 2s
+Screenshot tui-transaction-committed-$lang.png"
 done
 
 # Todas as sessões gravam em paralelo, sob a mesma carga.
@@ -130,7 +188,12 @@ for lang in "${LANGS[@]}"; do
     pids+=($!)
   done
 done
-for pid in "${pids[@]}"; do wait "$pid"; done
+failed=0
+for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+if [[ $failed == 1 ]]; then
+  tail -n 20 "$WORK"/vhs-*.log >&2
+  exit 1
+fi
 cat "$WORK/load.log"
 
 for lang in "${LANGS[@]}"; do

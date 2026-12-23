@@ -668,6 +668,23 @@ async fn run(st: &mut State, ctx: &Ctx, op: &str, p: &HashMap<String, String>, r
             let res = ch.tx_select().await;
             res.map_err(|e| st.lost(e))?;
         }
+        "txCommit" => {
+            let ch = st.channel().await?;
+            let res = ch.tx_commit().await;
+            res.map_err(|e| st.lost(e))?;
+            // The messages the broker returned with no confirm are handed over here.
+            let res = ch.wait_for_confirms().await;
+            let returned = res.map_err(|e| st.lost(e))?;
+            r.insert("returned".into(), if returned.is_empty() { "false" } else { "true" }.into());
+            if let Some(m) = returned.last() {
+                r.insert("replyCode".into(), m.reply_code.to_string());
+            }
+        }
+        "txRollback" => {
+            let ch = st.channel().await?;
+            let res = ch.tx_rollback().await;
+            res.map_err(|e| st.lost(e))?;
+        }
         "qos" => {
             let ch = st.channel().await?;
             let n: u16 = get(p, "prefetch").parse().map_err(|_| Failure::Other("bad prefetch".into()))?;

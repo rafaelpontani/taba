@@ -369,9 +369,36 @@ def op_confirmSelect(p, raw, v):
     return {}
 
 
+# The reply codes of the messages returned to each transactional channel.
+_RETURNS = {}
+
+
 def op_txSelect(p, raw, v):
-    amqp_call(channel().tx_select)
+    ch = channel()
+    amqp_call(ch.tx_select)
+    # With no confirms, a returned message comes through the callback.
+    if ch not in _RETURNS:
+        _RETURNS[ch] = []
+        ch.add_on_return_callback(lambda _, method, __, ___: _RETURNS[ch].append(method.reply_code))
     return {}
+
+
+def tx_end(ch, call):
+    before = len(_RETURNS.get(ch, []))
+    amqp_call(call)
+    amqp_call(lambda: STATE["conn"].process_data_events(0))
+    codes = _RETURNS.get(ch, [])[before:]
+    return {"returned": "true", "replyCode": codes[-1]} if codes else {"returned": "false"}
+
+
+def op_txCommit(p, raw, v):
+    ch = channel()
+    return tx_end(ch, ch.tx_commit)
+
+
+def op_txRollback(p, raw, v):
+    ch = channel()
+    return tx_end(ch, ch.tx_rollback)
 
 
 def op_qos(p, raw, v):

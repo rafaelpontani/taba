@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:16 UTC
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways │ 6 Transações
+ Transações 2.360 confirmadas e 50 abortadas desde que os nós iniciaram
+┌ Transações por segundo  ● confirmadas 31,37/s  ◆ abortadas 1,96/s ───────────┐
+│31,37/s│                                                                     ⡸│
+┌ Transação payments-1 ────────────────────────────────────────────────────────┐
+│▲ aberta                                                                      │
+│Um produtor Kafka ainda está escrevendo. Quem lê só o que foi confirmado não  │
+│vê os registros dele, e depois do prazo abaixo ela é abortada sozinha.        │
+│                                                                              │
+│Origem: Kafka                                                                 │
+│Início (UTC): 15/10/2026 11:59:50                                             │
+│Abortada se não acabar até (UTC): 15/10/2026 12:00:50                         │
+│Tópicos: events                                                               │
+│                                                                              │
+│O Kafka não diz quais registros estão numa transação: só os tópicos.          │
+│                                                                              │
+│Enter ou Esc fecha                                                            │
+└──────────────────────────────────────────────────────────────────────────────┘
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+ T transação  Enter detalhe  l idioma  h ajuda  q sair           ⟳ 5s · L pt-BR

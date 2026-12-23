@@ -1,0 +1,88 @@
+# Transactions of a channel (tx.select, tx.commit, tx.rollback): publications and acknowledgements take effect together.
+# Everything runs on one channel: `get` is not transactional, so it sees the queue as any other channel does.
+declareQueue name={p}-tx durable=true
+declareQueue name={p}-txdlq durable=true
+declareQueue name={p}-txsrc durable=true args=x-dead-letter-exchange:str:,x-dead-letter-routing-key:str:{p}-txdlq
+
+# tx.commit and tx.rollback on a channel with no tx.select close it with 406.
+txCommit => error=406 closed=channel
+txRollback => error=406 closed=channel
+
+# A publication shows up only after the commit.
+txSelect
+publish exchange= key={p}-tx body=p1
+publish exchange= key={p}-tx body=p2
+get queue={p}-tx => empty=true
+txCommit => returned=false
+consume queue={p}-tx count=2 timeout=10 as=c1 => count=2 sorted=p1,p2
+ackAll from=$c1 => count=2
+txCommit
+
+# A rollback drops the publications; the next transaction of the channel starts empty.
+publish exchange= key={p}-tx body=dropped
+txRollback
+txCommit
+get queue={p}-tx => empty=true
+publish exchange= key={p}-tx body=second
+txCommit
+get queue={p}-tx as=g1 => body=second redelivered=false
+
+# A rollback of an ack keeps the message with the channel: it is not requeued, and can be acknowledged again.
+ack tag=$g1.tag
+txRollback
+get queue={p}-tx => empty=true
+ack tag=$g1.tag
+txCommit
+closeChannel
+get queue={p}-tx => empty=true
+
+# Consume and publish in one transaction; a channel closed before the commit undoes both.
+txSelect
+publish exchange= key={p}-txsrc body=in
+txCommit
+get queue={p}-txsrc as=g2 => body=in
+publish exchange= key={p}-tx body=out
+ack tag=$g2.tag
+closeChannel
+get queue={p}-tx => empty=true
+txSelect
+get queue={p}-txsrc as=g3 => body=in redelivered=true
+publish exchange= key={p}-tx body=out
+ack tag=$g3.tag
+txCommit
+get queue={p}-txsrc => empty=true
+get queue={p}-tx as=g4 => body=out
+ack tag=$g4.tag
+
+# nack with requeue and reject without it take effect with the commit.
+publish exchange= key={p}-txsrc body=again
+txCommit
+get queue={p}-txsrc as=g5 => body=again redelivered=false
+nack tag=$g5.tag requeue=true
+get queue={p}-txsrc => empty=true
+txCommit
+get queue={p}-txsrc as=g6 => body=again redelivered=true
+reject tag=$g6.tag requeue=false
+get queue={p}-txdlq => empty=true
+txCommit
+drainAll queue={p}-txdlq count=1 timeout=10 => bodies=again
+txCommit
+
+# A mandatory publication with no queue is returned with the commit, before its answer.
+publish exchange= key={p}-nowhere body=lost mandatory=true => returned=false
+txCommit => returned=true replyCode=312
+
+# An exchange that does not exist closes the channel at the publication, and the transaction is gone.
+publish exchange= key={p}-tx body=gone
+publish exchange={p}-noexchange key=x body=x => error=404 closed=channel
+get queue={p}-tx => empty=true
+
+# A channel is either transactional or with confirms.
+txSelect
+txSelect
+closeChannel
+confirmSelect
+txSelect => error=406 closed=channel
+deleteQueue queue={p}-tx
+deleteQueue queue={p}-txsrc
+deleteQueue queue={p}-txdlq

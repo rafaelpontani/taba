@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ saudável                        12:00:27 UTC
- 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways │ 6 Transações
 Gateways › 01a1…000001 · Gráficos
 ┌ Gráficos ────────────────┐┌ Requisições por segundo  ● SQS 20,00/s  ◆ SNS 0,0┐
 │  Conexões               3││22,00/s│                                          │

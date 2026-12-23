@@ -6,6 +6,8 @@
 //! node itself owns and, if short, asks the owner of other messages (`take`); with nothing,
 //! it waits as a listener (long polling).
 
+mod transaction;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -771,7 +773,7 @@ impl ClusterMessages {
     /// or coordinates here if it is itself (doc 17, section 16.4). A primary that is no longer the owner
     /// answers `421` and the member table is re-read, up to `fifo.forward.max-attempts`.
     async fn publish_fifo(
-        self: &Arc<Self>,
+        &self,
         view: &TopicView,
         request: &PublishRequest,
     ) -> Result<(String, bool), TabaError> {
@@ -896,7 +898,7 @@ impl ClusterMessages {
     /// and then deduplicate, generate the `id` and do the register + commit with the primary and the secondary in the
     /// quorum. One publication at a time in the group.
     async fn coordinate_fifo(
-        self: &Arc<Self>,
+        &self,
         view: &TopicView,
         request: &PublishRequest,
     ) -> Result<(String, bool), TabaError> {
@@ -1276,7 +1278,7 @@ impl ClusterMessages {
 
     /// The move of a message to the dead-letter with the reason it went (`max-deliveries` or `rejected`).
     pub async fn move_to_dead_letter_because(
-        self: &Arc<Self>,
+        &self,
         source: &str,
         id: &str,
         reason: &str,

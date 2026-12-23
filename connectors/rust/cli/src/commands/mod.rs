@@ -9,6 +9,7 @@ mod ops;
 mod profile;
 mod token;
 mod topic;
+mod transaction;
 mod tui;
 
 /// The program's version and that of the API contract it implements.
@@ -29,6 +30,7 @@ pub fn table() -> Vec<Command> {
     let mut all = Vec::new();
     all.extend(topic::commands());
     all.extend(message::commands());
+    all.extend(transaction::commands());
     all.extend(token::commands());
     all.extend(ops::commands());
     all.extend(profile::commands());

@@ -284,6 +284,30 @@ $OPERATIONS = array(
         }
         return statuses($results);
     },
+    // Settles what it consumes from `topic` and publishes `texts` in `to`, all or none. stale=true makes the receipt of
+    // the first message old before the commit; twice=true commits it again, with the same id.
+    'transaction' => function (Client $c, $p) {
+        $tx = $c->transaction();
+        if (isset($p['topic'])) {
+            $messages = $c->consume($p['topic'], consumeOptions($p));
+            foreach ($messages as $m) {
+                $tx->{$p['action']}($p['topic'], $m);
+            }
+            if (flag($p, 'stale')) {
+                $c->changeVisibility($p['topic'], $messages[0], 0);
+                $c->consume($p['topic'], array('maxMessages' => 1, 'waitTime' => 2, 'visibilityTimeout' => num($p, 'visibility')));
+            }
+        }
+        foreach (items($p, 'texts') ?: array() as $t) {
+            $tx->publishText($p['to'], $t);
+        }
+        $r = $tx->commit();
+        if (flag($p, 'twice')) {
+            $r = $tx->commit();
+        }
+        $known = $c->getTransaction($tx->id());
+        return array('id' => $r->id, 'status' => $r->status, 'count' => (string) count($r->results), 'known' => $known->status);
+    },
     'consume' => function (Client $c, $p) {
         return messageFields($c->consume($p['topic'], consumeOptions($p)));
     },
@@ -312,6 +336,9 @@ $OPERATIONS = array(
         try {
             $handled = $c->consumeWith($p['topic'], function (MessageContext $context) use ($p, &$seen) {
                 $seen[] = render($context->message);
+                if (isset($p['publishTo'])) {
+                    $context->transaction()->publishText($p['publishTo'], render($context->message));
+                }
                 if ($p['mode'] === 'fail') {
                     throw new RuntimeException('the handler failed');
                 }

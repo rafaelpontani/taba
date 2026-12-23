@@ -239,6 +239,36 @@ namespace Taba.Contract
                     : await c.AckBatchAsync(p["topic"], messages));
             };
 
+            // Settles what it consumes from `topic` and publishes `texts` in `to`, all or none. stale=true makes the receipt
+            // of the first message old before the commit; twice=true commits it again, with the same id.
+            ops["transaction"] = async (c, p) =>
+            {
+                ITabaTransaction tx = c.CreateTransaction();
+                if (p.TryGetValue("topic", out string topic))
+                {
+                    IList<Message> messages = await c.ConsumeAsync(topic, ConsumeOpts(p));
+                    foreach (Message message in messages)
+                    {
+                        if (p["action"] == "ack") tx.Ack(topic, message);
+                        else if (p["action"] == "release") tx.Release(topic, message);
+                        else tx.DeadLetter(topic, message);
+                    }
+                    if (Flag(p, "stale") == true)
+                    {
+                        await c.ChangeVisibilityAsync(topic, messages[0], 0);
+                        await c.ConsumeAsync(topic, new ConsumeOptions { MaxMessages = 1, WaitTime = 2, VisibilityTimeout = Int(p, "visibility") });
+                    }
+                }
+                if (p.TryGetValue("texts", out string texts))
+                {
+                    foreach (string text in texts.Split(',')) tx.PublishText(p["to"], text);
+                }
+                TransactionResult r = await tx.CommitAsync();
+                if (Flag(p, "twice") == true) r = await tx.CommitAsync();
+                TransactionResult known = await c.GetTransactionAsync(tx.Id);
+                return Fields("id", r.Id, "status", r.Status.ToString().ToLowerInvariant(), "count", r.Results.Count.ToString(), "known", known.Status.ToString().ToLowerInvariant());
+            };
+
             ops["consume"] = async (c, p) => MessageFields(await c.ConsumeAsync(p["topic"], ConsumeOpts(p)));
             ops["ack"] = async (c, p) =>
             {
@@ -264,6 +294,7 @@ namespace Taba.Contract
                     handled = await c.ConsumeAsync(p["topic"], ConsumeOpts(p), async context =>
                     {
                         seen.Add(Render(context.Message));
+                        if (p.TryGetValue("publishTo", out string target)) context.Transaction.PublishText(target, Render(context.Message));
                         if (p["mode"] == "fail") throw new InvalidOperationException("the handler failed");
                         if (p["mode"] == "keep") context.Delete = false;
                         if (p["mode"] == "slow") await Task.Delay(TimeSpan.FromSeconds(double.Parse(p["hold"])));

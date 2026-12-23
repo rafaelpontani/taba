@@ -259,6 +259,7 @@ pub struct RunningNode {
     messages: Arc<Messages>,
     /// The stream engine: when the node stops, its partitions go to disk and their files are let go.
     streams: Arc<crate::engine::log::Streams>,
+    transactions: Arc<crate::engine::txn::Transactions>,
     /// `drain.on-stop`: on stopping, the in-memory messages go to disk.
     drain_on_stop: bool,
     /// The manager of this node's volatile queues (only in a cluster).
@@ -288,6 +289,11 @@ impl RunningNode {
     /// The engine of the `stream` topics (doc 53).
     pub fn streams(&self) -> &Arc<crate::engine::log::Streams> {
         &self.streams
+    }
+
+    /// The transactions of this node (doc 55).
+    pub fn transactions(&self) -> &Arc<crate::engine::txn::Transactions> {
+        &self.transactions
     }
 
     /// The `id`s of the volatile queues this node manages right now (doc 15, section 14.5); empty outside
@@ -582,6 +588,12 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         config.drain.timeout,
     );
     drain.set_streams(streams.clone());
+    let transactions = crate::engine::txn::Transactions::new(
+        streams.clone(),
+        deps.clock.clone(),
+        config.transactions.clone(),
+        Some(telemetry.clone()),
+    );
 
     let addr_of = |l: &TcpListener| {
         l.local_addr().map_err(|source| NodeError::Bind {
@@ -694,6 +706,7 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         topics,
         messages,
         streams: streams.clone(),
+        transactions: transactions.clone(),
         drain: drain.clone(),
         cluster: cluster_node.as_ref().map(|(service, _)| service.clone()),
         replicated: attached.as_ref().map(|a| a.replication.messages.clone()),
@@ -839,6 +852,7 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
                 consumer_timeout: settings.consumer_timeout,
                 visibility: std::time::Duration::from_secs(30),
                 dead_letter_suffix: config.topics.dead_letter_suffix.clone(),
+                transactions: config.transactions.clone(),
             },
         ));
         let limits = gateway::connection::Limits {
@@ -918,6 +932,7 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
                     gateway_stats.clone(),
                 ),
                 state.streams.clone(),
+                state.transactions.clone(),
                 state.auth.clone(),
                 gateway::kafka::Settings {
                     advertised_host: host,
@@ -1013,8 +1028,28 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
     if let Some(Attached {
         replication,
         dead_letters,
+        held,
     }) = attached
     {
+        transactions.attach(
+            replication.messages.messages().clone(),
+            state_topics.clone(),
+            replication.messages.clone(),
+        );
+        {
+            let (transactions, cancel) = (transactions.clone(), cancel.clone());
+            tasks.spawn(async move {
+                transactions.run_held(held, cancel).await;
+                Ok(())
+            });
+        }
+        {
+            let (transactions, cancel) = (transactions.clone(), cancel.clone());
+            tasks.spawn(async move {
+                transactions.run(cancel).await;
+                Ok(())
+            });
+        }
         let signals = replication.signals.clone();
         tasks.spawn(async move {
             signals.run().await;
@@ -1236,6 +1271,7 @@ pub async fn start(config: Config, deps: Deps) -> Result<RunningNode, NodeError>
         drain,
         messages: state_messages,
         streams,
+        transactions,
         drain_on_stop: config.drain.on_stop,
         volatile,
         otlp,

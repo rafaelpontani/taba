@@ -1,9 +1,9 @@
 ---
 título: Casos de uso e rastreabilidade
-resumo: O formato do código `UC-ÁREA-NNN`, os níveis de teste, como um teste cita um caso, a regra de cobertura que o `uc_coverage` confere, o índice das 38 áreas e como ler os dois catálogos (implementados e planejados).
+resumo: O formato do código `UC-ÁREA-NNN`, os níveis de teste, como um teste cita um caso, a regra de cobertura que o `uc_coverage` confere, o índice das 39 áreas e como ler os dois catálogos (implementados e planejados).
 tipo: guia
 status: estável
-verificado-em: 2026-11-07 @ 4fbb808
+verificado-em: 2026-12-23
 fontes: [crates/taba-node/tests/uc_coverage.rs, doc/pt-BR/26a-casos-de-uso-implementados.md, doc/pt-BR/26b-casos-de-uso-planejados.md]
 ---
 
@@ -69,7 +69,7 @@ A regra "todo caso documentado tem teste" **só falha com `TABA_UC_STRICT=1`**; 
 
 Os dois são **mantidos à mão**, nas duas línguas: um caso novo entra como cartão no formato dos demais (em 26a se tem teste, em 26b se não tem), e um caso que ganha o primeiro teste passa de 26b para 26a. Os códigos nunca são reaproveitados. Um caso em 26b **não quer dizer que o comportamento não existe**, só que **nenhum teste o cita**. Alguns têm "(pendente: D##)" no texto: dependem de uma escolha ainda por fazer, com a tarefa no [roadmap](32-roadmap.md).
 
-## As áreas (38)
+## As áreas (39)
 
 **Cliente** (a API que as aplicações usam):
 
@@ -85,6 +85,7 @@ Os dois são **mantidos à mão**, nas duas línguas: um caso novo entra como ca
 | `VOL` | Fila volátil e nó gestor |
 | `FIF` | Fila FIFO |
 | `GRP` | Grupos de mensagens e entrega justa |
+| `TRX` | Transações: tudo ou nada numa chamada, mensagens presas, o coordenador, os produtores de um stream |
 | `AUT` | Autenticação e tokens de acesso |
 | `LIM` | Rate limit e IP do cliente |
 | `PAG` | Paginação |

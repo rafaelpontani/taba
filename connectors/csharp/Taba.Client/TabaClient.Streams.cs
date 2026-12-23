@@ -120,15 +120,8 @@ namespace Taba
                 {
                     json.Append(',');
                 }
-                json.Append("{\"body\":\"").Append(Convert.ToBase64String(record.Body)).Append("\",\"bodyEncoding\":\"base64\"");
-                AppendField(json, "contentType", record.ContentType);
-                AppendField(json, "groupId", record.GroupId);
-                if (record.Headers.Count > 0)
-                {
-                    json.Append(",\"headers\":").Append(StringMap(record.Headers));
-                }
-                AppendNumber(json, "partition", record.Partition);
-                json.Append('}');
+                json.Append('{');
+                AppendRecord(json, record);
             }
             var call = new ApiCall(HttpMethod.Post, "/topics/" + Segment(topic) + "/messages/batch")
                 .Json(json.Append("]}").ToString());

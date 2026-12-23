@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ healthy                         12:00:00 UTC
- 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
 ┌ Conditions ──────────────────────────────────────────────────────────────────┐
 │✔ healthy┌ Commands ────────────────────────────────────────────────┐         │
 └─────────│: dr▏                                                     │─────────┘
@@ -15,9 +15,9 @@ Members: a│                                                          │
 │844.8 Mi││  The partitions of a stream and the lag of its consumer g│         │
 │        ││  Read up to 10 messages (they turn invisible to the other│         │
 │        ││  Acknowledge every message still held  A                 │         │
-│768.0 Mi││  Prune the topic: delete every message, on every node  P │        ⠈│
-│        ││  A stream: go to a partition (or the partition of a key) │         │
-│691.2 Mi││  Find a text (key, headers, body, id). In a queue it goes│         │
+│768.0 Mi││  In a transaction: message to the dead-letter  D         │        ⠈│
+│        ││  Prune the topic: delete every message, on every node  P │         │
+│691.2 Mi││  A stream: go to the newest records and follow them live,│         │
 │        └└──────────────────────────────────────────────────────────┘─────────│
 │  -5m 00s             now││-5m 00s              now││-5m 00s               now│
 └─────────────────────────┘└────────────────────────┘└─────────────────────────┘

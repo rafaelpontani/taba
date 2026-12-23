@@ -38,6 +38,7 @@ gw_target_reference_up() {
     -e KAFKA_LISTENER_NAME_SASL__PLAINTEXT_PLAIN_SASL_JAAS_CONFIG='org.apache.kafka.common.security.plain.PlainLoginModule required username="gb" password="gbsecret" user_gb="gbsecret";' \
     -e KAFKA_OPTS=-Dtaba.contract=kafka -e KAFKA_AUTO_CREATE_TOPICS_ENABLE=false \
     -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 -e KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1 \
+    -e KAFKA_TRANSACTION_ABORT_TIMED_OUT_TRANSACTION_CLEANUP_INTERVAL_MS=1000 \
     -e KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1 -e KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0 \
     "$image" >/dev/null
   local deadline=$((SECONDS + 240))

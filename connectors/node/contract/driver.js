@@ -152,6 +152,25 @@ const operations = {
     return { count: String(results.length), statuses: results.map((r) => r.status).join(',') };
   },
 
+  // Settles what it consumes from `topic` and publishes `texts` in `to`, all or none. stale=true makes the receipt of the
+  // first message old before the commit; twice=true commits it again, with the same id.
+  async transaction(c, p) {
+    const tx = c.transaction();
+    if (p.topic) {
+      const messages = await c.consume(p.topic, consumeOptions(p));
+      for (const message of messages) tx[p.action](p.topic, message);
+      if (flag(p.stale)) {
+        await c.changeVisibility(p.topic, messages[0], 0);
+        await c.consume(p.topic, { maxMessages: 1, waitTime: 2, visibilityTimeout: num(p.visibility) });
+      }
+    }
+    for (const text of list(p.texts) || []) tx.publishText(p.to, text);
+    let r = await tx.commit();
+    if (flag(p.twice)) r = await tx.commit();
+    const known = await c.getTransaction(tx.id);
+    return { id: r.id, status: r.status, count: String(r.results.length), known: known.status };
+  },
+
   async consume(c, p) { return messageFields(await c.consume(p.topic, consumeOptions(p))); },
   async ack(c, p) { await c.ack(p.topic, { id: p.id, receiptToken: p.receipt }); return {}; },
   async changeVisibility(c, p) {
@@ -169,6 +188,7 @@ const operations = {
     try {
       handled = await c.consumeWith(p.topic, consumeOptions(p), async (context) => {
         seen.push(render(context.message));
+        if (p.publishTo) context.transaction.publishText(p.publishTo, render(context.message));
         if (p.mode === 'fail') throw new Error('the handler failed');
         if (p.mode === 'keep') context.delete = false;
         if (p.mode === 'slow') await sleep(Number(p.hold) * 1000);
