@@ -749,6 +749,9 @@ pub enum Method {
     ConfirmSelect {
         no_wait: bool,
     },
+    TxSelect,
+    TxCommit,
+    TxRollback,
     Other {
         class: u16,
         method: u16,
@@ -945,6 +948,9 @@ impl Method {
                 requeue: r.bit()?,
             },
             (85, 10) => Method::ConfirmSelect { no_wait: r.bit()? },
+            (90, 10) => Method::TxSelect,
+            (90, 20) => Method::TxCommit,
+            (90, 30) => Method::TxRollback,
             _ => Method::Other { class, method },
         })
     }

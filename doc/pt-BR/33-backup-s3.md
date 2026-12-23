@@ -55,6 +55,8 @@ O `topicId` no caminho impede que as mensagens de um tópico **apagado** ressusc
 
 Os **streams** vão como pedaços do log de cada partição, enviados pelo primário dela até o fim confirmado, mais um objeto com os offsets confirmados dos grupos por partição (`streams/<tópico>/<topicId>/<partição>/…`): como são enviados, guardados, lidos de volta e restaurados está em [53-streams.md](53-streams.md#backup-em-s3-e-armazenamento-em-camadas). O resto deste documento é sobre as filas.
 
+De uma [transação](55-transacoes.md) o bucket recebe só o que foi confirmado, como registros comuns: nem os registros de uma abortada, nem os marcadores, nem o stream do coordenador, `taba.transactions`.
+
 ## Mensagens: do commit ao segmento
 
 1. **Outbox local.** O commit só insere o `id` em `outbox` no `_backup.db` (SQLite, ao lado do `_node.db`). Só o **dono** (primário do bloco) enfileira. Não há teto: se o disco enche, o nó entra em `failed`, como em qualquer falta de espaço (o outbox só guarda IDs, e cresce só com o backlog que já ocupa o disco).

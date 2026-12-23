@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
+┌ Conditions ──────────────────────────────────────────────────────────────────┐
+│✔ healthy                                                                     │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌ Transaction 01a2a35e-a375-7b40-a5df-1792065601000 ───────────────────────────┐
+│✔ committed                                                                   │
+│Everything happened, together: the received messages were settled and the     │
+│published ones can be read.                                                   │
+│                                                                              │
+│From: you                                                                     │
+│Started (UTC): 2026-10-15 12:00:01                                            │
+│Topics: invoices, orders                                                      │
+│Received messages (1)                                                         │
+│▶ return      orders  01a1-m2  {"order":2,"total":19.9}                       │
+│Where each publication went (1)                                               │
+│  invoices → id 01a1-n1  {"invoice":1}                                        │
+│                                                                              │
+│Enter or Esc closes                                                           │
+└──────────────────────────────────────────────────────────────────────────────┘
+│        └────────────────││      └─────────────────││      └──────────────────│
+│  -5m 00s             now││-5m 00s              now││-5m 00s               now│
+└─────────────────────────┘└────────────────────────┘└─────────────────────────┘
+ Enter actions  d drain  u return  l language  h help  q quit    ⟳ 2s · L en-US

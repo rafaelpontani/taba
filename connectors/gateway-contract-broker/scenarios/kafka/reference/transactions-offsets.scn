@@ -1,0 +1,20 @@
+# Consume, transform, produce: `txnTransform` reads `count` records of `from` as a member of `group`, writes `t-<value>` of
+# each to `to` and commits the offsets of the group, all in one transaction. The offsets move only with the commit.
+# The broker answers the end of a transaction before its control records are written: `stable=yes` waits for the offset.
+createTopic name={p}-tin partitions=1
+createTopic name={p}-tout partitions=1
+produce topic={p}-tin partition=0 value=i1 => offset=0
+produce topic={p}-tin partition=0 value=i2 => offset=1
+produce topic={p}-tin partition=0 value=i3 => offset=2
+# Aborted: the offsets stay, so the next member reads the same records again.
+txnTransform id={p}-ct group={p}-ctg from={p}-tin to={p}-tout count=3 end=abort => values=i1,i2,i3
+committed topic={p}-tin partition=0 group={p}-ctg => offset=-1
+txnTransform id={p}-ct group={p}-ctg from={p}-tin to={p}-tout count=3 end=commit => values=i1,i2,i3
+committed topic={p}-tin partition=0 group={p}-ctg stable=yes => offset=3
+fetch topic={p}-tout partition=0 offset=0 count=3 isolation=read_committed => values=t-i1,t-i2,t-i3
+# The next transaction of the group goes on from there.
+produce topic={p}-tin partition=0 value=i4 => offset=3
+txnTransform id={p}-ct group={p}-ctg from={p}-tin to={p}-tout count=1 end=commit => values=i4
+committed topic={p}-tin partition=0 group={p}-ctg stable=yes => offset=4
+deleteTopic name={p}-tin
+deleteTopic name={p}-tout

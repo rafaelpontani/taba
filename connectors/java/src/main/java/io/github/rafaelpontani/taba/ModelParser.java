@@ -173,6 +173,38 @@ final class ModelParser {
         }
     }
 
+    static TransactionResult parseTransaction(String raw) {
+        Json.Fields f = fields(raw, "transaction");
+        try {
+            String status = f.string("status");
+            return new TransactionResult(
+                    orEmpty(f.string("id")),
+                    "committed".equals(status) ? TransactionResult.Status.COMMITTED
+                            : "aborted".equals(status) ? TransactionResult.Status.ABORTED
+                            : TransactionResult.Status.COMMITTING,
+                    transactionItems(f.raw("results")),
+                    raw);
+        } catch (Json.JsonException e) {
+            throw invalid("transaction", e);
+        }
+    }
+
+    private static List<TransactionResult.Item> transactionItems(String list) {
+        List<TransactionResult.Item> items = new ArrayList<>();
+        for (String item : Json.arrayItems(list == null ? "[]" : list)) {
+            Json.Fields r = Json.Fields.parse(item);
+            Long partition = r.integer("partition");
+            items.add(new TransactionResult.Item(
+                    orEmpty(r.string("topic")),
+                    r.string("id"),
+                    r.bool("duplicate"),
+                    partition == null ? null : partition.intValue(),
+                    r.integer("offset"),
+                    transactionItems(r.raw("deliveries"))));
+        }
+        return items;
+    }
+
     static VisibilityResponse parseVisibilityResponse(String raw) {
         Json.Fields f = fields(raw, "visibility");
         try {

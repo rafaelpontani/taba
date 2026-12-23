@@ -226,6 +226,33 @@ class BatchResult:
         return self.error_code is None and self.status < 300
 
 
+@dataclass(frozen=True)
+class TransactionItem:
+    """Where a publication of a transaction went."""
+
+    topic: str
+    #: The message id (queues; on a FIFO queue or a stream, once it was applied).
+    id: Optional[str] = None
+    #: FIFO queue only.
+    duplicate: Optional[bool] = None
+    #: Streams only.
+    partition: Optional[int] = None
+    offset: Optional[int] = None
+    #: Distributor only: one per queue and stream the message reached.
+    deliveries: List["TransactionItem"] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class TransactionResult:
+    id: str
+    #: `committed` (applied), `committing` (decided, still being applied: not an error) or, only from
+    #: `Client.get_transaction`, `aborted`.
+    status: str
+    #: One per publication, in the order they were added.
+    results: List[TransactionItem]
+    raw: str = ""
+
+
 class MessageContext:
     """
     What the `consume_with` handler receives: the `message`, the `delete` flag (the message is deleted at the end
@@ -233,7 +260,7 @@ class MessageContext:
     runs, the connector renews the invisibility by itself, so no other consumer takes the message.
     """
 
-    def __init__(self, message: Message, lease_seconds: int, change: Any) -> None:
+    def __init__(self, message: Message, lease_seconds: int, change: Any, begin: Any) -> None:
         self.message = message
         self.delete = True
         #: `consume_json` only: the parsed body.
@@ -241,6 +268,19 @@ class MessageContext:
         self._lease_seconds = lease_seconds
         self._lost = False
         self._change = change
+        self._begin = begin
+        self._transaction: Any = None
+
+    @property
+    def transaction(self) -> Any:
+        """
+        What the handler publishes with it goes out **with the acknowledgement of the message**, all or none, once it
+        returns without raising; if it raises, nothing of it is sent. With `delete = False` it goes out without the
+        acknowledgement. A handler that never reads it is acknowledged as always.
+        """
+        if self._transaction is None:
+            self._transaction = self._begin()
+        return self._transaction
 
     @property
     def lease_seconds(self) -> int:
@@ -397,6 +437,33 @@ def parse_batch_results(raw: str) -> List[BatchResult]:
         return results
     except JsonError as e:
         raise _invalid("batch results", e)
+
+
+def parse_transaction(raw: str) -> TransactionResult:
+    f = _fields(raw, "transaction")
+
+    def items(raw_list: Optional[str]) -> List[TransactionItem]:
+        found = []
+        for item in array_items(raw_list or "[]"):
+            r = JsonFields.parse(item)
+            found.append(
+                TransactionItem(
+                    topic=r.string("topic") or "",
+                    id=r.string("id"),
+                    duplicate=r.boolean("duplicate"),
+                    partition=r.integer("partition"),
+                    offset=r.integer("offset"),
+                    deliveries=items(r.raw("deliveries")),
+                )
+            )
+        return found
+
+    try:
+        return TransactionResult(
+            id=f.string("id") or "", status=f.string("status") or "", results=items(f.raw("results")), raw=raw
+        )
+    except JsonError as e:
+        raise _invalid("transaction", e)
 
 
 def parse_visibility_response(raw: str) -> VisibilityResponse:

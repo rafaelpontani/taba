@@ -18,7 +18,7 @@ drivers/amqp/<language>/      one driver per language, each with its variants an
 scenarios/kafka/reference/    how Kafka behaves: runs on Taba and on Kafka, every version, no line skipped
 scenarios/kafka/taba/         only Taba's (the native consumer)
 drivers/kafka/<language>/     one Kafka driver per language
-ecosystem.sh, ecosystem/      Kafka Connect and Schema Registry against Taba or Apache Kafka (below)
+ecosystem.sh, ecosystem/      Kafka Connect, Schema Registry and Kafka Streams against Taba or Apache Kafka (below)
 ```
 
 ## Drivers and versions
@@ -60,8 +60,8 @@ names. The operations (`declareQueue`, `declareExchange`, `bindQueue`, `publish`
 driver. **A refusal compares the code and who closed:** `=> error=406 closed=channel`. `directReply queue= body=` is a
 request and its answer with direct reply-to on one channel (`rpc.scn`): the driver consumes `amq.rabbitmq.reply-to`,
 publishes the request with that `reply_to` and correlation id `rpc-1`, takes it from the queue as a server would,
-answers `re:<body>` to the `reply_to` it carries and reads the answer (`replyTo`, `reply`, `correlation`). A change to an
-operation goes to the six drivers in the same change.
+answers `re:<body>` to the `reply_to` it carries and reads the answer (`replyTo`, `reply`, `correlation`). `txSelect`, `txCommit` and `txRollback` are the transactions of a channel
+(`tx.scn`). A change to an operation goes to the six drivers in the same change.
 
 The Kafka scenarios use their own operations: `createTopic`, `describeTopic`, `createPartitions`, `deleteTopic`,
 `produce` (`partition`, `key`, `value`, `headers=a:x,b:y`, `compression`), `fetch` (by partition and offset, no
@@ -69,7 +69,11 @@ group), `listOffset` (`at=earliest|latest`), `groupConsume` (subscribe, read `co
 values compared sorted), `committed`, and the administration of `admin.scn`: `describeConfig` and `alterConfig` (a
 topic's configuration, with the admin client of each language), `listGroups` (`listed=yes` when the group is in the
 list) and `describeGroup` (`state`, `members`). A refusal is the Kafka error name: `=> error=TOPIC_ALREADY_EXISTS`; each
-driver turns its client's error into that name. `describeTopic` is retried for up to 10 seconds, because Kafka spreads
+driver turns its client's error into that name. The transactions (`transactions.scn`): `txnBegin name= id=` opens the
+producer `name` with the `transactional.id` the first time and begins a transaction, `txnProduce`, `txnCommit` and
+`txnAbort` go on with it, `txnTransform` consumes, produces and commits the offsets in one transaction, and `fetch` takes
+`isolation=read_committed|read_uncommitted`. `committed ... stable=yes` waits for the
+offset, because Kafka answers the end of a transaction before its control records are written. A producer that lost its `transactional.id` to another is `=> error=FENCED`. `describeTopic` is retried for up to 10 seconds, because Kafka spreads
 metadata to its parts after a create or a delete.
 
 ## Targets
@@ -100,7 +104,7 @@ GW_FILES="reference/queues.scn taba/auth.scn" connectors/gateway-contract-broker
 
 The logs of each driver run are in `.out/<run>/`.
 
-## Kafka Connect and Schema Registry
+## Kafka Connect, Schema Registry and Kafka Streams
 
 `ecosystem.sh` does with the Kafka gateway what an operator does with Kafka Connect and a schema registry (D351, D367):
 Apache Kafka's own Connect worker in distributed mode (the 4.1 image of the reference, with its file connectors) and the
@@ -108,12 +112,19 @@ Confluent Schema Registry, both pinned by digest, with the target as their only 
 checks, through their REST APIs and waiting for each state (never a fixed time): a schema registered, the same schema
 with the same id, a compatible change as version 2, an incompatible one refused (`409`); a file source and a file sink
 connector `RUNNING` and the sink's file equal to the source's; and, after the worker restarts, its connectors read back
-from the compacted topics and running again. Every check must pass on both targets.
+from the compacted topics and running again.
+
+`ecosystem/Streams.java` is a Kafka Streams application (the libraries of the same Kafka image) that counts words, with a
+repartition topic and a changelog. It is killed (`SIGKILL`) in the middle of its work and started again, once with
+`at_least_once` and once with `exactly_once_v2`: with the second, the output read with `read_committed` has the counts of
+each word with none repeated and none missing. Every check must pass on both targets.
 
 ```
 connectors/gateway-contract-broker/ecosystem.sh                       # against one Taba node (TABA_IMAGE, default taba:local)
 connectors/gateway-contract-broker/ecosystem.sh --target reference    # against Apache Kafka 4.1: proves the checks right
 connectors/gateway-contract-broker/ecosystem.sh --keep                # leave the containers running at the end
-``` In CI the job `gateway-contract-broker`
+```
+
+In CI the job `gateway-contract-broker`
 (`.github/workflows/contract-gateway-broker.yml`) runs the reference and the Taba targets of both protocols on pull requests to `release`, and `ecosystem.sh` on both
 Kafka targets.

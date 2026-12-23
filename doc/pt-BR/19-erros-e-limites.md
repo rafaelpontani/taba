@@ -3,7 +3,7 @@ título: Erros e limites
 resumo: O catálogo completo de códigos de erro (cada um com o status HTTP fixo), os limites fixos de validação, os limites configuráveis e os rate limits.
 tipo: referência
 status: estável
-verificado-em: 2026-12-10
+verificado-em: 2026-12-23
 fontes: [crates/taba-node/src/core/error/mod.rs, crates/taba-node/src/core/validation/mod.rs, crates/taba-node/src/http/ratelimit, crates/taba-node/src/config/params/mod.rs]
 ---
 
@@ -32,6 +32,7 @@ Todo erro de API é um **`ErrorCode`** do catálogo (`core/error`), com **status
 | `validation.group-id-required` | Publicação numa fila FIFO sem `groupId` |
 | `validation.invalid-cursor` | `cursor` malformado, ou usado com `sort`/filtros diferentes dos que o geraram |
 | `validation.max-bytes-above-hard-limit` | `maxMessageBytes` acima de `message.hard-limit` |
+| `transaction.expired` | O `id` da transação é mais velho que `transactions.retention`: o resultado foi esquecido, então ela é recusada, não executada de novo ([55](55-transacoes.md)) |
 
 ## Autenticação e autorização — `401`, `403`
 
@@ -53,6 +54,7 @@ Todo erro de API é um **`ErrorCode`** do catálogo (`core/error`), com **status
 | `token.not-found` | O token não existe ou já foi revogado |
 | `node.not-found` | `/nodes/{nodeId}/…` com um `nodeId` que não está no cluster (nem entre os nós que saíram por drain) |
 | `route.not-found` | Caminho que não existe naquela porta (`/cluster/*` na porta de cliente; `/tokens` com autenticação desligada) |
+| `transaction.not-found` | A transação não é conhecida: nunca foi mandada, não foi decidida, foi mandada por outro token ou já foi esquecida |
 | `cluster.operation-unknown` | Entre nós: `commit`/`rollback` de uma operação que o nó não conhece (expirou) |
 
 ## Conflito — `409`
@@ -66,6 +68,11 @@ Todo erro de API é um **`ErrorCode`** do catálogo (`core/error`), com **status
 | `topic.not-empty` | `PUT ?recreate=if-empty` ou `DELETE ?ifEmpty=true` numa fila que ainda guarda mensagens (ela ou a sua dead-letter, em qualquer nó) |
 | `message.stale-receipt` | O `receiptToken` não é o da última entrega (a mensagem foi reentregue); num stream, o empréstimo da partição ao grupo de consumidores acabou ([53](53-streams.md#grupos-de-consumidores)) |
 | `stream.out-of-order-sequence` | O lote de um produtor idempotente pula uma sequência na partição (a mensagem diz a próxima esperada) |
+| `stream.producer-fenced` | Um lote de um produtor cujo lugar outra instância tomou (uma época mais velha), ou que já não é conhecido |
+| `transaction.aborted` | Uma mensagem ou uma posse da transação já não era deste consumidor: nada foi aplicado, e `details` diz qual item ([55](55-transacoes.md#uma-só-chamada)) |
+| `transaction.id-conflict` | O `id` da transação já foi usado com outro conteúdo |
+| `transaction.invalid-state` | Um produtor transacional pede algo que a transação dele não permite agora (um lote numa partição que não foi acrescentada, um fim com o outro resultado). Só pelo gateway Kafka |
+| `transaction.in-progress` | A última transação do produtor ainda está sendo aplicada: repita. Só pelo gateway Kafka |
 | `drain.conflict` | `DELETE /node/drain` durante o desregistro, ou com o processo já parando por sinal |
 | `cluster.conflict` | Entre nós: outra operação pendente no mesmo recurso, ou a mensagem já está invisível; num `PUT` que recria, o tópico mudou durante a chamada (`Retry-After: 1`, repetir); na exclusão forçada (`POST /cluster/nodes/{nodeId}/exclude`), o nó ainda é alcançado, é o próprio nó ou tem batimento fresco em S3 |
 

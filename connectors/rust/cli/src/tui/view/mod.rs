@@ -26,15 +26,21 @@ pub fn view(f: &mut Frame, m: &Model) {
         draw_too_small(f, area, m);
         return;
     }
-    let [status, tabs, body, footer] = Layout::vertical([
+    // A transaction being put together is on every tab, in a line of its own; without one, nothing changes.
+    let open = u16::from(m.transactions.draft.is_some());
+    let [status, tabs, transaction, body, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
+        Constraint::Length(open),
         Constraint::Min(5),
         Constraint::Length(1),
     ])
     .areas(area);
     draw_status(f, status, m);
     draw_tabs(f, tabs, m);
+    if open > 0 {
+        screens::transactions::view::draw_bar(f, transaction, m);
+    }
     match m.tab {
         Tab::Cluster => cluster_screen::view::draw(f, body, m),
         Tab::Tokens => screens::tokens::view::draw(f, body, m),
@@ -44,6 +50,7 @@ pub fn view(f: &mut Frame, m: &Model) {
         Tab::Topics => screens::topics::view::draw(f, body, m),
         Tab::Profiles => screens::profiles::view::draw(f, body, m),
         Tab::Gateways => screens::gateways::view::draw(f, body, m),
+        Tab::Transactions => screens::transactions::view::draw(f, body, m),
     }
     draw_footer(f, footer, m);
     modal::draw(f, area, m);
@@ -136,6 +143,9 @@ fn hint_text(m: &Model, action: Action) -> &'static str {
             return "hint.clear-filter";
         }
     }
+    if action == Action::Enter && m.tab == Tab::Transactions {
+        return "hint.detail";
+    }
     hint_key(action)
 }
 
@@ -180,8 +190,11 @@ fn hint_key(action: Action) -> &'static str {
         Action::MsgAck => "hint.ack",
         Action::MsgAckAll => "hint.ack-all",
         Action::MsgRelease => "hint.release",
+        Action::MsgDeadLetter => "hint.dead",
+        Action::Transaction => "hint.transaction",
+        Action::TransactionFind => "hint.by-id",
         Action::MsgPrune => "hint.prune",
-        Action::MsgLive => "hint.live",
+        Action::MsgLive | Action::TransactionLive => "hint.live",
         Action::MsgSeek => "hint.seek",
         Action::MsgFind => "hint.find",
         Action::MsgFindNext => "hint.find-next",
@@ -245,7 +258,7 @@ fn hint_actions(m: &Model) -> &'static [Action] {
             Action::Help,
             Action::Quit,
         ],
-        // A stream keeps its records: it is browsed, live, and nothing of it is acknowledged or emptied.
+        // A stream keeps its records: it is browsed, and nothing of it is acknowledged or emptied.
         (Tab::Topics, _)
             if m.topics.monitor.as_ref().is_some_and(|mon| {
                 mon.tab == TopicTab::Messages && mon.kind == crate::tui::api::TopicKind::Stream
@@ -258,6 +271,7 @@ fn hint_actions(m: &Model) -> &'static [Action] {
                 Action::MsgFind,
                 Action::MsgGroup,
                 Action::MsgPublish,
+                Action::Transaction,
                 Action::MsgReset,
                 Action::Help,
             ]
@@ -276,6 +290,7 @@ fn hint_actions(m: &Model) -> &'static [Action] {
                 Action::MsgAck,
                 Action::MsgAckAll,
                 Action::MsgRelease,
+                Action::Transaction,
                 Action::MsgPrune,
                 Action::Help,
             ]
@@ -332,6 +347,15 @@ fn hint_actions(m: &Model) -> &'static [Action] {
         (Tab::Gateways, _) => &[
             Action::GatewayDetail,
             Action::GatewayCharts,
+            Action::Refresh,
+            Action::Help,
+            Action::Quit,
+        ],
+        (Tab::Transactions, _) => &[
+            Action::Transaction,
+            Action::Enter,
+            Action::TransactionLive,
+            Action::TransactionFind,
             Action::Refresh,
             Action::Help,
             Action::Quit,

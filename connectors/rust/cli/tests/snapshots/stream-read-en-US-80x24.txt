@@ -1,8 +1,8 @@
  prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
- 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
 Topics › events · Messages
 p0: offsets — · showing 40–42, newest on top · ← → partition · / go to · f find
-┌ Partitions ──────┐┌ Records (3) · paused · Space: live ──────────────────────┐
+┌ Partitions ──────┐┌ Records (3) · still · Space: live ───────────────────────┐
 │▶ p0             —││Time       Position   Key        Hdr  State        Bytes  │
 │  p1             —││  10:00:00 0:42       user-42       2 kept             12 │
 │  p2             —││  10:00:00 0:41       user-41       2 kept             12 │

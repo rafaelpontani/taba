@@ -16,6 +16,7 @@ type MessageContext struct {
 	client *Client
 	topic  string
 	ctx    context.Context
+	tx     *Transaction
 
 	mu      sync.Mutex
 	lease   int
@@ -45,6 +46,16 @@ func (m *MessageContext) ChangeVisibility(seconds int) error {
 	m.lease = seconds
 	m.mu.Unlock()
 	return nil
+}
+
+// Transaction is a transaction that goes out **with the acknowledgement of the message**, all or none, once the
+// handler returns nil; if it returns an error, nothing of it is sent. With Delete set to false it goes out without the
+// acknowledgement. A handler that never calls it is acknowledged as always.
+func (m *MessageContext) Transaction() *Transaction {
+	if m.tx == nil {
+		m.tx = m.client.Transaction()
+	}
+	return m.tx
 }
 
 // Decode reads the body as JSON into v (a pointer), like json.Unmarshal.
@@ -87,6 +98,17 @@ func (c *Client) handle(ctx context.Context, topic string, mc *MessageContext, r
 		return run()
 	}()
 	if err != nil {
+		return err
+	}
+	if mc.tx != nil {
+		if mc.Delete {
+			mc.tx.Ack(topic, mc.Message)
+		}
+		if mc.tx.IsEmpty() {
+			return nil
+		}
+		// Detached from ctx, as the ack: the message was already handled.
+		_, err := mc.tx.Commit(context.Background())
 		return err
 	}
 	if mc.Delete {

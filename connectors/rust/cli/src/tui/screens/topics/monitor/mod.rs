@@ -10,7 +10,7 @@
 //! [`partitions`], and each reading also feeds its own three charts ([`STREAM_CHARTS`]):
 //!
 //! 1. the lag of the consumer groups, summed over the partitions (the largest, and the largest groups);
-//! 2. the growth: records appended per second, from the ends of two readings in a row;
+//! 2. the flow: records appended (in) and processed by each group followed (out) per second, from two readings in a row;
 //! 3. the end offset of each partition, to see uneven partitions.
 
 use std::collections::HashMap;
@@ -22,7 +22,9 @@ use crate::tui::effect::Effect;
 use crate::tui::history::{Point, Ring};
 use crate::tui::i18n;
 use crate::tui::keymap::Action;
-use crate::tui::model::{Input, InputPurpose, Modal, Model, TopicMonitor, TopicTab, WINDOWS_MIN};
+use crate::tui::model::{
+    Input, InputPurpose, Modal, Model, StreamOffsets, TopicMonitor, TopicTab, WINDOWS_MIN,
+};
 use crate::tui::screens::cluster::{allowed_windows, moved, Unit};
 
 use super::{messages, refuse, selected};
@@ -42,6 +44,8 @@ pub enum Extra {
     None,
     /// One per group being followed (`g:<group>`).
     Groups,
+    /// One per group being followed, with what it processed per second (`r:<group>`).
+    GroupRates,
     /// One per partition of the last reading (`p:<partition>`), at most [`MAX_PARTITION_LINES`].
     Partitions,
 }
@@ -96,11 +100,11 @@ pub const STREAM_CHARTS: &[ChartDef] = &[
         extra: Extra::Groups,
     },
     ChartDef {
-        key: "growth",
-        title: "topic-chart.growth",
+        key: "flow",
+        title: "topic-chart.flow",
         unit: Unit::PerSecond,
-        lines: &[("growth", "topic-chart.appended")],
-        extra: Extra::None,
+        lines: &[("appended", "topic-chart.published")],
+        extra: Extra::GroupRates,
     },
     ChartDef {
         key: "ends",
@@ -143,6 +147,14 @@ pub fn lines_of(m: &Model, mon: &TopicMonitor, def: &ChartDef) -> Vec<LineDef> {
                 lines.push(LineDef {
                     key: format!("g:{group}"),
                     label: tx.tw("topic-chart.group", &[("group", &group)]),
+                });
+            }
+        }
+        Extra::GroupRates => {
+            for group in &mon.groups {
+                lines.push(LineDef {
+                    key: format!("r:{group}"),
+                    label: tx.tw("topic-chart.group-rate", &[("group", &group)]),
                 });
             }
         }
@@ -192,9 +204,19 @@ pub fn open(m: &mut Model, tab: TopicTab) -> Vec<Effect> {
     }
     let mut mon = TopicMonitor::new(topic.name, tab, kind, topic.dead_letter);
     // What the strip under the list already sampled is not thrown away.
-    if let Some(seen) = m.topics.previews.iter().find(|p| p.name == mon.name) {
+    if let Some(seen) = m
+        .topics
+        .previews
+        .iter()
+        .find(|p| p.name == mon.name && p.kind == mon.kind)
+    {
         mon.series = seen.series.clone();
         mon.groups = seen.groups.clone();
+        mon.last_offsets = seen.last_offsets.clone();
+        // The messages of a stream begin with a reading of their own, to start at the newest record.
+        if tab != TopicTab::Messages {
+            mon.partitions = seen.partitions.clone();
+        }
     }
     m.topics.monitor = Some(mon);
     // The messages of a stream open on its first partition, read from its first record: reading moves nothing.
@@ -310,8 +332,9 @@ pub fn record_partitions(mon: &mut TopicMonitor, partitions: Vec<PartitionInfo>)
 
 /// Keeps a reading of the partitions of a stream as points of its charts: the largest lag and that of the groups
 /// followed (the largest when they first showed up, at most three), the end of each partition that answered and,
-/// from the second reading on, the records appended per second in the partitions that answered both times. A
-/// reading where a partition did not answer is partial: its lag and growth are lower bounds.
+/// from the second reading on, the records appended and those each group processed per second, in the partitions
+/// that answered both times. A reading where a partition did not answer is partial: its lag and flow are lower
+/// bounds.
 pub fn record_stream(mon: &mut TopicMonitor, cap: usize, now: u64, partitions: &[PartitionInfo]) {
     let lags = group_lags(partitions);
     for (group, _) in &lags {
@@ -340,22 +363,45 @@ pub fn record_stream(mon: &mut TopicMonitor, cap: usize, now: u64, partitions: &
     for (partition, end) in &ends {
         put(series, cap, &format!("p:{partition}"), at(*end as f64));
     }
-    if let Some((before, last)) = &mon.last_ends {
-        let elapsed = now.saturating_sub(*before);
-        if elapsed > 0 {
-            let appended: u64 = ends
+    let committed: HashMap<(String, u32), u64> = partitions
+        .iter()
+        .flat_map(|p| {
+            p.groups
                 .iter()
-                .filter_map(|(p, end)| last.get(p).map(|prev| end.saturating_sub(*prev)))
+                .map(|(group, offset, _)| ((group.clone(), p.partition), *offset))
+        })
+        .collect();
+    if let Some(last) = &mon.last_offsets {
+        let elapsed = now.saturating_sub(last.at);
+        if elapsed > 0 {
+            let rate = |records: u64| at(records as f64 * 1000.0 / elapsed as f64);
+            let appended = ends
+                .iter()
+                .filter_map(|(p, end)| last.ends.get(p).map(|prev| end.saturating_sub(*prev)))
                 .sum();
-            put(
-                series,
-                cap,
-                "growth",
-                at(appended as f64 * 1000.0 / elapsed as f64),
-            );
+            put(series, cap, "appended", rate(appended));
+            for group in &mon.groups {
+                // An offset that went back (the group was moved) counts zero, as an end does.
+                let moves: Vec<u64> = committed
+                    .iter()
+                    .filter(|((g, _), _)| g == group)
+                    .filter_map(|(key, offset)| {
+                        last.committed
+                            .get(key)
+                            .map(|prev| offset.saturating_sub(*prev))
+                    })
+                    .collect();
+                if !moves.is_empty() {
+                    put(series, cap, &format!("r:{group}"), rate(moves.iter().sum()));
+                }
+            }
         }
     }
-    mon.last_ends = Some((now, ends));
+    mon.last_offsets = Some(StreamOffsets {
+        at: now,
+        ends,
+        committed,
+    });
 }
 
 /// The groups of a stream with their lag summed over the partitions, largest first (then by name). The total is a

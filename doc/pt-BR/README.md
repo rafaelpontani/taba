@@ -3,7 +3,7 @@ título: Documentação do Taba (pt-BR)
 resumo: Índice da documentação em português, com a ordem de leitura para cada perfil.
 tipo: referência
 status: estável
-verificado-em: 2026-10-14 @ efeb47a
+verificado-em: 2026-12-23
 fontes: [README.md, AGENTS.md, crates/taba-node/src/lib.rs]
 ---
 
@@ -69,6 +69,7 @@ Páginas orientadas a tarefas, as mesmas que abrem as abas do [site](https://raf
 |---|---|
 | [09-topicos.md](09-topicos.md) | Fila, distribuidor, fila volátil, FIFO, dead-letter |
 | [53-streams.md](53-streams.md) | Tópicos do tipo stream: o log particionado e replicado no estilo do Kafka, offsets, grupos de consumidores, réplica por fetch |
+| [55-transacoes.md](55-transacoes.md) | Transações: confirmar e publicar tudo ou nada, pela API, pelos conectores, por Kafka e por AMQP |
 | [10-publicacao.md](10-publicacao.md) | O caminho de uma mensagem publicada |
 | [11-durabilidade.md](11-durabilidade.md) | O que é garantido, o que não é, e em que cenário |
 | [12-entrega.md](12-entrega.md) | Consumo, long polling, invisibilidade, ack, limite de entregas, grupos |

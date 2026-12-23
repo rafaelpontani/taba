@@ -73,6 +73,8 @@ pub struct Attached {
     pub replication: Arc<Replication>,
     /// The background work: moves to the dead-letter to coordinate.
     pub dead_letters: tokio::sync::mpsc::UnboundedReceiver<DeadLetterJob>,
+    /// The background work: messages a transaction held and whose deadline passed, to ask about.
+    pub held: tokio::sync::mpsc::UnboundedReceiver<crate::engine::messages::HeldJob>,
 }
 
 /// Attaches the cluster to the message engine: who the owner is, the dead-letter queue, the signals of
@@ -162,10 +164,12 @@ pub fn attach(
     service.set_replication(replication.clone());
 
     let (dead_letters_tx, dead_letters) = tokio::sync::mpsc::unbounded_channel();
+    let (held_tx, held) = tokio::sync::mpsc::unbounded_channel();
     let ready = signals.ready_sender();
     messages.enable_cluster(ClusterHooks {
         placement: Arc::new(RingPlacement(service.clone())),
         dead_letters: dead_letters_tx,
+        held: held_tx,
         ready: Arc::new(move |topic, has_ready| {
             let _ = ready.send((topic.to_owned(), has_ready));
         }),
@@ -186,6 +190,7 @@ pub fn attach(
     Attached {
         replication,
         dead_letters,
+        held,
     }
 }
 
@@ -560,7 +565,7 @@ fn register_of(request: &Request) -> bool {
             topic,
             id,
             step: Step::Register(register),
-        } if matches!(register.kind, WriteKind::Publish) => (topic, id),
+        } if matches!(register.kind, WriteKind::Publish | WriteKind::Transaction) => (topic, id),
         Request::Visibility {
             topic,
             id,

@@ -3,7 +3,7 @@ title: Taba documentation (en-US)
 summary: Index of the English documentation, with the reading order for each profile.
 type: reference
 status: stable
-verified-on: 2026-10-14 @ efeb47a
+verified-on: 2026-12-23
 sources: [README.md, AGENTS.md, crates/taba-node/src/lib.rs]
 ---
 
@@ -71,6 +71,7 @@ Task-oriented pages, the same that open the tabs of the [site](https://rafaelpon
 |---|---|
 | [09-topics.md](09-topics.md) | Queue, distributor, volatile queue, FIFO, dead-letter |
 | [53-streams.md](53-streams.md) | Stream topics: the partitioned, replicated log in the style of Kafka, offsets, consumer groups, replication by fetch |
+| [55-transactions.md](55-transactions.md) | Transactions: acknowledge and publish all or nothing, by the API, the connectors, Kafka and AMQP |
 | [10-publishing.md](10-publishing.md) | The path of a published message |
 | [11-durability.md](11-durability.md) | What is guaranteed, what is not, and in which scenario |
 | [12-delivery.md](12-delivery.md) | Consumption, long polling, invisibility, ack, delivery limit, groups |

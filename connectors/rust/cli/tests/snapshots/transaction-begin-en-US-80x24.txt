@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
+┌ Transaction 01a2a35e-a375-7b40-a5df-1792065601000 ───────────────────────────┐
+│The transaction is open and empty. Close this window with Esc and use the     │
+│usual keys: what you do waits here.                                           │
+│                                                                              │
+│A transaction does several things together: either all of them happen, or none│
+│does.                                                                         │
+│                                                                              │
+│1. Receive: open a queue (tab 2, x) and read messages with r.                 │
+│2. Decide what to do with each one: a acks, v returns it, D sends it to the   │
+│dead-letter.                                                                  │
+│3. Publish with p, in as many topics as you want: queues, distributors and    │
+│streams.                                                                      │
+│4. T opens this window again, and Enter commits everything at once.           │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ Enter commit  Del take out  e hold 120s more  d discard  Esc keep adding     │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ Esc back  Enter actions  p publish  r read  l language  h help  ⟳ 5s · L en-US

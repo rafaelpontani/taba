@@ -822,3 +822,206 @@ async fn a_direct_reply_reaches_the_channel_that_asked_and_one_without_a_request
         "{queues}"
     );
 }
+
+const SELECT: u16 = 10;
+const COMMIT: u16 = 20;
+const ROLLBACK: u16 = 30;
+
+impl Client {
+    /// A `tx.*` method, and what the server answered.
+    async fn tx(&mut self, channel: u16, method: u16) -> Got {
+        self.send(channel, Writer::method(90, method)).await;
+        self.method().await
+    }
+
+    /// The same, answered with its `-ok`.
+    async fn tx_ok(&mut self, channel: u16, method: u16) {
+        let got = self.tx(channel, method).await;
+        assert_eq!(
+            (got.class, got.method),
+            (90, method + 1),
+            "{:?}",
+            got.text()
+        );
+    }
+
+    async fn ack(&mut self, channel: u16, tag: u64, multiple: bool) {
+        let mut ack = Writer::method(60, 80);
+        ack.longlong(tag).bit(multiple);
+        self.send(channel, ack).await;
+    }
+
+    /// `queue.declare` with flags: durable, exclusive, auto-delete.
+    async fn declare_with(&mut self, queue: &str, durable: bool, auto_delete: bool, args: &Table) {
+        let mut w = Writer::method(50, 10);
+        w.short(0)
+            .shortstr(queue)
+            .bit(false)
+            .bit(durable)
+            .bit(false)
+            .bit(auto_delete)
+            .bit(false)
+            .table(args);
+        self.send(1, w).await;
+        let ok = self.method().await;
+        assert_eq!((ok.class, ok.method), (50, 11), "{:?}", ok.text());
+    }
+}
+
+impl Got {
+    /// The code and the text of a `close`.
+    fn text(&self) -> Option<(u16, String)> {
+        let mut args = self.args();
+        Some((args.short().ok()?, args.shortstr().ok()?))
+    }
+}
+
+async fn transactional(node: &TestNode) -> Client {
+    let mut client = Client::connect(node).await;
+    assert_eq!(client.open("guest", "/").await.method, 41);
+    client.channel(1).await;
+    client.tx_ok(1, SELECT).await;
+    client
+}
+
+/// UC: UC-GTW-063, UC-TRX-025
+#[tokio::test]
+async fn a_channel_with_tx_select_publishes_and_acknowledges_at_the_commit() {
+    let node = amqp_node().await;
+    let mut client = transactional(&node).await;
+    client.declare(1, "in").await;
+    client.declare(1, "out").await;
+    // A queue that lives in memory is part of a transaction as any other.
+    client
+        .declare_with("reply", false, true, &Table::new())
+        .await;
+    let none = Properties::default;
+    client.publish(1, "in", b"order", none()).await;
+    assert!(client.get(1, "in").await.is_none(), "before the commit");
+    client.tx_ok(1, COMMIT).await;
+    let list: Value = node.client_get("/transactions").await.json().await.unwrap();
+    assert_eq!(list["items"][0]["origin"], "amqp");
+
+    // Rolled back: the publications are gone and the message is still this channel's, with the same tag.
+    let (tag, ..) = client.get(1, "in").await.expect("the order");
+    client.publish(1, "out", b"dropped", none()).await;
+    client.ack(1, tag, false).await;
+    client.tx_ok(1, ROLLBACK).await;
+    client.tx_ok(1, COMMIT).await;
+    assert!(client.get(1, "out").await.is_none());
+    assert!(client.get(1, "in").await.is_none(), "not back in its queue");
+
+    client.publish(1, "out", b"\x00\xff", none()).await;
+    client.publish(1, "reply", b"done", none()).await;
+    client.publish(1, "nowhere", b"no such queue", none()).await;
+    client.ack(1, tag, true).await;
+    client.tx_ok(1, COMMIT).await;
+    let (.., body) = client.get(1, "out").await.expect("published");
+    assert_eq!(body, b"\x00\xff");
+    let (reply, .., body) = client.get(1, "reply").await.expect("published");
+    assert_eq!(body, b"done");
+    client.ack(1, reply, false).await;
+    client.tx_ok(1, COMMIT).await;
+
+    // The channel closes: what waited is dropped, what was held goes back, and the order stays consumed.
+    client.publish(1, "in", b"never", none()).await;
+    let mut close = Writer::method(20, 40);
+    close.short(200).shortstr("bye").short(0).short(0);
+    client.send(1, close).await;
+    assert_eq!(client.method().await.method, 41);
+    client.channel(2).await;
+    assert!(client.get(2, "in").await.is_none());
+    let (_, redelivered, _, _) = client.get(2, "out").await.expect("not acknowledged");
+    assert!(redelivered);
+}
+
+/// UC: UC-GTW-063
+#[tokio::test]
+async fn an_acknowledged_message_whose_queue_was_deleted_does_not_fail_the_commit() {
+    let node = amqp_node().await;
+    let mut client = transactional(&node).await;
+    client.declare(1, "gone").await;
+    client.declare(1, "kept").await;
+    let none = Properties::default;
+    client.publish(1, "gone", b"a", none()).await;
+    client.tx_ok(1, COMMIT).await;
+    let (tag, ..) = client.get(1, "gone").await.expect("the message");
+    client.ack(1, tag, false).await;
+    client.publish(1, "gone", b"b", none()).await;
+    client.publish(1, "kept", b"c", none()).await;
+    let mut delete = Writer::method(50, 40);
+    delete
+        .short(0)
+        .shortstr("gone")
+        .bit(false)
+        .bit(false)
+        .bit(false);
+    client.send(1, delete).await;
+    assert_eq!(client.method().await.method, 41);
+    client.tx_ok(1, COMMIT).await;
+    let (.., body) = client.get(1, "kept").await.expect("published");
+    assert_eq!(body, b"c");
+}
+
+/// UC: UC-GTW-064
+#[tokio::test]
+async fn a_transaction_over_the_limits_closes_its_channel_at_the_operation_that_passed() {
+    let node = TestNode::builder()
+        .env("TABA_GATEWAY_AMQP_ENABLED", "true")
+        .env("TABA_GATEWAY_AMQP_PORT", "0")
+        .env("TABA_TRANSACTIONS_MAX_OPERATIONS", "2")
+        .env("TABA_TRANSACTIONS_MAX_BYTES", "10")
+        .start()
+        .await;
+    let mut client = transactional(&node).await;
+    client.declare(1, "q").await;
+    for (bodies, limit) in [
+        (vec![&b"1"[..], b"2", b"3"], "max-operations"),
+        (vec![&b"123456"[..], b"123456"], "max-bytes"),
+    ] {
+        for body in bodies {
+            client.publish(1, "q", body, Properties::default()).await;
+        }
+        let close = client.method().await;
+        assert_eq!((close.class, close.method), (20, 40));
+        let (code, text) = close.text().unwrap();
+        assert_eq!(code, 406);
+        assert!(text.contains(limit), "{text}");
+        client.send(1, Writer::method(20, 41)).await;
+        client.channel(1).await;
+        assert!(client.get(1, "q").await.is_none(), "nothing was published");
+        client.tx_ok(1, SELECT).await;
+    }
+}
+
+/// UC: UC-GTW-064
+#[tokio::test]
+async fn a_channel_is_transactional_or_has_confirms() {
+    let node = amqp_node().await;
+    let mut client = Client::connect(&node).await;
+    client.open("guest", "/").await;
+    for (first, then) in [
+        (None, (90, COMMIT)),
+        (None, (90, ROLLBACK)),
+        (Some((85, 10)), (90, SELECT)),
+        (Some((90, SELECT)), (85, 10)),
+    ] {
+        client.channel(1).await;
+        let frame = |(class, method): (u16, u16)| {
+            let mut w = Writer::method(class, method);
+            if class == 85 {
+                w.bit(false);
+            }
+            w
+        };
+        if let Some(first) = first {
+            client.send(1, frame(first)).await;
+            assert_eq!(client.method().await.method, 11);
+        }
+        client.send(1, frame(then)).await;
+        let close = client.method().await;
+        assert_eq!((close.class, close.method), (20, 40));
+        assert_eq!(close.text().unwrap().0, 406);
+        client.send(1, Writer::method(20, 41)).await;
+    }
+}

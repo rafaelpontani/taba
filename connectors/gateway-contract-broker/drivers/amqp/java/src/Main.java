@@ -647,6 +647,17 @@ public class Main {
             case "txSelect":
                 amqp(() -> channel().txSelect());
                 return result();
+            case "txCommit": {
+                int before = RETURNED.size();
+                amqp(() -> channel().txCommit());
+                Map<String, Object> r = result();
+                r.put("returned", RETURNED.size() > before ? "true" : "false");
+                if (RETURNED.size() > before) r.put("replyCode", RETURNED.get(RETURNED.size() - 1));
+                return r;
+            }
+            case "txRollback":
+                amqp(() -> channel().txRollback());
+                return result();
             case "qos":
                 amqp(() -> {
                     channel().basicQos(Integer.parseInt(p.get("prefetch")), flag(p, "global"));

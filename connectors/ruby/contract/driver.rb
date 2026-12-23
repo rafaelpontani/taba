@@ -181,6 +181,24 @@ OPERATIONS = {
               end
     statuses(results)
   end,
+  # Settles what it consumes from `topic` and publishes `texts` in `to`, all or none. stale=true makes the receipt of the
+  # first message old before the commit; twice=true commits it again, with the same id.
+  'transaction' => lambda do |c, p|
+    tx = c.transaction
+    if p['topic']
+      messages = c.consume(p['topic'], **consume_options(p))
+      action = { 'ack' => :ack, 'release' => :release, 'deadLetter' => :dead_letter }[p['action']]
+      messages.each { |m| tx.public_send(action, p['topic'], m) }
+      if flag(p, 'stale')
+        c.change_visibility(p['topic'], messages[0], 0)
+        c.consume(p['topic'], max_messages: 1, wait_time: 2, visibility_timeout: num(p, 'visibility'))
+      end
+    end
+    (items(p, 'texts') || []).each { |t| tx.publish_text(p['to'], t) }
+    r = tx.commit
+    r = tx.commit if flag(p, 'twice')
+    { 'id' => r.id, 'status' => r.status, 'count' => r.results.size.to_s, 'known' => c.get_transaction(tx.id).status }
+  end,
   'consume' => ->(c, p) { message_fields(c.consume(p['topic'], **consume_options(p))) },
   'ack' => ->(c, p) { c.ack(p['topic'], p['id'], p['receipt']) && {} || {} },
   'changeVisibility' => lambda do |c, p|
@@ -197,6 +215,7 @@ OPERATIONS = {
     begin
       handled = c.consume_with(p['topic'], **consume_options(p)) do |context|
         seen << render(context.message)
+        context.transaction.publish_text(p['publishTo'], render(context.message)) if p['publishTo']
         raise 'the handler failed' if p['mode'] == 'fail'
         context.delete = false if p['mode'] == 'keep'
         sleep p['hold'].to_f if p['mode'] == 'slow'

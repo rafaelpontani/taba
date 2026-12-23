@@ -2563,3 +2563,82 @@ fn topic_partitions_and_reset_offsets_call_the_stream_routes() {
     let out = rig.run(&["topic", "reset-offsets", "events", "--consumer-group", "g"]);
     assert_eq!(out.code, 2);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Transactions
+// ---------------------------------------------------------------------------------------------
+
+/// UC: UC-CLI-060
+#[test]
+fn a_transaction_is_one_call_with_the_acks_and_the_publications() {
+    let rig = Rig::new();
+    let done = r#"{"id":"t","status":"committed","results":[]}"#;
+    rig.mock().reply(200, &[], done);
+    let out = rig.run(&[
+        "transaction",
+        "commit",
+        "--ack",
+        "orders:m1:rt:1",
+        "--release",
+        "orders:m2:rt2",
+        "--dead-letter",
+        "orders:m3:rt3",
+        "--publish",
+        r#"invoices={"n":1}"#,
+        "--publish",
+        "audit=a=b",
+    ]);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(out.out, format!("{}\n", pretty(done)));
+    let seen = rig.seen();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].request.method, "POST");
+    assert_eq!(seen[0].request.target, "/transactions");
+    let sent = String::from_utf8(seen[0].request.body.clone()).unwrap();
+    for part in [
+        r#"{"topic":"orders","id":"m1","receiptToken":"rt:1","action":"ack"}"#,
+        r#"{"topic":"orders","id":"m2","receiptToken":"rt2","action":"release"}"#,
+        r#"{"topic":"orders","id":"m3","receiptToken":"rt3","action":"deadLetter"}"#,
+        r#""topic":"invoices""#,
+        r#""topic":"audit""#,
+        r#""contentType":"text/plain; charset=utf-8""#,
+    ] {
+        assert!(sent.contains(part), "{part} in {sent}");
+    }
+
+    rig.mock().reply(200, &[], done);
+    assert_eq!(rig.run(&["transaction", "get", "t 1"]).code, 0);
+    assert_eq!(rig.seen()[1].request.target, "/transactions/t%201");
+}
+
+/// UC: UC-CLI-060
+#[test]
+fn a_wrong_transaction_is_not_sent_and_one_with_no_known_outcome_says_how_to_ask() {
+    let rig = Rig::new();
+    for args in [
+        &["transaction", "commit"][..],
+        &["transaction", "commit", "--ack", "orders:m1"],
+        &["transaction", "commit", "--publish", "invoices"],
+    ] {
+        assert_eq!(rig.run(args).code, 2, "{args:?}");
+    }
+    assert!(rig.seen().is_empty());
+
+    let commit = ["transaction", "commit", "--ack", "orders:m1:rt"];
+    rig.mock()
+        .reply(409, &[], r#"{"code":"transaction.aborted","message":"m"}"#);
+    let refused = rig.run(&commit);
+    assert_eq!(refused.code, 1);
+    assert!(refused.err.contains("transaction.aborted"));
+    assert!(!refused.err.contains("transaction get"), "{}", refused.err);
+
+    rig.mock()
+        .reply(500, &[], r#"{"code":"internal.error","message":"m"}"#);
+    let unknown = rig.run(&commit);
+    assert_eq!(unknown.code, 1);
+    assert!(
+        unknown.err.contains("taba-cli transaction get "),
+        "{}",
+        unknown.err
+    );
+}

@@ -67,6 +67,7 @@ Uma perda **não** compromete a saúde do nó nem para a sincronização.
 ## Garantias de entrega
 
 - **Pelo menos uma vez** (*at-least-once*): uma mensagem pode ser entregue mais de uma vez (ack que não chega, prazo vencido), mas **não se perde por falta de ack**. Quem consome deve ser **idempotente**.
+- **Processamento com um só efeito dentro do Taba:** confirmar a entrada e publicar a saída vão numa [transação](55-transacoes.md), tudo ou nada, com um só resultado por `id`.
 - **Sem ordem global:** não há ordem por tópico. A **fila FIFO** dá ordem **por grupo** ([09-topicos.md](09-topicos.md)).
 - **Sem duplicata de publicação:** só na fila FIFO, dentro da janela de deduplicação. Nas demais, repetir uma publicação que falhou pode duplicar.
 - **Uma mensagem fica, no máximo, `ttl`:** 14 dias por padrão; vencida, é descartada (e **não** vai para a dead-letter).

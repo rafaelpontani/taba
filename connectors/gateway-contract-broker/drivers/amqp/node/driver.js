@@ -348,17 +348,9 @@ const OPS = {
     }
     return {};
   },
-  async txSelect() {
-    // amqplib has no transactions in its API: the method goes out as the protocol frame tx.select.
-    const ch = await channel();
-    // The promise model has rpc(); the callback form of _rpc is the fallback. Calling _rpc without its callback would
-    // return before the answer and hide the server's reply.
-    const select = 90 * 65536 + 10;
-    const selectOk = 90 * 65536 + 11;
-    await amqpCall(() => (typeof ch.rpc === 'function' ? ch.rpc(select, {}, selectOk)
-      : new Promise((resolve, reject) => ch._rpc(select, {}, selectOk, (err, ok) => (err ? reject(err) : resolve(ok))))));
-    return {};
-  },
+  async txSelect() { return txMethod(10); },
+  async txCommit() { return txMethod(20); },
+  async txRollback() { return txMethod(30); },
   async qos(p) {
     const ch = await channel();
     await amqpCall(() => ch.prefetch(Number(p.prefetch), b(p, 'global')));
@@ -513,6 +505,20 @@ const OPS = {
     return {};
   },
 };
+
+// amqplib has no transactions in its API: the method goes out as the protocol frame (tx is class 90; the answer is the
+// next method id).
+async function txMethod(method) {
+  const ch = await channel();
+  const before = STATE.returned.length;
+  // The promise model has rpc(); the callback form of _rpc is the fallback. Calling _rpc without its callback would
+  // return before the answer and hide the server's reply.
+  const id = 90 * 65536 + method;
+  await amqpCall(() => (typeof ch.rpc === 'function' ? ch.rpc(id, {}, id + 1)
+    : new Promise((resolve, reject) => ch._rpc(id, {}, id + 1, (err, ok) => (err ? reject(err) : resolve(ok))))));
+  if (STATE.returned.length === before) return { returned: 'false' };
+  return { returned: 'true', replyCode: STATE.returned[STATE.returned.length - 1].fields.replyCode };
+}
 
 async function publishOne(exchange, key, body, props, mandatory) {
   const ch = await channel();

@@ -15,7 +15,7 @@ use crate::tui::model::{
 };
 use crate::tui::msg::Msg;
 use crate::tui::prom::Metrics;
-use crate::tui::screens::{cluster, gateways, profiles, tokens, topics};
+use crate::tui::screens::{cluster, gateways, profiles, tokens, topics, transactions};
 
 /// How often each thing is read.
 const ME_EVERY_MS: u64 = 300_000;
@@ -28,6 +28,7 @@ const DRAIN_EVERY_MS: u64 = 2_000;
 const TOKENS_EVERY_MS: u64 = 10_000;
 const TOPICS_EVERY_MS: u64 = 5_000;
 const GATEWAYS_EVERY_MS: u64 = 5_000;
+const TRANSACTIONS_EVERY_MS: u64 = 2_000;
 
 pub fn update(m: &mut Model, msg: Msg) -> Vec<Effect> {
     match msg {
@@ -117,6 +118,7 @@ pub fn scope_of(m: &Model) -> Scope {
         // The charts of the gateways are the same chart view as the cluster's, keys included.
         (Tab::Gateways, _) if m.gateways.charts.is_some() => Scope::Monitor,
         (Tab::Gateways, _) => Scope::Gateways,
+        (Tab::Transactions, _) => Scope::Transactions,
     }
 }
 
@@ -195,12 +197,14 @@ pub fn dispatch(m: &mut Model, action: Action) -> Vec<Effect> {
             open_profiles(m);
             Vec::new()
         }
+        Action::Transaction => transactions::begin_or_review(m),
         other => match m.tab {
             Tab::Cluster => cluster::on_action(m, other),
             Tab::Tokens => tokens::on_action(m, other),
             Tab::Topics => topics::on_action(m, other),
             Tab::Profiles => profiles::on_action(m, other),
             Tab::Gateways => gateways::on_action(m, other),
+            Tab::Transactions => transactions::on_action(m, other),
         },
     }
 }
@@ -222,6 +226,7 @@ fn refresh(m: &mut Model) {
     m.cluster.backup.refresh_now();
     m.cluster.drain.refresh_now();
     m.tokens.list.refresh_now();
+    m.transactions.list.refresh_now();
     m.topics.list.refresh_now();
     m.topics.stats.refresh_now();
     if let Some(mon) = &mut m.topics.monitor {
@@ -381,6 +386,8 @@ fn on_modal_key(m: &mut Model, event: KeyEvent) -> Vec<Effect> {
         },
         Modal::Menu(menu) => crate::tui::menu::key(m, event, menu),
         Modal::Message => topics::messages::detail_key(m, event),
+        Modal::Transaction => transactions::review_key(m, event),
+        Modal::TransactionDetail(_) => transactions::detail_key(m, event),
         Modal::Confirm(confirm) => confirm_key(m, event, confirm),
         Modal::Profiles { selected } => profiles_key(m, event, selected),
         Modal::Editor(mut editor) => {
@@ -432,6 +439,7 @@ fn on_modal_key(m: &mut Model, event: KeyEvent) -> Vec<Effect> {
                         m.topics.filter = value;
                         Vec::new()
                     }
+                    InputPurpose::TransactionFind => transactions::open_detail(m, value, None),
                     InputPurpose::MessageFind => topics::messages::find(m, value),
                     InputPurpose::ExportTopicCsv => {
                         if value.is_empty() {
@@ -547,6 +555,7 @@ fn palette_key(m: &mut Model, event: KeyEvent, query: &mut String, selected: usi
                         Scope::Topics | Scope::Messages => m.tab = Tab::Topics,
                         Scope::Profiles => m.tab = Tab::Profiles,
                         Scope::Gateways => m.tab = Tab::Gateways,
+                        Scope::Transactions => m.tab = Tab::Transactions,
                         Scope::Global => {}
                     }
                 }
@@ -574,6 +583,7 @@ fn confirm_key(m: &mut Model, event: KeyEvent, mut confirm: Confirm) -> Vec<Effe
                 return match (confirm.pending.call(), &confirm.pending) {
                     (Some(call), _) => run(m, call),
                     (None, Pending::RemoveProfile(name)) => profiles::remove(m, name),
+                    (None, Pending::DiscardTransaction) => transactions::discarded(m),
                     (None, _) => Vec::new(),
                 };
             }
@@ -639,10 +649,12 @@ fn on_tick(m: &mut Model, now: u64, wall_ms: i64) -> Vec<Effect> {
         poll_tokens(m, &mut effects);
         poll_topics(m, &mut effects);
         poll_gateways(m, &mut effects);
+        poll_transactions(m, &mut effects);
         poll_topic_monitor(m, &mut effects);
         poll_topic_preview(m, &mut effects);
     }
     poll_drain(m, &mut effects);
+    poll_unfinished(m, &mut effects);
     effects
 }
 
@@ -667,8 +679,9 @@ fn poll_me(m: &mut Model, effects: &mut Vec<Effect>) {
 /// The status of the cluster (root) or the list of nodes (any token): it feeds the status line and the
 /// history. On the Cluster tab it is read often; on the others, only as often as the history samples.
 fn poll_overview(m: &mut Model, effects: &mut Vec<Effect>) {
-    // The Gateways tab lists the same nodes, one row per protocol, so it needs the list read just as often.
-    let lists_nodes = matches!(m.tab, Tab::Cluster | Tab::Gateways);
+    // The Gateways tab lists the same nodes, one row per protocol, so it needs the list read just as often; the
+    // Transactions tab sums the counters of each one.
+    let lists_nodes = matches!(m.tab, Tab::Cluster | Tab::Gateways | Tab::Transactions);
     if m.uses_status() && m.status.due(m.now) {
         let (id, effect) = issue(m, ApiCall::ClusterStatus);
         m.status.in_flight = Some(id);
@@ -688,26 +701,60 @@ fn poll_gateways(m: &mut Model, effects: &mut Vec<Effect>) {
     if m.tab != Tab::Gateways {
         return;
     }
-    let nodes: Vec<String> = m
-        .cluster
-        .nodes
-        .data
-        .as_ref()
-        .map(|nodes| {
-            nodes
-                .items
-                .iter()
-                .filter(|node| node.reachable)
-                .map(|node| node.node_id.clone())
-                .collect()
-        })
-        .unwrap_or_default();
-    for node in nodes {
+    for node in reachable_nodes(m) {
         if !m.gateways.read(&node).due(m.now) {
             continue;
         }
         let (id, effect) = issue(m, ApiCall::Gateways(node.clone()));
         m.gateways.read(&node).in_flight = Some(id);
+        effects.push(effect);
+    }
+}
+
+/// The nodes that answered the last list.
+fn reachable_nodes(m: &Model) -> Vec<String> {
+    let nodes = m.cluster.nodes.data.iter().flat_map(|nodes| &nodes.items);
+    nodes
+        .filter(|node| node.reachable)
+        .map(|node| node.node_id.clone())
+        .collect()
+}
+
+/// The transactions of the cluster and, for the chart, the counters of each node, while the tab is open.
+fn poll_transactions(m: &mut Model, effects: &mut Vec<Effect>) {
+    if m.tab != Tab::Transactions {
+        // Coming back shows the ones of that moment.
+        m.transactions.list.refresh_now();
+        return;
+    }
+    if !m.is_admin() {
+        return;
+    }
+    let list = &m.transactions.list;
+    if list.due(m.now) && (m.transactions.live || list.error.is_some() || list.asked()) {
+        let (id, effect) = issue(m, ApiCall::Transactions);
+        m.transactions.list.in_flight = Some(id);
+        effects.push(effect);
+    }
+    for node in reachable_nodes(m) {
+        let known = m.transactions.nodes.entry(node.clone()).or_default();
+        if !known.feed.due(m.now) {
+            continue;
+        }
+        let (id, effect) = issue(m, ApiCall::NodeMetrics(node.clone()));
+        m.transactions.nodes.entry(node).or_default().feed.in_flight = Some(id);
+        effects.push(effect);
+    }
+}
+
+/// A transaction of this session that was still being applied is asked about until it ends, whatever is on screen.
+fn poll_unfinished(m: &mut Model, effects: &mut Vec<Effect>) {
+    if !m.transactions.watch.due(m.now) {
+        return;
+    }
+    if let Some(id) = transactions::unfinished(m) {
+        let (call, effect) = issue(m, ApiCall::Transaction(id));
+        m.transactions.watch.in_flight = Some(call);
         effects.push(effect);
     }
 }
@@ -748,6 +795,28 @@ fn poll_topics(m: &mut Model, effects: &mut Vec<Effect>) {
     }
 }
 
+/// What feeds the charts of a topic: the numbers of a queue or the partitions of a stream.
+fn reading_of(mon: &crate::tui::model::TopicMonitor) -> Option<ApiCall> {
+    match mon.kind {
+        TopicKind::Queue => Some(ApiCall::TopicDetail(mon.name.clone())),
+        TopicKind::Stream => Some(ApiCall::TopicPartitions(mon.name.clone())),
+        TopicKind::Distributor => None,
+    }
+}
+
+/// The topic waiting for this answer: the open one, or one of the strips under the list.
+fn waiting<'a>(
+    m: &'a mut Model,
+    name: &str,
+    id: u64,
+) -> Option<&'a mut crate::tui::model::TopicMonitor> {
+    m.topics
+        .monitor
+        .iter_mut()
+        .chain(m.topics.previews.iter_mut())
+        .find(|mon| mon.name == name && mon.feed.in_flight == Some(id))
+}
+
 /// One reading of the open topic, every sampling interval, whatever tab is shown: the numbers of a queue, or the
 /// partitions of a stream. A distributor keeps nothing to read.
 fn poll_topic_monitor(m: &mut Model, effects: &mut Vec<Effect>) {
@@ -758,10 +827,8 @@ fn poll_topic_monitor(m: &mut Model, effects: &mut Vec<Effect>) {
     if !mon.feed.due(now) {
         return;
     }
-    let call = match mon.kind {
-        TopicKind::Queue => ApiCall::TopicDetail(mon.name.clone()),
-        TopicKind::Stream => ApiCall::TopicPartitions(mon.name.clone()),
-        TopicKind::Distributor => return,
+    let Some(call) = reading_of(mon) else {
+        return;
     };
     let (id, effect) = issue(m, call);
     if let Some(mon) = &mut m.topics.monitor {
@@ -777,13 +844,13 @@ fn poll_topic_preview(m: &mut Model, effects: &mut Vec<Effect>) {
     }
     topics::preview::prepare(m);
     let now = m.now;
-    let Some(name) = topics::preview::current(m)
+    let Some((name, call)) = topics::preview::current(m)
         .filter(|p| p.feed.due(now))
-        .map(|p| p.name.clone())
+        .and_then(|p| Some((p.name.clone(), reading_of(p)?)))
     else {
         return;
     };
-    let (id, effect) = issue(m, ApiCall::TopicDetail(name.clone()));
+    let (id, effect) = issue(m, call);
     if let Some(preview) = m.topics.previews.iter_mut().find(|p| p.name == name) {
         preview.feed.in_flight = Some(id);
     }
@@ -832,7 +899,7 @@ fn status_every(m: &Model) -> u64 {
 }
 
 fn nodes_every(m: &Model) -> u64 {
-    if matches!(m.tab, Tab::Cluster | Tab::Gateways) {
+    if matches!(m.tab, Tab::Cluster | Tab::Gateways | Tab::Transactions) {
         NODES_EVERY_MS
     } else {
         NODES_BACKGROUND_MS
@@ -849,6 +916,7 @@ fn invalid(what: &str, detail: String) -> Fail {
         request_id: None,
         retry_after: None,
         required: None,
+        detail: None,
     }
 }
 
@@ -908,6 +976,41 @@ fn on_reply(
                 Err(fail) => m.cluster.nodes.fail(now, fail, every),
             }
         }
+        ApiCall::NodeMetrics(node)
+            if m.transactions
+                .nodes
+                .get(&node)
+                .is_some_and(|n| n.feed.in_flight == Some(id)) =>
+        {
+            let (every, cap) = (m.history.interval_ms(), m.history.capacity());
+            match outcome {
+                Ok(text) => {
+                    m.transactions
+                        .sample(&node, &Metrics::parse(&text), now, every, cap);
+                }
+                Err(fail) => {
+                    if let Some(count) = m.transactions.nodes.get_mut(&node) {
+                        count.feed.fail(now, fail, every);
+                    }
+                }
+            }
+        }
+        ApiCall::Transactions => {
+            if m.transactions.list.in_flight != Some(id) {
+                return Vec::new();
+            }
+            match outcome
+                .and_then(|t| api::parse_transactions(&t).map_err(|e| invalid("transactions", e)))
+            {
+                Ok(list) => m.transactions.list.ok(now, list, TRANSACTIONS_EVERY_MS),
+                Err(fail) => m.transactions.list.fail(now, fail, TRANSACTIONS_EVERY_MS),
+            }
+        }
+        ApiCall::Transaction(txn) => {
+            let answer = outcome
+                .and_then(|t| api::parse_transaction(&t).map_err(|e| invalid("transactions", e)));
+            transactions::read(m, id, &txn, answer);
+        }
         ApiCall::NodeMetrics(_) => {
             if m.cluster.metrics.in_flight != Some(id) {
                 return Vec::new();
@@ -959,12 +1062,7 @@ fn on_reply(
         ApiCall::TopicDetail(name) => return on_topic_detail_reply(m, id, &name, outcome),
         ApiCall::TopicPartitions(name) => {
             let (every, cap) = (m.history.interval_ms(), m.history.capacity());
-            let Some(mon) = m
-                .topics
-                .monitor
-                .as_mut()
-                .filter(|mon| mon.name == name && mon.feed.in_flight == Some(id))
-            else {
+            let Some(mon) = waiting(m, &name, id) else {
                 return Vec::new();
             };
             match outcome
@@ -1105,20 +1203,7 @@ fn on_topic_detail_reply(
     outcome: Result<String, Fail>,
 ) -> Vec<Effect> {
     let (now, every, cap) = (m.now, m.history.interval_ms(), m.history.capacity());
-    let open = m
-        .topics
-        .monitor
-        .as_ref()
-        .is_some_and(|mon| mon.name == name && mon.feed.in_flight == Some(id));
-    let target = if open {
-        m.topics.monitor.as_mut()
-    } else {
-        m.topics
-            .previews
-            .iter_mut()
-            .find(|p| p.name == name && p.feed.in_flight == Some(id))
-    };
-    let Some(mon) = target else {
+    let Some(mon) = waiting(m, name, id) else {
         return Vec::new();
     };
     match outcome.and_then(|t| api::parse_topic_sample(&t).map_err(|e| invalid("stats/topics", e)))
@@ -1178,8 +1263,14 @@ fn on_action_reply(m: &mut Model, call: ApiCall, outcome: Result<String, Fail>) 
             {
                 return Vec::new();
             }
+            // A commit that did not go through is told in its own dialog, with what to do.
+            if matches!(call, ApiCall::TransactionCommit(..)) {
+                transactions::refused(m, &fail);
+                return Vec::new();
+            }
             // An acknowledgement that is refused is a line, not a popup: several go together.
             if let ApiCall::Ack(_, id, _) | ApiCall::Visibility(_, id, _, _) = &call {
+                transactions::hold_lost(m, id);
                 topics::messages::refused(m, id, &fail.message);
                 return Vec::new();
             }
@@ -1234,7 +1325,21 @@ fn on_action_reply(m: &mut Model, call: ApiCall, outcome: Result<String, Fail>) 
             return topics::messages::offsets_reset(m, topic, group, &text)
         }
         ApiCall::Ack(_, id, _) => topics::messages::acked(m, id),
-        ApiCall::Visibility(_, id, _, secs) => topics::messages::visibility_changed(m, id, *secs),
+        ApiCall::Visibility(_, id, _, secs) => {
+            transactions::hold_changed(m, id, *secs);
+            topics::messages::visibility_changed(m, id, *secs);
+        }
+        ApiCall::TransactionCommit(..) => match api::parse_transaction(&text) {
+            Ok(outcome) => transactions::committed(m, outcome),
+            // It was accepted, but what became of it was not understood: the same `id` tells.
+            Err(e) => transactions::refused(
+                m,
+                &Fail {
+                    status: 502,
+                    ..invalid("transactions", e)
+                },
+            ),
+        },
         ApiCall::Prune(_) => topics::messages::pruned(m, &text),
         _ => {}
     }

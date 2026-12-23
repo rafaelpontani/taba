@@ -67,6 +67,7 @@ impl Modify for Common {
         (name = "Topics", description = "Queues and distributors."),
         (name = "Messages", description = "Publish, consume, change the invisibility, confirm and prune."),
         (name = "Streams", description = "The partitions, offsets and producers of the `stream` topics."),
+        (name = "Transactions", description = "Settle and publish messages all or nothing."),
         (name = "Tokens", description = "Access tokens. Only with authentication on."),
         (name = "Caller", description = "Who the token is."),
         (name = "Statistics", description = "The numbers of the topics, for the whole cluster."),

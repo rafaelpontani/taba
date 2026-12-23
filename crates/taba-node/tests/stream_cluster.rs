@@ -9,7 +9,7 @@ use std::sync::Arc;
 use common::TestNode;
 use common::cluster::{TestCluster, eventually, wait_joined};
 use serde_json::{Value, json};
-use taba_node::engine::log::Streams;
+use taba_node::engine::log::{Reset, Streams};
 
 async fn create_stream(node: &TestNode, name: &str, partitions: u32) -> reqwest::Response {
     node.client
@@ -18,6 +18,14 @@ async fn create_stream(node: &TestNode, name: &str, partitions: u32) -> reqwest:
         .send()
         .await
         .unwrap()
+}
+
+/// No test here is about a commit that runs out of time, and a machine that stops for half a second must not make one:
+/// a publication is never repeated, since the reads count the records.
+const COMMIT: (&str, &str) = ("TABA_WRITE_COMMIT_TIMEOUT", "5s");
+
+async fn start() -> TestCluster {
+    TestCluster::start_with(3, &[COMMIT]).await
 }
 
 async fn publish(node: &TestNode, topic: &str, query: &str, body: &str) -> Value {
@@ -78,7 +86,7 @@ fn number_of(cluster: &TestCluster, node_id: &str) -> usize {
 /// UC: UC-LOG-028
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_publication_on_any_node_reaches_the_primary_and_every_replica() {
-    let cluster = TestCluster::start(3).await;
+    let cluster = start().await;
     let response = create_stream(cluster.node(1), "events", 3).await;
     assert_eq!(response.status(), 201);
     let id = topic_id(&cluster, "events").await;
@@ -128,7 +136,7 @@ async fn a_publication_on_any_node_reaches_the_primary_and_every_replica() {
 /// UC: UC-LOG-029
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_quorum_publication_answers_only_when_the_quorum_has_the_record() {
-    let cluster = TestCluster::start(3).await;
+    let cluster = start().await;
     assert_eq!(
         create_stream(cluster.node(1), "events", 1).await.status(),
         201
@@ -186,7 +194,7 @@ async fn a_stream_waits_until_every_node_runs_the_version_that_knows_it() {
 /// UC: UC-LOG-031
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_consumer_group_on_any_node_shares_the_partitions() {
-    let cluster = TestCluster::start(3).await;
+    let cluster = start().await;
     assert_eq!(
         create_stream(cluster.node(1), "events", 4).await.status(),
         201
@@ -286,7 +294,7 @@ async fn every_node_reads_everything(
 /// UC: UC-LOG-032
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_node_that_joins_copies_a_partition_before_leading_it() {
-    let mut cluster = TestCluster::start(3).await;
+    let mut cluster = start().await;
     // With 32 partitions the new node leads some of them except about once in 10 000 rings.
     assert_eq!(
         create_stream(cluster.node(1), "events", 32).await.status(),
@@ -319,7 +327,7 @@ async fn a_node_that_joins_copies_a_partition_before_leading_it() {
 /// UC: UC-LOG-033
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_drained_primary_hands_its_partitions_to_the_replicas() {
-    let cluster = TestCluster::start(3).await;
+    let cluster = start().await;
     assert_eq!(
         create_stream(cluster.node(1), "events", 3).await.status(),
         201
@@ -348,7 +356,7 @@ async fn a_drained_primary_hands_its_partitions_to_the_replicas() {
 /// UC: UC-LOG-034
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn when_a_primary_is_excluded_a_replica_takes_over_with_every_confirmed_record() {
-    let cluster = TestCluster::start(3).await;
+    let cluster = start().await;
     common::cluster::settled(&cluster).await;
     assert_eq!(
         create_stream(cluster.node(1), "events", 3).await.status(),
@@ -375,5 +383,60 @@ async fn when_a_primary_is_excluded_a_replica_takes_over_with_every_confirmed_re
         "{\"after\":true}",
     )
     .await;
+    cluster.shutdown().await;
+}
+
+/// The committed offset of a group on the node's copy of partition 0.
+fn group_offset_on(cluster: &TestCluster, number: usize, id: &str, group: &str) -> Option<u64> {
+    streams(cluster, number)
+        .local(id, 0)
+        .and_then(|p| p.group_offset(group))
+}
+
+/// UC: UC-LOG-050
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_groups_offset_is_answered_with_the_quorum_and_survives_its_primary_in_both_directions() {
+    // The node that is cut off has nobody to hand its offsets to when it stops.
+    let cluster = TestCluster::start_with(3, &[COMMIT, ("TABA_DRAIN_TIMEOUT", "1s")]).await;
+    common::cluster::settled(&cluster).await;
+    assert_eq!(
+        create_stream(cluster.node(1), "events", 1).await.status(),
+        201
+    );
+    let id = topic_id(&cluster, "events").await;
+    for n in 0..5 {
+        publish(cluster.node(1), "events", "", &n.to_string()).await;
+    }
+    // Forward, back and forward again: at each answer, `write.quorum` (2 of 3) nodes have the offset.
+    for offset in [5, 1, 3, 2] {
+        let moved = streams(&cluster, 1)
+            .group_reset("events", &id, 0, "billing", Reset::Offset(offset))
+            .await
+            .unwrap();
+        assert_eq!(moved, offset);
+        let holding = (1..=3)
+            .filter(|n| group_offset_on(&cluster, *n, &id, "billing") == Some(offset))
+            .count();
+        assert!(holding >= 2, "only {holding} nodes had offset {offset}");
+    }
+    // The primary goes: whoever takes over goes on from the last offset, also when it went back.
+    let gone = streams(&cluster, 1).primary_of(&id, 0).unwrap();
+    let number = number_of(&cluster, &gone);
+    cluster.network.isolate(&common::cluster::host_of(number));
+    let rest: Vec<usize> = (1..=3).filter(|n| *n != number).collect();
+    eventually("the primary was excluded", || {
+        rest.iter().all(|n| {
+            cluster
+                .table(*n)
+                .is_some_and(|t| t.members.iter().all(|m| m.node_id != gone))
+        })
+    })
+    .await;
+    let one = streams(&cluster, rest[0]);
+    let info = common::cluster::eventually_some("the new primary answers", || async {
+        one.partition_info("events", &id, 0).await.ok()
+    })
+    .await;
+    assert_eq!(info.groups, vec![("billing".to_owned(), 2)]);
     cluster.shutdown().await;
 }

@@ -120,6 +120,7 @@ fn bad_gateway() -> Fail {
         request_id: None,
         retry_after: None,
         required: None,
+        detail: None,
     }
 }
 

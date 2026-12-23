@@ -36,6 +36,10 @@ impl Identity {
         self.allows("consume") && self.reaches(topic)
     }
 
+    pub fn may_publish(&self, topic: &str) -> bool {
+        self.allows("publish") && self.reaches(topic)
+    }
+
     fn from_me(body: &Value) -> Self {
         let list = |key: &str| -> Vec<String> {
             body.get(key)

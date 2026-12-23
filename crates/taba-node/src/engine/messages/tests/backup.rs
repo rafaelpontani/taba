@@ -130,6 +130,7 @@ async fn a_replica_becomes_the_owner_and_adopts_and_the_old_owner_releases() {
     h.messages.enable_cluster(ClusterHooks {
         placement: owners.clone(),
         dead_letters: tx,
+        held: tokio::sync::mpsc::unbounded_channel().0,
         ready: Arc::new(|_, _| {}),
     });
     h.topics.create(queue("orders")).await.unwrap();

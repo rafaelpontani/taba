@@ -3,7 +3,7 @@ título: API de cliente
 resumo: Manual rota a rota da API que as aplicações usam — tópicos, mensagens (publicar, consumir, invisibilidade, ack, prune), tokens, quem é o token, os nós e as estatísticas, e as operações de cluster e de nó para o token raiz — com parâmetros, DTOs, status e exemplos.
 tipo: referência
 status: estável
-verificado-em: 2026-12-10
+verificado-em: 2026-12-23
 fontes: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, crates/taba-node/src/http/tokens, crates/taba-node/src/http/auth, crates/taba-node/src/http/nodes, crates/taba-node/src/http/topic_stats, crates/taba-node/src/core/topic, crates/taba-node/src/core/validation, crates/taba-node/src/core/content]
 ---
 
@@ -30,6 +30,9 @@ fontes: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, c
 | `POST` | `/topics/{topic}/messages/visibility` | `consume` | consumo | `200` `BatchResponse` |
 | `POST` | `/topics/{topic}/messages/dead-letter` | `consume` | consumo | `200` `BatchResponse` |
 | `DELETE` | `/topics/{topic}/messages` | `manage` | admin | `200` `PruneResult` |
+| `POST` | `/transactions` | `consume` e `publish`, conforme o que ela tem | publicação | `200` / `202` `Transaction` |
+| `GET` | `/transactions/{id}` | o token que a mandou, ou `admin` | consumo | `200` `Transaction` |
+| `GET` | `/transactions` | `admin` | ops | `200` `TransactionList` |
 | `POST` `GET` `PATCH` `DELETE` | `/tokens`, `/tokens/{id}` | `admin` (token `admin`: só o raiz) | admin | ver abaixo |
 | `GET` | `/auth/me` | token válido | isento | `200` `Me` |
 | `GET` | `/nodes` | token válido | ops | `200` `Page<Node>` |
@@ -425,6 +428,12 @@ Erros: `403` (`auth.forbidden` com `required: "manage"`, `auth.out-of-scope`), `
 
 ---
 
+## Transações
+
+`POST /transactions` confirma mensagens, publica em filas, filas FIFO, distribuidores e streams e confirma offsets de grupos de consumidores, **tudo ou nada**, numa chamada; `GET /transactions/{id}` responde o que foi feito dela por `transactions.retention`, e `GET /transactions` lista as últimas do cluster ([55](55-transacoes.md#a-lista)). O corpo, as respostas e o que é garantido estão em [55-transacoes.md](55-transacoes.md#uma-só-chamada).
+
+As leituras de um stream aceitam `isolation`: `committed` (o padrão) mostra só o que foi confirmado, `uncommitted` também os registros das transações que estão abertas ou foram abortadas ([55](55-transacoes.md#num-stream)).
+
 ## Tokens
 
 Só existem com a **autenticação ligada** e só aceitam o **token raiz**. Sem autenticação: `404 route.not-found`. Modelo e permissões em [14-seguranca.md](14-seguranca.md).
@@ -505,5 +514,5 @@ Ligar ou matar **processos** não é oferecido: é tarefa do orquestrador (o `dr
 
 - `http/nodes`, `http/topic_stats` (`client_routes`), `http/messages/prune.rs`, `http/topics`, `http/messages`, `http/tokens`, `http/auth`, `core/topic` (definição), `core/validation` (faixas), `core/content` (forma do corpo), `engine/topics`, `engine/messages`.
 - Todos os exemplos acima foram executados contra um nó real; as respostas são cópias.
-- Casos de uso: UC-TOP (prune: 044 a 048; `PUT` e `ifEmpty`: 050 a 058), UC-MSG (publicação e corpo), UC-CNS (consumo), UC-ACK, UC-VIS, UC-AUT (tokens; 037 a 039: `required`, `auth/me`, quem vê o quê), UC-OPS (046 a 051: os nós e as leituras consolidadas; 056: os gateways de um nó), UC-PAG; veja [26a](26a-casos-de-uso-implementados.md). Testes: `tests/topics.rs`, `messages.rs`, `auth.rs`, `definitions.rs`, `nodes_api.rs`, `gateway_sqs.rs`.
+- Casos de uso: UC-TOP (prune: 044 a 048; `PUT` e `ifEmpty`: 050 a 058), UC-MSG (publicação e corpo), UC-CNS (consumo), UC-ACK, UC-VIS, UC-AUT (tokens; 037 a 039: `required`, `auth/me`, quem vê o quê), UC-OPS (046 a 051: os nós e as leituras consolidadas; 056: os gateways de um nó), UC-PAG; veja [26a](26a-casos-de-uso-implementados.md). Testes: `tests/topics.rs`, `messages.rs`, `auth.rs`, `definitions.rs`, `nodes_api.rs`, `gateway_sqs.rs`, `transactions.rs` (UC-TRX).
 - Histórico: `06a-api-cliente.md`.

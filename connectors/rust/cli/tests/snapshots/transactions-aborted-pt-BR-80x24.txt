@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:16 UTC
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways │ 6 Transações
+┌ Transação 0191f3a2-7c1e-7000-8000-0000000000c1 ──────────────────────────────┐
+│✖ abortada                                                                    │
+│Nada aconteceu: nenhuma mensagem foi publicada, e as recebidas continuam nas  │
+│suas filas.                                                                   │
+│                                                                              │
+│Motivo: message.stale-receipt (settle[1]): The receiptToken is not that of    │
+│this message's last delivery.                                                 │
+│Origem: Taba                                                                  │
+│Início (UTC): 15/10/2026 11:59:40                                             │
+│Tópicos: invoices, orders                                                     │
+│Mensagens recebidas (2)                                                       │
+│▶ ack         orders  01a2a35e-1111-7b40-a5df-017920657301                    │
+│  ✖ devolver    orders  01a2a35e-2222-7b40-a5df-017920657302                  │
+│Grupos de consumidores que não foram movidos (1)                              │
+│  billing · clicks → partição 3, offset 12                                    │
+│Publicações que não aconteceram (1)                                           │
+│  publicar    invoices                                                        │
+│                                                                              │
+│Enter ou Esc fecha                                                            │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+ T transação  Enter detalhe  l idioma  h ajuda  q sair           ⟳ 5s · L pt-BR

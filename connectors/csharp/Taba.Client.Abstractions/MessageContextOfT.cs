@@ -10,8 +10,8 @@ namespace Taba
     /// </summary>
     public sealed class MessageContext<T> : MessageContext
     {
-        internal MessageContext(Message message, T body, int leaseSeconds, Func<int, CancellationToken, Task> change, CancellationToken cancellationToken)
-            : base(message, leaseSeconds, change, cancellationToken)
+        internal MessageContext(Message message, T body, int leaseSeconds, Func<int, CancellationToken, Task> change, Func<ITabaTransaction> begin, CancellationToken cancellationToken)
+            : base(message, leaseSeconds, change, begin, cancellationToken)
         {
             Body = body;
         }

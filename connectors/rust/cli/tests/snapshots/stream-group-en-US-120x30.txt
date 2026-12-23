@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ healthy                                                                 12:00:01 UTC
- 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
 Topics › events · Messages
 p0: offsets 0–100 · showing 9–99, newest on top · group billing: committed 93, 7 behind · ← → partition · / go to · f fi
 ┌ Lag of billing ────────┐┌ Records (11) · only user-9 of 100 read · Esc: clear ───────────────────────────────────────┐
@@ -27,4 +27,4 @@ p0: offsets 0–100 · showing 9–99, newest on top · group billing: committed
 │                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  ✔ Filter user-9: 11 found in 100 records read, down to the first one kept. Esc clears the filter.
- Esc clear filter  Space live  / go to  f find  c group  p publish  R move group  l language  h help     ⟳ 5s · L en-US
+ Esc clear filter  Space live  / go to  f find  c group  p publish  T transaction  l language  h help    ⟳ 5s · L en-US

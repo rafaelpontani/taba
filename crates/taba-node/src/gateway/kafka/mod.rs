@@ -29,6 +29,7 @@ use futures_util::future::BoxFuture;
 use tokio::sync::watch;
 
 use crate::engine::log::Streams;
+use crate::engine::txn::Transactions;
 use crate::gateway::amqp::naming;
 use crate::gateway::backend::{Backend, Failure};
 use crate::gateway::connection::{Io, Protocol};
@@ -48,6 +49,7 @@ pub mod error {
     pub const NOT_LEADER_OR_FOLLOWER: i16 = 6;
     pub const REQUEST_TIMED_OUT: i16 = 7;
     pub const MESSAGE_TOO_LARGE: i16 = 10;
+    pub const COORDINATOR_LOAD_IN_PROGRESS: i16 = 14;
     pub const COORDINATOR_NOT_AVAILABLE: i16 = 15;
     pub const INVALID_TOPIC_EXCEPTION: i16 = 17;
     pub const NOT_ENOUGH_REPLICAS: i16 = 19;
@@ -68,11 +70,20 @@ pub mod error {
     pub const INVALID_REQUEST: i16 = 42;
     pub const INVALID_CONFIG: i16 = 40;
     pub const OUT_OF_ORDER_SEQUENCE_NUMBER: i16 = 45;
+    pub const INVALID_PRODUCER_EPOCH: i16 = 47;
+    pub const INVALID_TXN_STATE: i16 = 48;
+    pub const INVALID_PRODUCER_ID_MAPPING: i16 = 49;
+    pub const INVALID_TRANSACTION_TIMEOUT: i16 = 50;
+    pub const CONCURRENT_TRANSACTIONS: i16 = 51;
     pub const TRANSACTIONAL_ID_AUTHORIZATION_FAILED: i16 = 53;
+    pub const OPERATION_NOT_ATTEMPTED: i16 = 55;
     pub const SASL_AUTHENTICATION_FAILED: i16 = 58;
     pub const UNSUPPORTED_COMPRESSION_TYPE: i16 = 76;
     pub const INVALID_RECORD: i16 = 87;
+    pub const UNSTABLE_OFFSET_COMMIT: i16 = 88;
     pub const THROTTLING_QUOTA_EXCEEDED: i16 = 89;
+    pub const PRODUCER_FENCED: i16 = 90;
+    pub const TRANSACTIONAL_ID_NOT_FOUND: i16 = 105;
 }
 
 /// The Kafka error code of a failure of the client API or of the stream engine (doc 39, the table of errors).
@@ -82,6 +93,9 @@ pub fn code_of(status: u16, code: &str, message: &str) -> i16 {
         "topic.already-exists" => error::TOPIC_ALREADY_EXISTS,
         "stream.offset-out-of-range" => error::OFFSET_OUT_OF_RANGE,
         "stream.out-of-order-sequence" => error::OUT_OF_ORDER_SEQUENCE_NUMBER,
+        "stream.producer-fenced" => error::INVALID_PRODUCER_EPOCH,
+        "transaction.invalid-state" => error::INVALID_TXN_STATE,
+        "transaction.not-found" => error::INVALID_PRODUCER_ID_MAPPING,
         "stream.primary-unavailable" => error::NOT_LEADER_OR_FOLLOWER,
         "cluster.quorum-unavailable" | "cluster.commit-timeout" => error::NOT_ENOUGH_REPLICAS,
         "message.too-large" => error::MESSAGE_TOO_LARGE,
@@ -93,7 +107,11 @@ pub fn code_of(status: u16, code: &str, message: &str) -> i16 {
         "validation.not-applicable" if message.contains("compressed") => {
             error::UNSUPPORTED_COMPRESSION_TYPE
         }
-        "validation.not-applicable" if message.contains("transactional") => error::INVALID_RECORD,
+        "validation.not-applicable"
+            if message.contains("transactional") || message.contains("control batch") =>
+        {
+            error::INVALID_RECORD
+        }
         "validation.invalid-body" => error::CORRUPT_MESSAGE,
         "validation.required" if message.contains("compacted") => error::INVALID_RECORD,
         "backup.not-configured" => error::INVALID_CONFIG,
@@ -138,6 +156,7 @@ pub struct Settings {
 pub struct Kafka {
     pub backend: Backend,
     pub streams: Arc<Streams>,
+    pub transactions: Arc<Transactions>,
     pub auth: Arc<Auth>,
     pub settings: Settings,
     pub groups: groups::Members,
@@ -147,12 +166,14 @@ impl Kafka {
     pub fn new(
         backend: Backend,
         streams: Arc<Streams>,
+        transactions: Arc<Transactions>,
         auth: Arc<Auth>,
         settings: Settings,
     ) -> Self {
         Self {
             backend,
             streams,
+            transactions,
             auth,
             settings,
             groups: groups::Members::default(),

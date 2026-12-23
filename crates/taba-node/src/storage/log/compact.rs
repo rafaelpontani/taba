@@ -17,6 +17,7 @@ use std::sync::atomic::Ordering;
 use sha2::{Digest, Sha256};
 
 use super::batch::{self, Batches, Records};
+use super::producers::Aborted;
 use super::segment::{self, Segment, SegmentWriter};
 use super::{LogError, PartitionLog};
 
@@ -71,7 +72,17 @@ struct Pass {
     now_ms: u64,
     retention_ms: u64,
     removed: u64,
+    /// Whether the segment being rewritten changed.
+    changed: bool,
     due: Option<u64>,
+    aborted: Vec<Aborted>,
+}
+
+fn is_aborted(aborted: &[Aborted], header: &batch::BatchHeader) -> bool {
+    header.is_transactional()
+        && aborted
+            .iter()
+            .any(|a| a.covers(header.producer_id, header.base_offset as u64))
 }
 
 impl Pass {
@@ -129,8 +140,9 @@ impl PartitionLog {
         self.lock().meta.compacted
     }
 
-    /// One compaction pass over the closed segments whose records are all before `upto` (the confirmed end). Appends
-    /// and reads go on meanwhile.
+    /// One compaction pass over the closed segments whose records are all before `upto` (the end of the decided ones).
+    /// Appends and reads go on meanwhile. The records of an aborted transaction go, and the ones of a committed one stop
+    /// being of a transaction; the markers stay, for a reader that is between the two.
     pub fn compact(
         &self,
         upto: u64,
@@ -144,7 +156,8 @@ impl PartitionLog {
             return Ok(Compaction::default());
         }
         let from = self.compacted().clamp(start, limit);
-        let (newest, to) = self.newest_offsets(from, limit, rules.max_keys.max(1))?;
+        let aborted = self.aborted_between(start, limit);
+        let (newest, to) = self.newest_offsets(from, limit, rules.max_keys.max(1), &aborted)?;
         let mut pass = Pass {
             newest,
             from,
@@ -152,7 +165,9 @@ impl PartitionLog {
             now_ms,
             retention_ms: rules.tombstone_retention_ms,
             removed: 0,
+            changed: false,
             due: None,
+            aborted,
         };
         let mut rewritten = 0;
         for segment in self.snapshot().iter() {
@@ -169,6 +184,7 @@ impl PartitionLog {
             writer.meta.compacted = compacted;
             writer.meta.write(&self.dir)?;
         }
+        writer.producers.forget_aborted_before(compacted);
         drop(writer);
         Ok(Compaction {
             removed: pass.removed,
@@ -184,6 +200,7 @@ impl PartitionLog {
         from: u64,
         limit: u64,
         max_keys: usize,
+        aborted: &[Aborted],
     ) -> Result<(HashMap<KeyHash, u64>, u64), LogError> {
         let mut newest = HashMap::new();
         let mut offset = from;
@@ -196,6 +213,9 @@ impl PartitionLog {
                 let (header, bytes) = item?;
                 if newest.len() >= max_keys {
                     return Ok((newest, header.base_offset as u64));
+                }
+                if header.is_control() || is_aborted(aborted, &header) {
+                    continue;
                 }
                 for record in Records::of_batch(bytes) {
                     let record = record?;
@@ -215,7 +235,7 @@ impl PartitionLog {
     fn rewrite(&self, segment: &Arc<Segment>, pass: &mut Pass) -> Result<bool, LogError> {
         let size = segment.size();
         let temp: PathBuf = self.dir.join(segment::file_name(segment.base, REWRITE_EXT));
-        let before = pass.removed;
+        pass.changed = false;
         {
             let source = File::open(
                 self.dir
@@ -235,6 +255,22 @@ impl PartitionLog {
                 for item in Batches::new(&buf) {
                     let (header, bytes) = item?;
                     consumed += header.size;
+                    if header.is_control() {
+                        out.write_all(bytes)?;
+                        continue;
+                    }
+                    let decided = header.is_transactional().then(|| {
+                        pass.changed = true;
+                        let keep = !is_aborted(&pass.aborted, &header);
+                        if !keep {
+                            pass.removed += u64::try_from(header.record_count).unwrap_or(0);
+                        }
+                        batch::settled(bytes, &header, keep)
+                    });
+                    let (header, bytes) = match &decided {
+                        Some(plain) => (batch::parse_header(plain)?, plain.as_slice()),
+                        None => (header, bytes),
+                    };
                     let mut removed = 0u64;
                     let changed = batch::retain(bytes, &header, |record| {
                         let offset = header.base_offset as u64 + record.offset_delta as u64;
@@ -249,13 +285,14 @@ impl PartitionLog {
                         None => out.write_all(bytes)?,
                     }
                     pass.removed += removed;
+                    pass.changed |= removed > 0;
                 }
                 buf.drain(..consumed);
             }
             let file = out.into_inner().map_err(io::IntoInnerError::into_error)?;
             file.sync_all()?;
         }
-        if pass.removed == before {
+        if !pass.changed {
             fs::remove_file(&temp)?;
             return Ok(false);
         }

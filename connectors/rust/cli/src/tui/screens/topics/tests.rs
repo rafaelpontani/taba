@@ -330,7 +330,7 @@ fn the_screen_draws_in_both_languages() {
 /// UC: UC-CLI-041
 #[test]
 fn a_stream_is_recognized_with_its_partitions_and_its_limits() {
-    let sim = Sim::on_topics_with(Lang::EnUs, topics_with_stream_json());
+    let mut sim = Sim::on_topics_with(Lang::EnUs, topics_with_stream_json());
     let events = visible(&sim.m)
         .into_iter()
         .find(|t| t.name == "events")
@@ -341,8 +341,10 @@ fn a_stream_is_recognized_with_its_partitions_and_its_limits() {
     assert_eq!(events.max_bytes, Some(10_737_418_240));
     // `/stats/topics` does not describe a stream: no queue numbers.
     assert_eq!(numbers(&sim.m, "events").and_then(|n| n.depth), None);
+    assert!(screen_text(&sim.m, 120, 40).contains("stream"));
+    // Its partitions and limits are in its summary.
+    sim.press('i');
     let screen = screen_text(&sim.m, 120, 40);
-    assert!(screen.contains("stream"), "{screen}");
     assert!(screen.contains("6 partitions"), "{screen}");
     assert!(screen.contains("partition 10.0 GiB"), "{screen}");
     assert!(!screen.contains("deliveries"), "{screen}");
@@ -353,8 +355,6 @@ fn a_stream_is_recognized_with_its_partitions_and_its_limits() {
 fn a_stream_has_no_queue_charts_and_is_not_received_like_a_queue() {
     let mut sim = Sim::on_topics_with(Lang::EnUs, topics_with_stream_json());
     assert_eq!(selected(&sim.m).expect("selected").name, "events");
-    // The strip of queue charts is not sampled for a stream.
-    assert!(crate::tui::screens::topics::preview::current(&sim.m).is_none());
     // Its own charts read its partitions, never the numbers of a queue.
     sim.press('g');
     let mon = sim.m.topics.monitor.as_ref().expect("the charts open");

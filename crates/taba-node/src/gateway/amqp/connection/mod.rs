@@ -40,6 +40,10 @@ use crate::gateway::connection::Io;
 use crate::gateway::connection::auth::{self, Identity};
 use crate::gateway::connection::session::{Deliveries, InFlight, Settle, settle};
 
+mod transaction;
+
+use self::transaction::Transaction;
+
 /// How often the token of an open connection is checked again (a revoked token closes it; RMQ-24).
 const REVALIDATE: Duration = Duration::from_secs(30);
 /// How long the handshake may take.
@@ -527,6 +531,8 @@ async fn read_stream(
 struct Channel {
     deliveries: Deliveries,
     confirm: bool,
+    /// What waits for `tx.commit`, on a channel with `tx.select`.
+    transaction: Option<Transaction>,
     publish_seq: u64,
     prefetch: u16,
     consumers: HashMap<String, Consumer>,
@@ -537,6 +543,14 @@ struct Channel {
     /// The queue behind `amq.rabbitmq.reply-to` on this channel (D357): a server-named volatile queue of the
     /// connection, consumed with automatic acknowledgement.
     reply_queue: Option<String>,
+}
+
+impl Channel {
+    /// What the client received and still holds: the acknowledgements of a transaction only count at its commit.
+    fn unsettled(&self) -> impl Iterator<Item = &InFlight> {
+        let acknowledged = self.transaction.iter().flat_map(Transaction::deliveries);
+        self.deliveries.iter().chain(acknowledged)
+    }
 }
 
 /// The pseudo-queue of direct reply-to, and the prefix of the `reply_to` a request carries (D357).
@@ -967,14 +981,10 @@ impl Conn {
         let mut late = Vec::new();
         let mut items = Vec::new();
         for (id, ch) in &self.channels {
-            if ch
-                .deliveries
-                .oldest()
-                .is_some_and(|t| t.elapsed() > timeout)
-            {
+            if ch.unsettled().any(|d| d.since.elapsed() > timeout) {
                 late.push(*id);
             } else {
-                items.extend(ch.deliveries.iter().filter(|d| !from_stream(d)).cloned());
+                items.extend(ch.unsettled().filter(|d| !from_stream(d)).cloned());
             }
         }
         let vis = self.visibility_secs();
@@ -1191,10 +1201,15 @@ impl Conn {
         for tag in tags {
             self.drop_consumer(ch, &tag);
         }
-        let items = self
+        let items: Vec<InFlight> = self
             .channels
             .get_mut(&ch)
-            .map(|c| c.deliveries.take_all())
+            .map(|c| {
+                let items = c.unsettled().cloned().collect();
+                c.deliveries.take_all();
+                c.transaction = None;
+                items
+            })
             .unwrap_or_default();
         let _ = settle(
             &self.amqp.backend,
@@ -1282,6 +1297,12 @@ impl Conn {
             }
             Method::ChannelFlowOk => {}
             Method::ConfirmSelect { no_wait } => {
+                if self.is_transactional(ch) {
+                    return Err(AmqpError::channel(
+                        code::PRECONDITION_FAILED,
+                        "PRECONDITION_FAILED - cannot switch from tx to confirm mode",
+                    ));
+                }
                 if let Some(c) = self.channels.get_mut(&ch) {
                     c.confirm = true;
                 }
@@ -1478,6 +1499,30 @@ impl Conn {
                     send_method(&mut self.out, ch, out::basic_cancel_ok(&consumer_tag)).await;
                 }
             }
+            Method::TxSelect => self.tx_select(ch).await?,
+            Method::TxCommit => self.tx_commit(ch).await?,
+            Method::TxRollback => self.tx_rollback(ch).await?,
+            Method::BasicAck {
+                delivery_tag,
+                multiple,
+            } if self.is_transactional(ch) => {
+                self.tx_settle(ch, delivery_tag, multiple, None).await?;
+            }
+            Method::BasicReject {
+                delivery_tag,
+                requeue,
+            } if self.is_transactional(ch) => {
+                self.tx_settle(ch, delivery_tag, false, Some(requeue))
+                    .await?;
+            }
+            Method::BasicNack {
+                delivery_tag,
+                multiple,
+                requeue,
+            } if self.is_transactional(ch) => {
+                self.tx_settle(ch, delivery_tag, multiple, Some(requeue))
+                    .await?;
+            }
             Method::BasicAck {
                 delivery_tag,
                 multiple,
@@ -1510,12 +1555,6 @@ impl Conn {
                 if reply {
                     send_method(&mut self.out, ch, Writer::method(60, 111)).await;
                 }
-            }
-            Method::Other { class: 90, .. } => {
-                return Err(AmqpError::connection(
-                    code::NOT_IMPLEMENTED,
-                    "NOT_IMPLEMENTED - transactions are not supported by Taba (doc 39)",
-                ));
             }
             Method::Other { class, method } => {
                 return Err(AmqpError::connection(
@@ -2078,20 +2117,29 @@ impl Conn {
         tag: u64,
         multiple: bool,
     ) -> Result<Vec<InFlight>, AmqpError> {
+        let taken = self.take_numbered(ch, tag, multiple)?;
+        Ok(taken.into_iter().map(|(_, item)| item).collect())
+    }
+
+    /// The deliveries an acknowledgement is about, with their tags.
+    fn take_numbered(
+        &mut self,
+        ch: u16,
+        tag: u64,
+        multiple: bool,
+    ) -> Result<Vec<(u64, InFlight)>, AmqpError> {
         let channel = self
             .channels
             .get_mut(&ch)
             .ok_or_else(|| AmqpError::channel(code::CHANNEL_ERROR, "CHANNEL_ERROR"))?;
         if multiple {
-            if tag == 0 {
-                return Ok(channel.deliveries.take_all());
-            }
-            return Ok(channel.deliveries.take_up_to(tag));
+            let last = if tag == 0 { u64::MAX } else { tag };
+            return Ok(channel.deliveries.take_numbered(last));
         }
         channel
             .deliveries
             .take(tag)
-            .map(|d| vec![d])
+            .map(|d| vec![(tag, d)])
             .ok_or_else(|| {
                 AmqpError::channel(
                     code::PRECONDITION_FAILED,
@@ -2263,28 +2311,11 @@ impl Conn {
             self.exchanges.insert(exchange.clone(), known.clone());
             known
         };
-        if !self.batch.items.is_empty()
-            && (self.batch.exchange != exchange || self.batch.topic != topic)
-        {
-            self.flush_batch();
-        }
-        let seq = match self.channels.get_mut(&ch) {
-            Some(c) if c.confirm => {
-                c.publish_seq += 1;
-                Some(c.publish_seq)
-            }
-            _ => None,
-        };
         let keep = if mandatory { body.clone() } else { Vec::new() };
         let stored = message::to_taba(&properties, body, &exchange, &routing_key);
-        self.batch.bytes += stored.body.len();
-        if self.batch.items.is_empty() {
-            self.batch.exchange = exchange;
-            self.batch.topic = topic;
-        }
-        self.batch.items.push(Queued {
+        let queued = Queued {
             ch,
-            seq,
+            seq: None,
             mandatory,
             out: Outgoing {
                 delay_secs: if delayed {
@@ -2298,7 +2329,28 @@ impl Conn {
             },
             properties,
             body: keep,
-        });
+        };
+        if self.is_transactional(ch) {
+            return self.tx_publish(ch, exchange, topic, queued);
+        }
+        if !self.batch.items.is_empty()
+            && (self.batch.exchange != exchange || self.batch.topic != topic)
+        {
+            self.flush_batch();
+        }
+        let seq = match self.channels.get_mut(&ch) {
+            Some(c) if c.confirm => {
+                c.publish_seq += 1;
+                Some(c.publish_seq)
+            }
+            _ => None,
+        };
+        self.batch.bytes += queued.out.stored.body.len();
+        if self.batch.items.is_empty() {
+            self.batch.exchange = exchange;
+            self.batch.topic = topic;
+        }
+        self.batch.items.push(Queued { seq, ..queued });
         if self.batch.items.len() >= BATCH_MAX || self.batch.bytes >= BATCH_BYTES {
             self.flush_batch();
         }

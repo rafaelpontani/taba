@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:01 UTC
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways │ 6 Transações
+┌ Condições ───────────────────────────────────────────────────────────────────┐
+│✔ saudável                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌ Transação 01a2a35e-a375-7b40-a5df-1792065601000 ─────────────────────────────┐
+│✔ confirmada                                                                  │
+│Tudo aconteceu, junto: as mensagens recebidas tiveram seu destino e as        │
+│publicadas já podem ser lidas.                                                │
+│                                                                              │
+│Origem: você                                                                  │
+│Início (UTC): 15/10/2026 12:00:01                                             │
+│Tópicos: invoices, orders                                                     │
+│Mensagens recebidas (1)                                                       │
+│▶ devolver    orders  01a1-m2  {"order":2,"total":19.9}                       │
+│Para onde foi cada publicação (1)                                             │
+│  invoices → id 01a1-n1  {"invoice":1}                                        │
+│                                                                              │
+│Enter ou Esc fecha                                                            │
+└──────────────────────────────────────────────────────────────────────────────┘
+│        └────────────────││      └─────────────────││      └──────────────────│
+│  -5m 00s           agora││-5m 00s            agora││-5m 00s             agora│
+└─────────────────────────┘└────────────────────────┘└─────────────────────────┘
+ Enter ações  d drenar  u devolver  l idioma  h ajuda  q sair    ⟳ 2s · L pt-BR

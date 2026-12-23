@@ -3,7 +3,7 @@ título: Garantias e como são verificadas
 resumo: As garantias que o Taba declara, escritas de forma que uma máquina consiga checar (I1 a I6 e o risco assumido R1), a rodada de caos que as verifica contra um histórico gravado, quais falhas ela aplica, o que ainda não cobre e como rodar ou varrer sementes.
 tipo: referência
 status: parcial
-verificado-em: 2026-10-29 @ 1f43daf
+verificado-em: 2026-12-23
 fontes: [crates/taba-node/tests/chaos.rs, crates/taba-node/tests/common/history.rs, crates/taba-node/src/cluster/transport/memory/mod.rs, crates/taba-node/tests/common/cluster.rs, .github/workflows/chaos.yml]
 ---
 
@@ -26,6 +26,8 @@ Valem para o cluster padrão (3 nós, `replication.factor=3`, `write.quorum=2`) 
 | **I5** Dead-letter | Uma mensagem só vai para a dead-letter depois de `maxDeliveries` entregas, nunca está nos dois lugares e não é entregue mais que `maxDeliveries` vezes | ✅ |
 | **I6** Perda declarada | Toda perda aparece em `/cluster/message-loss`, nunca em silêncio: uma mensagem confirmada que não foi entregue precisa ter sido declarada | ✅ |
 | **R1** Risco assumido | Uma partição com nós suficientes nos dois lados deixa cada lado excluir o outro e seguir ([07-cluster.md](07-cluster.md), "Risco aceito"): pode haver escritas nos dois lados, duplicadas ou perdidas na junção | ✅ medido por `tests/partition.rs`: partição 2 + 2 de 4 nós, escritas nas duas metades, o reencontro; toda escrita respondida `201` é entregue uma vez (D181). O padrão de `cluster.vote.min-voters` segue em aberto (D182) |
+
+As transações têm garantias próprias ([55-transacoes.md](55-transacoes.md#o-que-é-garantido)): tudo ou nada, um só resultado por `id`, nenhuma segunda entrega de uma mensagem presa, e um leitor de stream que só vê o que foi confirmado.
 
 Três coisas que as garantias não dizem: a entrega é **ao-menos-uma-vez**, então uma mensagem entregue sem ack volta e um ack perdido repete a entrega (isso não viola o I3: o ack não respondeu `204`); depois da parada de todo o cluster, a **reentrega residual** do [07-cluster.md](07-cluster.md) (seção 10.10) é a exceção documentada ao I3; e, com `replication.factor` 1, uma queda do processo logo depois de uma entrega pode perder o contador dessa entrega ([11-durabilidade.md](11-durabilidade.md), "Trade-off aceito na entrega do nó sozinho", D193), a exceção documentada ao limite do I5. A mesma exceção vale para uma fila comum em cluster quando o dono cai alguns milissegundos depois de uma entrega, antes de as cópias saberem dela (o dono entrega sozinho e conta a elas depois, D199; "Trade-off aceito na invisibilidade" em [11-durabilidade.md](11-durabilidade.md)).
 
@@ -84,6 +86,12 @@ TABA_CHAOS_SEEDS=1..200 cargo test --test chaos a_range_of_seeds -- --nocapture
 ```
 
 A segunda forma é a que o `.github/workflows/chaos.yml` roda toda noite (fora dos checks obrigatórios). Uma semente que falha vira um teste próprio em `tests/chaos.rs`, e o bug que ela achou segue o caminho de sempre: um `fix:` com o teste, uma entrada em [36-problemas-conhecidos.md](36-problemas-conhecidos.md) e o candidato validado com `docker/validate.sh`.
+
+## Transações sob caos
+
+O `tests/chaos_transactions.rs` atinge o mesmo cluster com os mesmos tipos de falha enquanto clientes movem mensagens de uma fila para outra fila e para um stream, cada uma numa [transação](55-transacoes.md) que confirma a entrada e publica as duas saídas, repetida com o mesmo `id` até o resultado ser conhecido. No fim, cada entrada confirmada tem **exatamente uma** saída em cada lugar, e uma entrada cuja publicação não teve resposta tem uma nos dois ou em nenhum (UC-TRX-024). A varredura noturna o roda com as mesmas sementes.
+
+A rodada achou um bug antes da primeira versão com transações: os ids de produtor das transações de um mesmo milissegundo tinham 16 bits aleatórios, e dois que se repetiam faziam o stream tomar a segunda publicação pela primeira, já gravada, e uma transação confirmada ficava sem o registro ali. O id agora é todo aleatório (UC-LOG-056).
 
 ## O que a rodada achou
 

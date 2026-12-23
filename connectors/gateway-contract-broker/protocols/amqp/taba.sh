@@ -9,7 +9,7 @@ GW_LANGUAGES=(csharp java rust go python node)
 # The scenario files of a driver run, in order: everything in one run (one prefix, one process).
 GW_REFERENCE_FILES=(reference/queues.scn reference/consume.scn reference/confirms.scn reference/properties.scn
                     reference/fanout.scn reference/routing.scn reference/dead-letter.scn
-                    reference/streams.scn reference/rpc.scn)
+                    reference/streams.scn reference/rpc.scn reference/tx.scn)
 # The reference files that need a RabbitMQ plugin: always on Taba, on the reference only with the plugin
 # (gw_reference_extra_files of reference.sh).
 GW_PLUGIN_FILES=(reference/delayed.scn)

@@ -3,7 +3,7 @@ title: Architecture
 summary: How a Taba node is built inside — layers, direction of dependencies, the three ports, the test boundaries and the module map.
 type: explanation
 status: stable
-verified-on: 2026-12-07
+verified-on: 2026-12-23
 sources: [crates/taba-node/src/lib.rs, crates/taba-node/src/node.rs, crates/taba-node/src/main.rs, crates/taba-node/src/http/mod.rs, crates/taba-node/src/cluster/transport/mod.rs]
 ---
 
@@ -104,16 +104,17 @@ crates/taba-node/src/
   core/              clock content error id pagination ring routing time token topic validation
   secrets/           secrets folder (cluster certificate, root token)
   storage/           db (the `_node.db`) messages (excluded, writer) topics tokens state losses versions synclog
-                     log (segment, batch, compact: the partitions of a stream)
+                     log (segment, batch, compact, producers: the partitions of a stream)
                      backup (store, keys, segment, journal, db: the `_backup.db`)
-  engine/            topics tokens messages (blocks, index, rates, replicas, stats) stream
-                     log (calls, consume, groups, producers, fetcher, takeover, tier, murmur: the stream topics)
+  engine/            topics tokens messages (blocks, held, index, rates, replicas, stats) stream
+                     txn (log, native, open, queues, generations, summary: the coordinator of the transactions, doc 55)
+                     log (calls, consume, groups, internal, transactional, fetcher, takeover, tier, murmur: the stream topics)
   cluster/           backup (upload, evict, definitions, heartbeat, restore, stop, streams, topology)
                      channel drain health members protocol (wire: the protobuf of the calls) recovery
                      replication restore service (batch) state sync tls transport (http, memory)
                      streams upgrade vote volatile
   http/              auth backup client_ip cluster_api common forward messages metrics observe
-                     nodes openapi operations ratelimit streams tokens topic_stats topics
+                     nodes openapi operations ratelimit streams tokens topic_stats topics transactions
   gateway/           backend stats dispatch routing aws (sigv4, auth, credentials, envelope, naming, errors, params, reply, xml, form)
                      sqs (protocol_json, protocol_query, queues, messages, receipt) sns
                      connection (auth, session) amqp (codec, connection, naming, message, resources, check) kafka (codec, apis, connection, groups)

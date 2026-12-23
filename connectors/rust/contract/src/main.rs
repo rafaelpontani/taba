@@ -305,6 +305,7 @@ fn supported(op: &str) -> bool {
             | "publishBytes"
             | "publishBatch"
             | "settleBatch"
+            | "transaction"
             | "consume"
             | "ack"
             | "changeVisibility"
@@ -441,6 +442,48 @@ fn run(op: &str, c: &Client, p: &Fields) -> Result<Fields, Error> {
             .map(|r| batch_fields(&r))
         }
 
+        // Settles what it consumes from `topic` and publishes `texts` in `to`, all or none. stale=true makes the receipt of
+        // the first message old before the commit; twice=true commits it again, with the same id.
+        "transaction" => {
+            let mut tx = c.transaction();
+            if let Some(topic) = p.get("topic") {
+                let messages = c.consume(topic, &consume_options(p))?;
+                for message in &messages {
+                    match get("action").as_str() {
+                        "release" => tx.release(topic, message),
+                        "deadLetter" => tx.dead_letter(topic, message),
+                        _ => tx.ack(topic, message),
+                    };
+                }
+                if flag(p, "stale") == Some(true) && !messages.is_empty() {
+                    c.change_visibility(topic, &messages[0].id, &messages[0].receipt_token, 0)?;
+                    c.consume(
+                        topic,
+                        &ConsumeOptions {
+                            max_messages: Some(1),
+                            wait_time: Some(2),
+                            visibility_timeout: num(p, "visibility"),
+                            ..ConsumeOptions::default()
+                        },
+                    )?;
+                }
+            }
+            for text in items(p, "texts").unwrap_or_default() {
+                tx.publish_text(&get("to"), &text);
+            }
+            let mut result = tx.commit()?;
+            if flag(p, "twice") == Some(true) {
+                result = tx.commit()?;
+            }
+            let known = c.transaction_status(tx.id())?;
+            Ok(fields(&[
+                ("id", result.id),
+                ("status", format!("{:?}", result.status).to_lowercase()),
+                ("count", result.results.len().to_string()),
+                ("known", format!("{:?}", known.status).to_lowercase()),
+            ]))
+        }
+
         "consume" => c
             .consume(&get("topic"), &consume_options(p))
             .map(|m| message_fields(&m)),
@@ -465,6 +508,10 @@ fn run(op: &str, c: &Client, p: &Fields) -> Result<Fields, Error> {
             let hold: f64 = num(p, "hold").unwrap_or(0.0);
             let result = c.consume_with(&get("topic"), &consume_options(p), |delivery| {
                 seen.push(render(delivery.message));
+                if let Some(target) = p.get("publishTo") {
+                    let text = render(delivery.message);
+                    delivery.transaction().publish_text(target, &text);
+                }
                 if mode == "fail" {
                     return Err("the handler failed".into());
                 }

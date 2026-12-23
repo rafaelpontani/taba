@@ -304,6 +304,40 @@ public final class ContractDriver {
                     : c.ackBatch(p.get("topic"), messages));
         });
 
+        // Settles what it consumes from `topic` and publishes `texts` in `to`, all or none. stale=true makes the receipt of
+        // the first message old before the commit; twice=true commits it again, with the same id.
+        ops.put("transaction", (c, p) -> {
+            io.github.rafaelpontani.taba.Transaction tx = c.transaction();
+            String topic = p.get("topic");
+            if (topic != null) {
+                List<io.github.rafaelpontani.taba.Message> messages = c.consume(topic, consumeOptions(p));
+                for (io.github.rafaelpontani.taba.Message message : messages) {
+                    switch (p.get("action")) {
+                        case "release": tx.release(topic, message); break;
+                        case "deadLetter": tx.deadLetter(topic, message); break;
+                        default: tx.ack(topic, message);
+                    }
+                }
+                if (Boolean.TRUE.equals(flag(p, "stale"))) {
+                    c.changeVisibility(topic, messages.get(0), 0);
+                    c.consume(topic, new io.github.rafaelpontani.taba.ConsumeOptions()
+                            .maxMessages(1).waitTime(2).visibilityTimeout(num(p, "visibility")));
+                }
+            }
+            if (p.containsKey("texts")) {
+                for (String text : p.get("texts").split(",")) {
+                    tx.publishText(p.get("to"), text);
+                }
+            }
+            io.github.rafaelpontani.taba.TransactionResult r = tx.commit();
+            if (Boolean.TRUE.equals(flag(p, "twice"))) {
+                r = tx.commit();
+            }
+            return fields("id", r.getId(), "status", r.getStatus().name().toLowerCase(),
+                    "count", String.valueOf(r.getResults().size()),
+                    "known", c.getTransaction(tx.getId()).getStatus().name().toLowerCase());
+        });
+
         ops.put("consume", (c, p) -> messageFields(c.consume(p.get("topic"), consumeOptions(p))));
         ops.put("ack", (c, p) -> {
             c.ack(p.get("topic"), p.get("id"), p.get("receipt"));
@@ -325,6 +359,9 @@ public final class ContractDriver {
             try {
                 handled = c.consume(p.get("topic"), consumeOptions(p), context -> {
                     seen.add(render(context.getMessage()));
+                    if (p.containsKey("publishTo")) {
+                        context.getTransaction().publishText(p.get("publishTo"), render(context.getMessage()));
+                    }
                     if (p.get("mode").equals("fail")) {
                         throw new IllegalStateException("the handler failed");
                     }

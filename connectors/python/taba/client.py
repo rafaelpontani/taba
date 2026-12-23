@@ -21,14 +21,17 @@ from .models import (
     TopicPut,
     TopicRequest,
     TopicUpdate,
+    TransactionResult,
     VisibilityResponse,
     parse_batch_results,
     parse_messages,
     parse_page,
     parse_publish_response,
     parse_topic,
+    parse_transaction,
     parse_visibility_response,
 )
+from .transaction import Transaction
 
 
 def make_config(config: Union[Config, str, None], options: Dict[str, Any]) -> Config:
@@ -198,6 +201,29 @@ class Client:
         """
         return parse_batch_results(self._send(_calls.publish_batch_call(topic, messages), cancel).text)
 
+    # -- transactions --------------------------------------------------------------------------------------
+
+    def transaction(self) -> Transaction:
+        """A transaction to put together in memory and commit; nothing reaches the server before the commit."""
+        return Transaction(self._commit, self._serializer)
+
+    def get_transaction(self, transaction_id: str, *, cancel: Optional[CancelToken] = None) -> TransactionResult:
+        """`GET /transactions/{id}`: what became of a transaction this token sent."""
+        return parse_transaction(self._send(_calls.transaction_call(transaction_id), cancel).text)
+
+    def _commit(self, body: str, cancel: Optional[CancelToken] = None) -> TransactionResult:
+        """The same content with the same `id` is applied once, so also a lost answer is sent again."""
+        attempt = 1
+        while True:
+            try:
+                return parse_transaction(self._send(_calls.commit_call(body), cancel).text)
+            except TabaError as e:
+                lost = e.code in ("client.network", "client.timeout")
+                if not lost or attempt >= max(1, self._config.max_attempts):
+                    raise
+            self._transport.sleep(float(2 ** min(attempt - 1, 6)), cancel)
+            attempt += 1
+
     # -- consuming -----------------------------------------------------------------------------------------
 
     def consume(self, topic: str, *, cancel: Optional[CancelToken] = None, **options: Any) -> List[Message]:
@@ -308,6 +334,7 @@ class Client:
             message,
             options.visibility_timeout or _calls.HANDLER_VISIBILITY_TIMEOUT,
             lambda seconds: self.change_visibility(topic, message, seconds, cancel=cancel),
+            self.transaction,
         )
 
     def _handle(self, topic: str, context: MessageContext, run: Callable[[], None]) -> None:
@@ -319,6 +346,14 @@ class Client:
         finally:
             stop.cancel()
             renewal.join()
+        transaction = context._transaction
+        if transaction is not None:
+            if context.delete:
+                transaction.ack(topic, context.message)
+            if not transaction.is_empty:
+                # Without the token, as the ack: the message was already handled.
+                transaction.commit()
+            return
         if context.delete:
             try:
                 # Without the token: the message was already handled, and acknowledging it must not be cut short.

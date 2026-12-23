@@ -13,14 +13,16 @@ namespace Taba
     public class MessageContext
     {
         private readonly Func<int, CancellationToken, Task> _change;
+        private readonly Func<ITabaTransaction> _begin;
         private int _leaseSeconds;
         private int _lost;
 
-        internal MessageContext(Message message, int leaseSeconds, Func<int, CancellationToken, Task> change, CancellationToken cancellationToken)
+        internal MessageContext(Message message, int leaseSeconds, Func<int, CancellationToken, Task> change, Func<ITabaTransaction> begin, CancellationToken cancellationToken)
         {
             Message = message;
             _leaseSeconds = leaseSeconds;
             _change = change;
+            _begin = begin;
             CancellationToken = cancellationToken;
         }
 
@@ -31,6 +33,19 @@ namespace Taba
         /// <c>false</c> to leave it in the queue: it becomes visible again at the end of the invisibility.
         /// </summary>
         public bool Delete { get; set; } = true;
+
+        /// <summary>
+        /// What the handler publishes with it goes out <b>with the acknowledgement of the message</b>, all or none, once it
+        /// finishes without an exception; with one, nothing of it is sent. With <see cref="Delete"/> in <c>false</c> it goes
+        /// out without the acknowledgement. A handler that never reads it is acknowledged as always.
+        /// </summary>
+        public ITabaTransaction Transaction
+        {
+            get { return StartedTransaction ?? (StartedTransaction = _begin()); }
+        }
+
+        /// <summary>The <see cref="Transaction"/>, or <c>null</c> when the handler did not use it.</summary>
+        internal ITabaTransaction StartedTransaction { get; private set; }
 
         /// <summary>The <c>Consume</c> token, for the handler to pass on to its own calls.</summary>
         public CancellationToken CancellationToken { get; private set; }

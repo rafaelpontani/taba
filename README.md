@@ -23,7 +23,7 @@ Taba is first a **message broker** (queues, FIFO and pub/sub), and it also has *
 - **A queue** does the work around each message in the broker: it records the delivery, waits for the ack, redelivers on the deadline, counts the attempts and moves the message to a dead-letter queue.
 - **A stream** only appends and reads in sequence. A record stays after it is read, each reader keeps its position (an offset), so the history can be read again, by as many consumer groups as needed. Confirming and retrying are the application's job.
 
-Use the streams from the native API, from **Kafka clients** (through the [Kafka gateway](doc/en-US/39-gateway.md#kafka)) or as **RabbitMQ stream queues** over AMQP 0-9-1 ([how](doc/en-US/39-gateway.md#stream-queues)). They are new, with limits: no transactions, no stream processing of their own, and stream operations in only part of the connectors ([the limits](doc/en-US/53-streams.md#limits-and-what-is-not-done-yet)).
+Use the streams from the native API, from **Kafka clients** (through the [Kafka gateway](doc/en-US/39-gateway.md#kafka)) or as **RabbitMQ stream queues** over AMQP 0-9-1 ([how](doc/en-US/39-gateway.md#stream-queues)). They are new, with limits: no stream processing of their own, and stream operations in only part of the connectors ([the limits](doc/en-US/53-streams.md#limits-and-what-is-not-done-yet)).
 
 The [Performance](#performance) numbers are of streams, through the Kafka gateway; queues against RabbitMQ and NATS, and three-node clusters, are in the [benchmark guide](doc/en-US/38-benchmarks.md#results).
 
@@ -49,7 +49,7 @@ Moving to another broker usually means rewriting every producer and every consum
 |---|---|---|
 | **Amazon SQS and SNS**, through the AWS SDK (C#, Java, Python, Node.js, Go, Rust) | `AWS_ENDPOINT_URL_SQS=http://taba:9324` | The endpoint and the access key ([how](#use-the-aws-sdk-without-changing-your-code)) |
 | **RabbitMQ**, through an AMQP 0-9-1 client (`RabbitMQ.Client`, `amqp-client`, `pika`, `amqplib`, `amqp091-go`, `lapin`) | `amqp://any-user:<token>@taba:5672/` | The URI; the password is a Taba token ([how](#use-a-rabbitmq-client-amqp-0-9-1)) |
-| **Kafka**, through its native clients | `bootstrap.servers=taba:9092` | The address, SASL/PLAIN with a Taba token, no transactions ([how](#use-a-kafka-client)) |
+| **Kafka**, through its native clients | `bootstrap.servers=taba:9092` | The address, SASL/PLAIN with a Taba token ([how](#use-a-kafka-client)) |
 | Nothing yet | `http://taba:8080`, or a connector in eight languages | You start with the native API ([how](#try-it-in-a-minute)) |
 
 - **Faster than the broker it replaces.** On the same 4 cores, a RabbitMQ application publishing through the AMQP gateway of Taba reached **21,000 messages per second, 1.5 times RabbitMQ itself** (13,900), with a lower p99 latency at 10,000 per second ([the run](doc/en-US/38-benchmarks.md#through-the-amqp-gateway)).
@@ -97,6 +97,8 @@ The `taba-cli` terminal UI (`taba-cli tui`) on the Compose cluster, under a demo
 | ![Messages of the clicks stream: the partitions with the lag of the analytics group, the records newest first with the time they were published, their key and headers, and pending for what the group has not processed yet](doc/diagrams/img/en-US/tui-stream.png) | ![Partitions of the clicks stream: primary, replicas, first and last offset of each partition, and the total lag and committed offset of each consumer group](doc/diagrams/img/en-US/tui-stream-partitions.png) |
 | **The lag of the consumer groups over time** | **The gateways (SQS, SNS, AMQP, Kafka) of each node** |
 | ![Chart of the lag of the consumer groups of the clicks stream over the last five minutes](doc/diagrams/img/en-US/tui-stream-charts.png) | ![Gateways tab: per node and protocol, the state, the port, the connections, the requests and the errors](doc/diagrams/img/en-US/tui-gateways.png) |
+| **The transactions of the cluster: native, RabbitMQ and Kafka** | **A transaction put together by hand, before the commit** |
+| ![Transactions tab: committed and aborted, the chart per second and the last transactions](doc/diagrams/img/en-US/tui-transactions.png) | ![Review of a transaction: the message to acknowledge and the publications](doc/diagrams/img/en-US/tui-transaction-review.png) |
 
 Everything the interface does can also be done with one-line commands ([doc/en-US/20b-cli-ui.md](doc/en-US/20b-cli-ui.md)).
 
@@ -159,9 +161,9 @@ Systems of the same class, the message brokers (streams are [another job](#queue
 
 **Can my application that uses Amazon SQS or SNS use Taba?** Yes, with the gateway of the node: you change the endpoint of the SDK and keep the code ([how, with examples in six languages](#use-the-aws-sdk-without-changing-your-code)). It covers SQS (standard and FIFO) and SNS topics that publish to those queues; what is not covered is listed there.
 
-**Can my RabbitMQ application use Taba?** Yes, with the AMQP 0-9-1 gateway of the node: you point the connection URI at Taba, with a Taba token as the password, and keep the code ([how, with examples in six languages](#use-a-rabbitmq-client-amqp-0-9-1)). It covers work queues, `direct`, `fanout`, `topic` and `headers` exchanges, publisher confirms, dead-letter and TTL. A Taba queue does not keep the order of a RabbitMQ queue, and priorities and transactions are refused; stream queues are Taba streams of one partition. `taba gateway check-amqp` tells you before you migrate.
+**Can my RabbitMQ application use Taba?** Yes, with the AMQP 0-9-1 gateway of the node: you point the connection URI at Taba, with a Taba token as the password, and keep the code ([how, with examples in six languages](#use-a-rabbitmq-client-amqp-0-9-1)). It covers work queues, `direct`, `fanout`, `topic` and `headers` exchanges, publisher confirms, dead-letter and TTL. A Taba queue does not keep the order of a RabbitMQ queue, and priorities are refused; the transactions of a channel (`tx.select`) work; stream queues are Taba streams of one partition. `taba gateway check-amqp` tells you before you migrate.
 
-**Can my Kafka application use Taba?** Yes, with the Kafka gateway of the node, over the stream topics: you point `bootstrap.servers` at Taba, with a Taba token as the SASL/PLAIN password ([how, with examples](#use-a-kafka-client)). Transactions are refused; what is served is listed in [doc 39](doc/en-US/39-gateway.md#kafka).
+**Can my Kafka application use Taba?** Yes, with the Kafka gateway of the node, over the stream topics: you point `bootstrap.servers` at Taba, with a Taba token as the SASL/PLAIN password ([how, with examples](#use-a-kafka-client)). The transactional producer and `read_committed` work ([doc 55](doc/en-US/55-transactions.md)); what is served is listed in [doc 39](doc/en-US/39-gateway.md#kafka).
 
 **Is it in production?** Yes. Every version is published to Docker Hub, GHCR, crates.io, nuget.org, npm, PyPI, RubyGems, Maven Central, the Go module proxy, the Terraform and OpenTofu registries and GitHub Releases ([official packages](#official-packages)), signed and with provenance ([Verifying a release](#verifying-a-release)).
 
@@ -177,7 +179,7 @@ What limits a Taba cluster is the hardware you give it, not a fixed number:
 What Taba does not do:
 
 - **Not every protocol:** Taba speaks HTTP, **SQS and SNS** ([below](#use-the-aws-sdk-without-changing-your-code)), **AMQP 0-9-1** ([below](#use-a-rabbitmq-client-amqp-0-9-1)) and **Kafka** ([below](#use-a-kafka-client)), each gateway with its limits. MQTT, STOMP, AMQP 1.0 and the RabbitMQ Stream protocol are not served.
-- **Not a stream processing platform:** the streams keep and replay records ([Queues and streams](#queues-and-streams)), but there are no transactions and no processing of the records in the server.
+- **Not a stream processing platform:** the streams keep and replay records ([Queues and streams](#queues-and-streams)), but there is no processing of the records in the server.
 - **Out of scope for now:** a web interface, advanced authentication (OAuth/OIDC) and multi-region.
 - **Still to come:** the PHP connector on Packagist (today its package is attached to each [Release](https://github.com/rafaelpontani/taba/releases)). See the [roadmap](doc/en-US/32-roadmap.md) and the [known issues](doc/en-US/36-known-issues.md).
 
@@ -521,7 +523,7 @@ amqp://any-user:<Taba token>@taba.example.com:5672/
 
 **Limitations** (each refusal is an explicit error that names the argument, never silently ignored; all of them in [doc 39](doc/en-US/39-gateway.md#differences-from-rabbitmq))
 - **A Taba queue does not keep the order of a RabbitMQ queue**: the messages are spread over the cluster. An application that depends on order (one consumer with `prefetch 1` is the usual sign) processes in another order without any error. A FIFO queue keeps the order per group, but cannot be declared through AMQP.
-- Priorities (`x-max-priority`), length limits (`x-max-length`), `x-single-active-consumer`, transactions (`tx.select`), plugin exchange types and `alternate-exchange` are **refused**. [Stream queues](doc/en-US/39-gateway.md#stream-queues) (`x-queue-type: stream`) are served, with one partition and a required prefetch.
+- Priorities (`x-max-priority`), length limits (`x-max-length`), `x-single-active-consumer`, plugin exchange types and `alternate-exchange` are **refused**. [Stream queues](doc/en-US/39-gateway.md#stream-queues) (`x-queue-type: stream`) are served, with one partition and a required prefetch.
 - The dead-letter goes to one queue through the default exchange (`x-dead-letter-exchange: ""`), declared before its source; an expired message is deleted, not dead-lettered. `x-message-ttl` starts at 60 s, and a queue without `x-delivery-limit` takes 1000 deliveries (RabbitMQ 4 takes 20).
 - There are no users and no virtual hosts: the password is a token, with its permissions and topic prefixes, and the only vhost is `/`. Policies are not read: declare the arguments.
 
@@ -645,10 +647,11 @@ sasl.jaas.config=... username="any" password="<Taba token>";
 - **Few resources:** on one node with 4 cores and 3 GB, Taba uses **2.7 times less CPU** than Kafka for close to its throughput, **22 MB of memory at rest against 271 MB**, and a node is ready in **3 s against 19 s** ([Performance](#performance)).
 - **No broker to operate:** no controllers and no partition leaders to move by command. The partitions of a stream are placed on the hash ring like any topic, and the cluster moves them when a node joins or leaves.
 - **Queues and streams in one cluster:** the same tokens, the same `taba-cli`, the same metrics and the same S3 backup for both.
-- **Kafka Connect and Schema Registry:** a Connect cluster in distributed mode and the Confluent Schema Registry run with Taba as their only Kafka ([how it is checked](doc/en-US/39-gateway.md#kafka-connect-and-schema-registry)).
+- **Kafka Connect and Schema Registry:** a Connect cluster in distributed mode and the Confluent Schema Registry run with Taba as their only Kafka ([how it is checked](doc/en-US/39-gateway.md#kafka-connect-schema-registry-and-kafka-streams)).
 
 **Limitations** (all of them in [doc 39](doc/en-US/39-gateway.md#differences-from-kafka))
-- **No transactions:** a `transactional.id` is refused; the idempotent producer works. A compressed batch (gzip, snappy, lz4, zstd) is accepted and stored uncompressed.
+- **Transactions:** the idempotent and the transactional producer work, and a consumer with `isolation.level=read_committed` sees only what was committed ([doc 39](doc/en-US/39-gateway.md#kafka-transactions)).
+- A compressed batch (gzip, snappy, lz4, zstd) is accepted and stored uncompressed.
 - **One broker in the metadata:** every node advertises the address of the load balancer (`gateway.kafka.advertised-address`), and any node serves any partition.
 - **The assignment of a consumer group is Taba's** (partition `p` to member `p % n`): the client's assignor does not choose. The groups of Connect and of the schema registries are led by their member, as in Kafka.
 - `DescribeCluster`, `DeleteRecords` and the ACL and quota APIs are not served; `kafka-consumer-groups.sh` lists and describes the groups, and a topic's configurations are six fields of the stream. A topic is created automatically only with `gateway.kafka.auto-create-topics`.

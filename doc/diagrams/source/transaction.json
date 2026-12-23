@@ -1,0 +1,157 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "The path of a transaction",
+    "output": "doc/diagrams/html/transaction.html",
+    "viewBox": [
+      1080,
+      556
+    ],
+    "column_fit": "spread",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    {
+      "id": "client",
+      "type": "external",
+      "label": "Client",
+      "sublabel": "one call"
+    },
+    {
+      "id": "coord",
+      "type": "security",
+      "label": "Coordinator",
+      "sublabel": "leads the partition of the id"
+    },
+    {
+      "id": "log",
+      "type": "cloud",
+      "label": "taba.transactions",
+      "sublabel": "internal stream, by quorum"
+    },
+    {
+      "id": "owners",
+      "type": "backend",
+      "label": "Owners",
+      "sublabel": "queues and streams"
+    }
+  ],
+  "segments": [
+    {
+      "from": 158,
+      "to": 242,
+      "label": "Hold"
+    },
+    {
+      "from": 250,
+      "to": 306,
+      "label": "Decide"
+    },
+    {
+      "from": 314,
+      "to": 426,
+      "label": "Apply"
+    }
+  ],
+  "messages": [
+    {
+      "id": "post",
+      "from": "client",
+      "to": "coord",
+      "y": 172,
+      "label": "POST /transactions",
+      "variant": "security"
+    },
+    {
+      "id": "hold",
+      "from": "coord",
+      "to": "owners",
+      "y": 200,
+      "label": "holds each message of settle"
+    },
+    {
+      "id": "held",
+      "from": "owners",
+      "to": "coord",
+      "y": 228,
+      "label": "held: nobody else receives it",
+      "variant": "return"
+    },
+    {
+      "id": "decide",
+      "from": "coord",
+      "to": "log",
+      "y": 264,
+      "label": "writes the decision",
+      "variant": "emphasis"
+    },
+    {
+      "id": "quorum",
+      "from": "log",
+      "to": "coord",
+      "y": 292,
+      "label": "in the quorum: committed",
+      "variant": "return"
+    },
+    {
+      "id": "publish",
+      "from": "coord",
+      "to": "owners",
+      "y": 328,
+      "label": "publications"
+    },
+    {
+      "id": "ack",
+      "from": "coord",
+      "to": "owners",
+      "y": 356,
+      "label": "acknowledgements and offsets"
+    },
+    {
+      "id": "done",
+      "from": "coord",
+      "to": "log",
+      "y": 384,
+      "label": "applied",
+      "variant": "dashed"
+    },
+    {
+      "id": "answer",
+      "from": "coord",
+      "to": "client",
+      "y": 412,
+      "label": "200 committed",
+      "variant": "return"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Before the decision",
+      "items": [
+        "An old receipt aborts everything",
+        "The client stops: nothing to clean up",
+        "The held message goes back"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "The decision",
+      "items": [
+        "One record with everything to do",
+        "It is the commit",
+        "One outcome per id"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "The coordinator goes down",
+      "items": [
+        "The next one reads the decision",
+        "Applies what is missing",
+        "Each step is idempotent"
+      ]
+    }
+  ]
+}

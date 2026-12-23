@@ -834,6 +834,26 @@ fn a_stream_in_the_list_shows_its_partitions_and_limits() {
     }
 }
 
+/// UC: UC-CLI-071
+#[test]
+fn the_strip_of_a_stream_has_its_lag_its_flow_and_its_ends() {
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let sim = Sim::on_stream_strip(lang);
+        for (width, height) in [(80, 24), (120, 40)] {
+            let screen = render(&sim.m, width, height);
+            snapshot(
+                &format!("topics-stream-strip-{code}-{width}x{height}"),
+                &screen,
+            );
+        }
+        let wide = render(&sim.m, 120, 40);
+        for key in ["topic-chart.lag", "topic-chart.flow", "topic-chart.ends"] {
+            assert!(wide.contains(&sim.m.tx().t(key)), "{key}: {wide}");
+        }
+    }
+}
+
 /// UC: UC-CLI-043, UC-CLI-044, UC-CLI-047
 #[test]
 fn the_publish_form_of_a_stream_and_a_read_of_a_partition() {
@@ -1219,6 +1239,7 @@ fn the_gateways_tab_in_both_sizes_and_languages() {
             request_id: None,
             retry_after: None,
             required: None,
+            detail: None,
         },
         5_000,
     );
@@ -1287,5 +1308,104 @@ fn the_charts_of_a_stream_lag_growth_and_ends() {
         let wide = render(&sim.m, 120, 30);
         assert!(wide.contains("p5"), "{wide}");
         snapshot(&format!("stream-charts-{code}-120x30"), &wide);
+    }
+}
+
+/// UC: UC-CLI-069
+#[test]
+fn a_transaction_being_put_together_its_review_and_its_end() {
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let shot = |name: &str, sim: &Sim| {
+            snapshot(
+                &format!("transaction-{name}-{code}-80x24"),
+                &render(&sim.m, 80, 24),
+            );
+        };
+        let mut sim = Sim::on_topic_messages(lang);
+        sim.press('T');
+        shot("begin", &sim);
+
+        let mut sim = Sim::with_transaction(lang);
+        shot("messages", &sim);
+        sim.press('p');
+        shot("publish", &sim);
+        sim.code(KeyCode::Esc);
+        sim.press('1');
+        shot("other-tab", &sim);
+        sim.press('T');
+        shot("review", &sim);
+        snapshot(
+            &format!("transaction-review-{code}-120x40"),
+            &render(&sim.m, 120, 40),
+        );
+        sim.press('d');
+        shot("discard", &sim);
+        sim.code(KeyCode::Esc);
+        sim.m.now += 130_000;
+        sim.press('T');
+        shot("hold-over", &sim);
+
+        let call = sim.code(KeyCode::Enter)[0].clone();
+        sim.answer(&call, offline());
+        shot("no-answer", &sim);
+        let call = sim.code(KeyCode::Enter)[0].clone();
+        sim.answer(
+            &call,
+            fail(
+                409,
+                "transaction.aborted",
+                r#"{"code":"transaction.aborted","message":"aborted","details":[{"field":"settle[0]","code":"receipt.invalid","message":"the receipt is no longer valid"}]}"#,
+            ),
+        );
+        shot("aborted", &sim);
+        sim.code(KeyCode::Delete);
+        let call = sim.code(KeyCode::Enter)[0].clone();
+        sim.answer(
+            &call,
+            ok(r#"{"id":"01a2a35e-a375-7b40-a5df-01792065730000","status":"committed","results":[{"topic":"invoices","id":"01a1-n1"}]}"#),
+        );
+        shot("committed", &sim);
+    }
+}
+
+/// UC: UC-CLI-069
+#[test]
+fn the_transactions_tab_in_both_sizes_and_languages() {
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let mut sim = Sim::on_transactions(lang);
+        for (w, h) in SIZES {
+            snapshot(
+                &format!("transactions-{code}-{w}x{h}"),
+                &render(&sim.m, w, h),
+            );
+        }
+        sim.code(KeyCode::Enter);
+        snapshot(
+            &format!("transactions-detail-{code}-80x24"),
+            &render(&sim.m, 80, 24),
+        );
+        // One that was aborted, with what it would have done.
+        sim.code(KeyCode::Esc);
+        sim.press('j');
+        let read = sim.code(KeyCode::Enter)[0].clone();
+        sim.answer(
+            &read,
+            ok(r#"{"id":"01a2a35e-a375-7b40-a5df-01792065730000","status":"aborted","results":[],"reason":{"item":"settle[1]","code":"message.stale-receipt","message":"The receiptToken is not that of this message's last delivery."},"settle":[{"topic":"orders","id":"01a2a35e-1111-7b40-a5df-017920657301","action":"ack"},{"topic":"orders","id":"01a2a35e-2222-7b40-a5df-017920657302","action":"release"}],"publish":[{"topic":"invoices"}],"offsets":[{"topic":"clicks","partition":3,"consumerGroup":"billing","offset":12}]}"#),
+        );
+        for (w, h) in SIZES {
+            snapshot(
+                &format!("transactions-aborted-{code}-{w}x{h}"),
+                &render(&sim.m, w, h),
+            );
+        }
+        // Without `admin`: only the ones of this session, and how to make the first one.
+        let mut sim = Sim::plain_with_nodes(lang);
+        sim.press('6');
+        snapshot(
+            &format!("transactions-plain-{code}-80x24"),
+            &render(&sim.m, 80, 24),
+        );
     }
 }

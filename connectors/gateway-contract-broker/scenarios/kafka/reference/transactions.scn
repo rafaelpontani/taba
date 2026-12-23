@@ -1,0 +1,49 @@
+# Transactions (exactly once): a producer with a transactional.id. `txnBegin` opens the producer of `name` the first time
+# (it initializes the transactional.id, which fences whoever had it before) and begins a transaction. The control record
+# that ends a transaction takes one offset of each partition it wrote to.
+createTopic name={p}-tx partitions=1
+
+# Committed: a read_committed reader gets it, and the end of the partition counts the control record.
+txnBegin name=a id={p}-tx1
+txnProduce name=a topic={p}-tx partition=0 value=c1 => offset=0
+txnProduce name=a topic={p}-tx partition=0 value=c2 => offset=1
+txnCommit name=a
+fetch topic={p}-tx partition=0 offset=0 count=2 isolation=read_committed => values=c1,c2
+listOffset topic={p}-tx partition=0 at=latest => offset=3
+
+# Aborted: only a read_uncommitted reader gets it.
+txnBegin name=a id={p}-tx1
+txnProduce name=a topic={p}-tx partition=0 value=x1 => offset=3
+txnAbort name=a
+# The broker answers the end of a transaction before it writes the control records; the next transaction of the same id waits for
+# them, and a plain producer does not. So what follows is written by another transaction, and its offset is always the same.
+txnBegin name=a id={p}-tx1
+txnProduce name=a topic={p}-tx partition=0 value=after => offset=5
+txnCommit name=a
+fetch topic={p}-tx partition=0 offset=0 count=3 isolation=read_committed => values=c1,c2,after
+fetch topic={p}-tx partition=0 offset=0 count=4 isolation=read_uncommitted => values=c1,c2,x1,after
+
+# Open: a read_committed reader stops before its first record, even for the records that are not of the transaction.
+txnBegin name=a id={p}-tx1
+txnProduce name=a topic={p}-tx partition=0 value=o1 => offset=7
+produce topic={p}-tx partition=0 value=later => offset=8
+fetch topic={p}-tx partition=0 offset=5 count=3 isolation=read_uncommitted => values=after,o1,later
+fetch topic={p}-tx partition=0 offset=5 count=3 isolation=read_committed wait=4000 => values=after
+txnCommit name=a
+fetch topic={p}-tx partition=0 offset=5 count=3 isolation=read_committed => values=after,o1,later
+
+# A second producer with the same transactional.id aborts what the first left open, and the first cannot commit any more.
+txnBegin name=a id={p}-tx1
+txnProduce name=a topic={p}-tx partition=0 value=zombie => offset=10
+txnBegin name=b id={p}-tx1
+txnProduce name=b topic={p}-tx partition=0 value=alive => offset=12
+txnCommit name=a => error=FENCED
+txnCommit name=b
+fetch topic={p}-tx partition=0 offset=10 count=1 isolation=read_committed => values=alive
+
+# A transaction nobody ends is aborted when its transaction.timeout.ms is over, and the readers go on.
+txnBegin name=c id={p}-tx2 timeout=3000
+txnProduce name=c topic={p}-tx partition=0 value=forgotten => offset=14
+produce topic={p}-tx partition=0 value=end => offset=15
+fetch topic={p}-tx partition=0 offset=14 count=1 isolation=read_committed => values=end
+deleteTopic name={p}-tx

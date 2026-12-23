@@ -2,12 +2,13 @@
 //! `POST /topics/{topic}/messages?partition=p&acks=…` with `Content-Type: application/vnd.taba.batch`, every partition at
 //! the same time. The client's `acks` is the stream's: `-1` (all) is `quorum`, `1` is `leader` and `0` is `none`, which
 //! Kafka answers with nothing at all (D299).
+//! The `transactional.id` goes along: the partition checks the first batch of a transaction with its coordinator.
 
 use axum::http::Method;
 
 use super::{Ctx, segment};
 use crate::engine::log::BATCH_MEDIA_TYPE;
-use crate::gateway::backend::Call;
+use crate::gateway::backend::{Call, GatewayCall};
 use crate::gateway::kafka::codec::{Reader, Result, Writer};
 use crate::gateway::kafka::{code_of_failure, error};
 
@@ -54,7 +55,8 @@ pub async fn produce(ctx: &Ctx<'_>, body: &[u8]) -> Result<Option<Vec<u8>>> {
         })?;
         Ok(TopicData { name, partitions })
     })?;
-    let refused = if transactional.is_some() {
+    let transactional = transactional.as_deref();
+    let refused = if transactional.is_some_and(|id| !super::transactions::may_use(ctx, id)) {
         Some(error::TRANSACTIONAL_ID_AUTHORIZATION_FAILED)
     } else if acks_of(acks).is_none() {
         Some(error::INVALID_REQUIRED_ACKS)
@@ -72,7 +74,7 @@ pub async fn produce(ctx: &Ctx<'_>, body: &[u8]) -> Result<Option<Vec<u8>>> {
                     message: None,
                 };
             }
-            produce_partition(ctx, &topic.name, p, acks_name).await
+            produce_partition(ctx, &topic.name, p, acks_name, transactional).await
         });
         (
             topic.name.as_str(),
@@ -107,6 +109,7 @@ async fn produce_partition(
     topic: &str,
     p: &PartitionData<'_>,
     acks: &str,
+    transactional: Option<&str>,
 ) -> Outcome {
     let fail = |error: i16, message: Option<String>| Outcome {
         index: p.index,
@@ -135,7 +138,10 @@ async fn produce_partition(
                 content_type: Some(BATCH_MEDIA_TYPE),
                 accept: None,
                 body: records.to_vec(),
-                wait_ms: None,
+                gateway: transactional.map(|id| GatewayCall {
+                    transactional_id: Some(id.to_owned()),
+                    ..GatewayCall::default()
+                }),
             },
         )
         .await;

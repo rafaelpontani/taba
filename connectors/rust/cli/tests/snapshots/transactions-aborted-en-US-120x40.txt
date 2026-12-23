@@ -1,0 +1,40 @@
+ prod https://taba.example:8080  ✔ healthy                                                                 12:00:16 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
+ Transactions 2,360 committed and 50 aborted since the nodes started
+┌ Transactions per second  ● committed 31.37/s  ◆ aborted 1.96/s ──────────────────────────────────────────────────────┐
+│31.37/s│                                                                                                             ⡸│
+│       │                                                                                                            ⢀⠇│
+│       │                                                                                                            ⡸ │
+│       │                                                                                                           ⢀⠇ │
+│       │                                                                                                           ⡜  │
+│       │                                                                                                          ⢠⠃  │
+│       │                                                                                                          ⡜   │
+│0.00/s │ ┌ Transaction 0191f3a2-7c1e-7000-8000-0000000000c1 ────────────────────────────────────────────────┐     ⠤⠒⠒⠒│
+│       └─│✖ aborted                                                                                         │─────────│
+│ -5m 00s │Nothing happened: no message was published, and the received ones stay in their queues.           │      now│
+└─────────│                                                                                                  │─────────┘
+┌ 1 in pro│Why: message.stale-receipt (settle[1]): The receiptToken is not that of this message's last       │─────────┐
+│Time     │delivery.                                                                                         │         │
+│  11:59:5│From: Taba                                                                                        │         │
+│▶ 11:59:4│Started (UTC): 2026-10-15 11:59:40                                                                │         │
+│  11:59:3│Topics: invoices, orders                                                                          │         │
+│  11:59:2│Received messages (2)                                                                             │         │
+│         │▶ ack         orders  01a2a35e-1111-7b40-a5df-017920657301                                        │         │
+│         │  ✖ return      orders  01a2a35e-2222-7b40-a5df-017920657302                                      │         │
+│         │Consumer groups that did not move (1)                                                             │         │
+│         │  billing · clicks → partition 3, offset 12                                                       │         │
+│         │Publications that did not happen (1)                                                              │         │
+│         │  publish     invoices                                                                            │         │
+│         │                                                                                                  │         │
+│         │Enter or Esc closes                                                                               │         │
+│         └──────────────────────────────────────────────────────────────────────────────────────────────────┘         │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+ T transaction  Enter detail  Space live  / by id  r refresh  l language  h help  q quit                 ⟳ 5s · L en-US

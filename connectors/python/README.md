@@ -58,6 +58,22 @@ pip install "git+https://github.com/rafaelpontani/taba.git@release#subdirectory=
 
 Many messages in one request, next to the single calls (optional): `publish_batch(topic, [BatchMessage(body, content_type=...)])`, `ack_batch(topic, messages)` and `change_visibility_batch(topic, messages, seconds)` (also on `AsyncClient`) return one `BatchResult` per item (`ok`, `status`, `id`, `error_code`). Each item is answered as its single call, in order, and an item that failed comes back with its `status` and error code instead of throwing. The bodies go in base64, so any type fits. Details: [Messages in batch](https://github.com/rafaelpontani/taba/blob/main/doc/en-US/16-client-api.md#messages-in-batch-post-messagesbatch-ack-and-visibility).
 
+## Transactions
+
+Acknowledge a message and publish what its processing produced, **all or none**. In a handler, what goes in the transaction of the context goes out with the acknowledgement of the message; if the handler fails, nothing is published and the message comes back.
+
+```python
+def handle(context):
+    context.transaction.publish_json("invoices", invoice(context.message))
+
+client.consume_with("orders", handle, wait_time=20)
+
+# Outside a handler
+result = client.transaction().ack("orders", message).publish_json("invoices", {"total": 10}).commit()
+```
+
+A transaction is an object in memory until the commit, which is one request and is repeated by itself with the same `id` when the answer is lost: committing again is safe. The status `committing` is not an error: it is committed and still being applied. `AsyncClient` has the same, with `await` on the commit. It needs a server with transactions (every node updated). Details: [Transactions](https://github.com/rafaelpontani/taba/blob/main/doc/en-US/55-transactions.md).
+
 ## Configuration
 
 `Client(Config(...))`, or `Client(base_url, **options)` with the same fields. The client does not read environment variables: `TABA_*` belongs to the server.

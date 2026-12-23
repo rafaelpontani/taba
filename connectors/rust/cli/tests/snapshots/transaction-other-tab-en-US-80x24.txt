@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
+ ◆ Transaction open  T review  held 120s  1 to ack · 1 to return · 1 to publish
+┌ Conditions ──────────────────────────────────────────────────────────────────┐
+│✔ healthy                                                                     │
+└──────────────────────────────────────────────────────────────────────────────┘
+Members: active 3 · ✔ quorum · table v 7 · syncing blocks 0
+┌ 3 nodes ─────────────────────────────────────────────────────────────────────┐
+│Node           State      Drain     Memory         Msgs mem/disk   Sync  Req  │
+│▶ 01a1…000001  active     active    ██████░░  75%  1,200/340,000   0     3    │
+│  01a1…000002  active     active    ██░░░░░░  20%  1,200/340,000   0     3    │
+│  01a1…000003  active     active    █░░░░░░░   9%  1,200/340,000   0     3    │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌ Memory · 768.0 MiB ─────┐┌ Messages in memory · 1,┐┌ Requests in flight · 3 ─┐
+│844.8 Mi│                ││1,320 │                 ││3     │                  │
+│        │                ││      │                 ││      │                  │
+│        │                ││      │                 ││      │                  │
+│768.0 Mi│               ⠈││1,200 │                ⠈││3     │                 ⠈│
+│        │                ││      │                 ││      │                  │
+│691.2 Mi│                ││1,080 │                 ││3     │                  │
+│        └────────────────││      └─────────────────││      └──────────────────│
+│  -5m 00s             now││-5m 00s              now││-5m 00s               now│
+└─────────────────────────┘└────────────────────────┘└─────────────────────────┘
+ Enter actions  d drain  u return  l language  h help  q quit    ⟳ 2s · L en-US

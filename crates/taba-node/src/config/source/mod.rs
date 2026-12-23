@@ -111,7 +111,6 @@ impl Source {
     }
 
     /// `true` if the user set the key (file or environment), not the default.
-    #[cfg(test)]
     pub fn is_set(&self, key: &str) -> bool {
         self.explicit.contains_key(key)
     }

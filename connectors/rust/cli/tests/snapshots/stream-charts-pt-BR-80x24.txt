@@ -1,9 +1,9 @@
  prod https://taba.example:8080  ✔ saudável                        12:00:07 UTC
- 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways │ 6 Transações
 Tópicos › events · Gráficos
 ┌ Gráficos ────────────────┐┌ Atraso dos grupos  ● maior 72  ◆ late 60  ▲ billi┐
 │▶ Atraso dos grupos     72││79    │                                           │
-│  Crescimento por  205,9/s││      │                                          ⢰│
+│  Fluxo por segund 205,9/s││      │                                          ⢰│
 │  Fim de cada partição 900││      │                                          ⢸│
 │                          ││      │                                          ⢸│
 │                          ││      │                                          ⡇│

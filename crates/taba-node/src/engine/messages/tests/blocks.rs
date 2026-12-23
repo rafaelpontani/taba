@@ -31,6 +31,7 @@ fn clustered(env: &[(&str, &str)]) -> (Harness, Arc<Responsible>) {
     h.messages.enable_cluster(ClusterHooks {
         placement: placement.clone(),
         dead_letters: tx,
+        held: tokio::sync::mpsc::unbounded_channel().0,
         ready: Arc::new(|_, _| {}),
     });
     (h, placement)

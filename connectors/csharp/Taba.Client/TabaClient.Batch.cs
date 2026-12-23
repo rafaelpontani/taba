@@ -31,11 +31,8 @@ namespace Taba
                 {
                     json.Append(',');
                 }
-                json.Append("{\"body\":\"").Append(Convert.ToBase64String(message.Body)).Append("\",\"bodyEncoding\":\"base64\"");
-                AppendField(json, "contentType", message.ContentType);
-                AppendField(json, "groupId", message.GroupId);
-                AppendField(json, "deduplicationId", message.DeduplicationId);
-                json.Append('}');
+                json.Append('{');
+                AppendMessage(json, message);
             }
             var call = new ApiCall(HttpMethod.Post, "/topics/" + Segment(topic) + "/messages/batch")
                 .Json(json.Append("]}").ToString());

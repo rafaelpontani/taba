@@ -147,11 +147,19 @@ fn truncated_or_malformed_input_is_an_error_and_never_a_panic() {
     w.table(&deep);
     assert!(Reader::new(&w.buf).table().is_err());
     assert!(Method::decode(&[0, 60]).is_err());
+    let tx = [
+        (10, Method::TxSelect),
+        (20, Method::TxCommit),
+        (30, Method::TxRollback),
+    ];
+    for (method, expected) in tx {
+        assert_eq!(Method::decode(&[0, 90, 0, method]).unwrap(), expected);
+    }
     assert_eq!(
-        Method::decode(&[0, 90, 0, 10]).unwrap(),
+        Method::decode(&[0, 90, 0, 99]).unwrap(),
         Method::Other {
             class: 90,
-            method: 10
+            method: 99
         }
     );
 }

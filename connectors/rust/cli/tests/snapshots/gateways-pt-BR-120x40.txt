@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ saudável                                                                12:00:02 UTC
- 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways │ 6 Transações
 ┌ 8 linhas ────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │Nó             Protocolo Estado    Porta  Conex.   Req       Erros                                                    │
 │▶ 01a1…000001  SQS       ligado    9324   0        340       2                                                        │

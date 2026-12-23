@@ -101,7 +101,7 @@ public class TabaClient implements AutoCloseable {
         return transport.send(call);
     }
 
-    private <T> CompletableFuture<T> async(Callable<T> work) {
+    <T> CompletableFuture<T> async(Callable<T> work) {
         CompletableFuture<T> future = new CompletableFuture<>();
         Future<?> task = submit(() -> {
             try {
@@ -313,17 +313,20 @@ public class TabaClient implements AutoCloseable {
      * {@link #publish(String, byte[], PublishOptions)} with the bytes.
      */
     public PublishResponse publishJson(String topic, Object value) {
+        return publishRawJson(topic, serialize(value));
+    }
+
+    /** The JSON of the value, by the serializer of the configuration. */
+    String serialize(Object value) {
         if (value == null) {
             throw new NullPointerException("value");
         }
         TabaJsonSerializer serializer = serializer();
-        String json;
         try {
-            json = serializer.serialize(value);
+            return serializer.serialize(value);
         } catch (Exception e) {
             throw TabaException.client("client.invalid-request", "cannot serialize the value: " + e.getMessage(), e);
         }
-        return publishRawJson(topic, json);
     }
 
     public CompletableFuture<PublishResponse> publishJsonAsync(String topic, Object value) {
@@ -374,6 +377,43 @@ public class TabaClient implements AutoCloseable {
 
     public CompletableFuture<List<BatchResult>> publishBatchAsync(String topic, List<BatchMessage> messages) {
         return async(() -> publishBatch(topic, messages));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Transactions
+    // -----------------------------------------------------------------------------------------
+
+    /** A transaction to put together in memory and commit (doc 55); nothing reaches the server before the commit. */
+    public Transaction transaction() {
+        return new Transaction(this);
+    }
+
+    /** {@code GET /transactions/{id}}: what became of a transaction this token sent. */
+    public TransactionResult getTransaction(String id) {
+        return ModelParser.parseTransaction(send(new ApiCall("GET", "/transactions/" + segment(id))).text());
+    }
+
+    /** The same content with the same id is applied once, so also a lost answer is sent again. */
+    TransactionResult commitTransaction(String json) {
+        int max = Math.max(1, config.getMaxAttempts());
+        for (int attempt = 1; ; attempt++) {
+            ApiCall call = new ApiCall("POST", "/transactions").json(json);
+            call.retryGateway = true;
+            try {
+                return ModelParser.parseTransaction(send(call).text());
+            } catch (TabaException e) {
+                boolean lost = "client.network".equals(e.getCode()) || "client.timeout".equals(e.getCode());
+                if (!lost || attempt >= max) {
+                    throw e;
+                }
+            }
+            try {
+                transport.sleep(Duration.ofSeconds(1L << Math.min(attempt - 1, 6)));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new CancellationException("the call was cancelled");
+            }
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -553,7 +593,7 @@ public class TabaClient implements AutoCloseable {
         int handled = 0;
         for (Message message : consume(topic, o)) {
             MessageContext context = new MessageContext(
-                    message, o.getVisibilityTimeout(), seconds -> changeVisibility(topic, message, seconds));
+                    message, o.getVisibilityTimeout(), seconds -> changeVisibility(topic, message, seconds), this::transaction);
             handle(topic, context, () -> handler.accept(context));
             handled++;
         }
@@ -588,7 +628,7 @@ public class TabaClient implements AutoCloseable {
                         e);
             }
             TypedMessageContext<T> context = new TypedMessageContext<>(
-                    message, body, o.getVisibilityTimeout(), seconds -> changeVisibility(topic, message, seconds));
+                    message, body, o.getVisibilityTimeout(), seconds -> changeVisibility(topic, message, seconds), this::transaction);
             handle(topic, context, () -> handler.accept(context));
             handled++;
         }
@@ -626,6 +666,16 @@ public class TabaClient implements AutoCloseable {
             if (interrupted) {
                 Thread.currentThread().interrupt();
             }
+        }
+        Transaction transaction = context.startedTransaction();
+        if (transaction != null) {
+            if (context.isDelete()) {
+                transaction.ack(topic, context.getMessage());
+            }
+            if (!transaction.isEmpty()) {
+                transaction.commit();
+            }
+            return;
         }
         if (context.isDelete()) {
             try {
