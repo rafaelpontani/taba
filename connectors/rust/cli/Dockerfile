@@ -42,7 +42,7 @@ RUN triple="$(uname -m)-unknown-linux-musl" \
  && cargo build --release --locked -p taba-cli --target "$triple" \
  && cp "target/$triple/release/taba-cli" /taba-cli
 
-FROM alpine:3@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 RUN apk add --no-cache ca-certificates \
  && adduser -D -u 10001 taba
 COPY --from=build /taba-cli /usr/local/bin/taba-cli
