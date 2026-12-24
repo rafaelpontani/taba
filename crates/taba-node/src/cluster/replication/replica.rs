@@ -309,7 +309,7 @@ fn visibility_work(
         ),
         VisibilityKind::Hold => (VisibilityCheck::Hold, Action::Hold(token)),
         VisibilityKind::Unhold => (
-            VisibilityCheck::Receipt,
+            VisibilityCheck::Settle,
             Action::Unhold {
                 token,
                 until_ms: (until_ms > 0).then_some(until_ms),
@@ -610,7 +610,7 @@ impl Replica {
                 check: if request.discard {
                     Check::DecidedAck
                 } else {
-                    Check::Visibility(VisibilityCheck::Receipt, request.receipt_token)
+                    Check::Visibility(VisibilityCheck::Settle, request.receipt_token)
                 },
                 action: Action::Ack,
                 topic,
@@ -1140,12 +1140,12 @@ impl Replica {
                         return self.messages.check_visibility(
                             &t,
                             &i,
-                            VisibilityCheck::Receipt,
+                            VisibilityCheck::Settle,
                             &token,
                         );
                     }
                     self.blocking(move |messages, _| {
-                        messages.check_visibility(&t, &i, VisibilityCheck::Receipt, &token)
+                        messages.check_visibility(&t, &i, VisibilityCheck::Settle, &token)
                     })
                     .await
                 };

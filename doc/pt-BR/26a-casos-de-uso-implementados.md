@@ -1524,6 +1524,14 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Testes:**
   - `tests/messages_batch.rs::a_batch_of_acks_removes_each_message_and_a_stale_or_unknown_item_fails_alone`
 
+### UC-ACK-015
+
+**Caso:** O commit de um ack chega a uma cópia e não ao dono, e o nó que o coordenava se perde; a mensagem recebe ack de novo, ou é consumida por uma transação, só com esses dois nós de pé  
+**Então:** a cópia que já consumiu a mensagem concorda, o quórum fecha e a mensagem sai do dono ([12-entrega.md](12-entrega.md))  
+**Nível:** C  
+**Testes:**
+  - `tests/transactions_cluster.rs::an_ack_that_reached_one_copy_before_its_coordinator_was_lost_does_not_hold_the_message_forever`
+
 ---
 
 
@@ -12473,9 +12481,10 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 ### UC-LOG-034
 
 **Caso:** Quando um primário é excluído, uma réplica toma posse com todo registro confirmado e a escrita continua  
-**Nível:** C  
+**Nível:** U, C  
 **Testes:**
   - `tests/stream_cluster.rs::when_a_primary_is_excluded_a_replica_takes_over_with_every_confirmed_record`
+  - `src/cluster/streams/tests.rs::a_node_that_was_just_excluded_tells_its_clients_to_try_again`
 
 ### UC-LOG-035
 
@@ -12738,6 +12747,7 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Nível:** C  
 **Testes:**
   - `tests/transactions_cluster.rs::a_decided_transaction_is_applied_by_the_next_coordinator`
+  - `tests/transactions_cluster.rs::an_ack_that_reached_one_copy_before_its_coordinator_was_lost_does_not_hold_the_message_forever`
 
 ### UC-TRX-013
 

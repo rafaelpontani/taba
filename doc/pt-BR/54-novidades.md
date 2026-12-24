@@ -28,6 +28,7 @@ _Nada ainda._
 - **Veja e experimente numa tela.** Na interface em tela cheia do `taba-cli`, `T` começa uma transação e as teclas de sempre a preenchem: nada acontece até você confirmar, e então tudo acontece. Uma aba mostra as últimas transações do cluster, nativas, do RabbitMQ e do Kafka, com o fim que cada uma teve, e abre cada uma para mostrar as suas mensagens e, se foi abortada, qual delas não passou ([20b-cli-ui.md](20b-cli-ui.md#transações)).
 - **Streams com gráficos como as filas.** Na lista de tópicos do `taba-cli`, um stream agora também tem os seus gráficos sob a tabela: o atraso dos grupos, o que entra e o que cada grupo processa por segundo, e o fim das partições ([20b-cli-ui.md](20b-cli-ui.md#gráficos-de-um-stream)).
 - **Offsets que não voltam.** O offset confirmado de um grupo de consumidores é confirmado pelo quórum: a queda de um nó não faz mais um grupo reler o que já tinha confirmado ([53-streams.md](53-streams.md#grupos-de-consumidores)).
+- **Um ack que nunca fica preso.** Uma confirmação interrompida no meio pela perda de um nó não impede mais que a mensagem receba o ack de novo ([12-entrega.md](12-entrega.md)).
 - **Ao atualizar:** as transações se ligam sozinhas quando todo nó roda esta versão. Até lá, o `POST /transactions` responde `409` com `Retry-After`.
 
 ## v0.3.33 (2026-12-22)

@@ -186,10 +186,7 @@ impl ClusterMessages {
         if !view.definition.queue().is_some_and(|q| q.fifo) {
             return Ok((message_position(id), 1));
         }
-        receipt_token
-            .split_once('-')
-            .filter(|(position, _)| position.len() == 16)
-            .and_then(|(position, _)| u64::from_str_radix(position, 16).ok())
+        crate::engine::messages::position_in_receipt(receipt_token)
             .map(|position| (position, 2))
             .ok_or_else(|| {
                 TabaError::new(

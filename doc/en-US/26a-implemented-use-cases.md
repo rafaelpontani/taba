@@ -1524,6 +1524,14 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Tests:**
   - `tests/messages_batch.rs::a_batch_of_acks_removes_each_message_and_a_stale_or_unknown_item_fails_alone`
 
+### UC-ACK-015
+
+**Case:** The commit of an ack reaches a copy and not the owner, and the node that coordinated it is lost; the message is acked again, or consumed by a transaction, with only those two nodes left  
+**Then:** the copy that already consumed the message agrees, the quorum closes and the message leaves the owner ([12-delivery.md](12-delivery.md))  
+**Level:** C  
+**Tests:**
+  - `tests/transactions_cluster.rs::an_ack_that_reached_one_copy_before_its_coordinator_was_lost_does_not_hold_the_message_forever`
+
 ---
 
 
@@ -12473,9 +12481,10 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 ### UC-LOG-034
 
 **Case:** When a primary is excluded, a replica takes over with every confirmed record and writing goes on  
-**Level:** C  
+**Level:** U, C  
 **Tests:**
   - `tests/stream_cluster.rs::when_a_primary_is_excluded_a_replica_takes_over_with_every_confirmed_record`
+  - `src/cluster/streams/tests.rs::a_node_that_was_just_excluded_tells_its_clients_to_try_again`
 
 ### UC-LOG-035
 
@@ -12738,6 +12747,7 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Level:** C  
 **Tests:**
   - `tests/transactions_cluster.rs::a_decided_transaction_is_applied_by_the_next_coordinator`
+  - `tests/transactions_cluster.rs::an_ack_that_reached_one_copy_before_its_coordinator_was_lost_does_not_hold_the_message_forever`
 
 ### UC-TRX-013
 

@@ -42,6 +42,7 @@ This file holds the sections of the issues that are **open** (`Open` or `Reopene
 | Date | Event |
 |---|---|
 | 2026-12-05 | Failed in a full run of `cargo test -p taba-node` on Windows and in 1 of 5 runs in a row of the `batch` file (in the other 4 the 10 tests passed in 3 s). |
+| 2026-12-23 | An effect this reading would explain, once in an overloaded hunt of `transactions_cluster.rs` › `a_transaction_whose_coordinator_was_lost_before_deciding_can_be_sent_again`: after the owner was lost, the transaction aborted with `message.stale-receipt` (nothing applied, the message is delivered again). Not seen again in the runs that followed; the cause is not identified. |
 
 ## KI-047: The first produce of the Go driver on Kafka 3.9 right after creating a topic
 

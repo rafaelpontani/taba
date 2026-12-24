@@ -327,7 +327,6 @@ public sealed class Amqp : IAmqp
         await Run(() => ch.TxCommitAsync());
         // The events of a channel are dispatched one after the other: a synchronous call later, the return was handed over.
         await Run(() => ch.ExchangeDeclarePassiveAsync("amq.direct"));
-        for (var i = 0; i < 20; i++) { lock (returned) if (returned.Count > 0) break; await Task.Delay(10); }
         lock (returned) return returned.ToList();
     }
 

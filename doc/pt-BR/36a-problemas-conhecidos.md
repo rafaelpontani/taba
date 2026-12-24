@@ -42,6 +42,7 @@ Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto
 | Data | Evento |
 |---|---|
 | 2026-12-05 | Falhou numa execução completa de `cargo test -p taba-node` no Windows e em 1 de 5 execuções seguidas do arquivo `batch` (nas outras 4, os 10 testes passaram em 3 s). |
+| 2026-12-23 | Um efeito que essa leitura explicaria, uma vez numa caça sobrecarregada de `transactions_cluster.rs` › `a_transaction_whose_coordinator_was_lost_before_deciding_can_be_sent_again`: perdido o dono, a transação abortou com `message.stale-receipt` (nada aplicado, a mensagem é entregue de novo). Não apareceu mais nas execuções seguintes; a causa não foi identificada. |
 
 ## KI-047: A primeira produção do driver Go no Kafka 3.9 logo depois de criar um tópico
 

@@ -1,12 +1,11 @@
 package io.github.rafaelpontani.taba;
 
-import static io.github.rafaelpontani.taba.ScriptedServer.HANG;
+import static io.github.rafaelpontani.taba.ScriptedServer.DROP;
 import static io.github.rafaelpontani.taba.ScriptedServer.reply;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.time.Duration;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -109,11 +108,9 @@ class TransactionTest {
     /// UC: UC-CNT-049
     @Test
     void aCommitWithNoAnswerIsSentAgainWithTheSameIdAndContent() {
-        client.close();
-        client = newClient(TabaConfig.of(server.url()).requestTimeout(Duration.ofMillis(300)));
         server.reply(
                 reply(503, "{\"code\":\"cluster.quorum-lost\"}"),
-                HANG,
+                DROP,
                 reply(202, "{\"id\":\"t\",\"status\":\"committing\",\"results\":[]}"));
         Transaction tx = client.transaction().publishText("invoices", "a");
         assertEquals(TransactionResult.Status.COMMITTING, tx.commit().getStatus(), "not an error");
