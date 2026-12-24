@@ -106,7 +106,7 @@ Todos os itens sem data, do maior valor para o menor; no empate, o mais fácil p
 | 82 | PRB-125 | VitePress sem `overrides` | Documentação | 2 | 1 |  |
 | 83 | PRB-157 | Início da fase medida do benchmark | Streams | 2 | 2 |  |
 | 84 | PRB-072 | Esquemas do backup e dos `signals` no OpenAPI | Observabilidade e API | 2 | 2 |  |
-| 85 | PRB-154 | Drivers AMQP sem espera fixa | Testes, CI e segurança | 2 | 2 |  |
+| 85 | PRB-154 | Drivers de contrato sem espera fixa | Testes, CI e segurança | 2 | 2 |  |
 | 86 | PRB-124 | Casos de uso dos tutoriais | Documentação | 2 | 2 |  |
 | 87 | PRB-061 | Lembrar os nós que saíram por drain | Cluster e entrega | 2 | 3 |  |
 | 88 | PRB-177 | Outras línguas na documentação | Documentação | 2 | 6 |  |
@@ -625,11 +625,11 @@ Um benchmark curto e estável no CI que acuse uma queda de vazão ou de latênci
 
 Rodar `connectors/csharp/scripts/integration.sh` no CI, como já rodam os testes de contrato e o `validate.sh` (D365).
 
-#### PRB-154 — Drivers AMQP sem espera fixa
+#### PRB-154 — Drivers de contrato sem espera fixa
 
 **Dificuldade:** 2/10 · **Valor:** 2/10
 
-Nos drivers de contrato AMQP em Go e C#, trocar a espera de 50 ms depois de um erro do broker pelo aviso de fechamento da biblioteca ([KI-046](36f-problemas-conhecidos.md#ki-046-testes-que-ainda-dependiam-de-tempo)).
+No cenário `kafka/reference/transactions.scn`, o leitor de uma transação aberta espera 4 s para mostrar que nada mais chega: ler no lugar o fim estável da partição, quando todo driver souber pedi-lo. Nos drivers de contrato AMQP em Go e C#, trocar a espera de 50 ms depois de um erro do broker pelo aviso de fechamento da biblioteca ([KI-046](36f-problemas-conhecidos.md#ki-046-testes-que-ainda-dependiam-de-tempo)).
 
 #### PRB-073 — Tirar a exceção do `cargo audit`
 

@@ -23,7 +23,8 @@ import java.util.function.Function;
 
 /**
  * A local HTTP server that records every request and answers from a script (the {@code ScriptedHandler} of the C#
- * connector). A reply is a {@link Reply}, a function of the request returning one, {@link #HANG} (never answers).
+ * connector). A reply is a {@link Reply}, a function of the request returning one, {@link #HANG} (never answers) or
+ * {@link #DROP} (closes the connection).
  */
 final class ScriptedServer implements AutoCloseable {
     static final class Recorded {
@@ -81,6 +82,8 @@ final class ScriptedServer implements AutoCloseable {
     }
 
     static final Reply HANG = new Reply(0, "", true);
+    /** Closes the connection with no answer: the client finds out at once, with no time limit to wait for. */
+    static final Reply DROP = new Reply(-1, "", false);
 
     static Reply reply(int status, String body) {
         return new Reply(status, body, false);
@@ -166,6 +169,10 @@ final class ScriptedServer implements AutoCloseable {
             answer = ((Function<Recorded, Reply>) answer).apply(record);
         }
         Reply reply = (Reply) answer;
+        if (reply == DROP) {
+            exchange.close();
+            return;
+        }
         if (reply.hang) {
             try {
                 stop.await(30, TimeUnit.SECONDS);

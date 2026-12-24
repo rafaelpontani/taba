@@ -15,6 +15,10 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 
 ## Next version
 
+_Nothing yet._
+
+## v0.3.34 (2026-12-23)
+
 ### Transactions: all or nothing, from your code, from Kafka and from RabbitMQ
 
 - **Acknowledge and publish in one step.** A program that reads an order, publishes the invoice and acknowledges the order can stop at any point without losing or repeating the invoice: `POST /transactions` applies everything or nothing, over queues, FIFO queues, distributors and streams, whatever node goes down ([55-transactions.md](55-transactions.md)).
@@ -24,6 +28,7 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 - **See it and try it on a screen.** In the full-screen interface of `taba-cli`, `T` begins a transaction and the usual keys fill it: nothing happens until you commit, and then everything does. A tab shows the last transactions of the cluster, native, RabbitMQ and Kafka, with how each one ended, and opens each one to show its messages and, if it was aborted, which one did not pass ([20b-cli-ui.md](20b-cli-ui.md#transactions)).
 - **Streams charted like queues.** In the list of topics of `taba-cli`, a stream now has its charts under the table too: the lag of the groups, what comes in and what each group processes per second, and the ends of the partitions ([20b-cli-ui.md](20b-cli-ui.md#charts-of-a-stream)).
 - **Offsets that do not go back.** The committed offset of a consumer group is confirmed by the quorum: a node that goes down no longer makes a group read again what it had committed ([53-streams.md](53-streams.md#consumer-groups)).
+- **An ack that is never stuck.** An acknowledgement interrupted by the loss of a node halfway through no longer keeps the message from being acknowledged again ([12-delivery.md](12-delivery.md)).
 - **Updating:** transactions turn on by themselves once every node runs this version. Until then `POST /transactions` answers `409` with `Retry-After`.
 
 ## v0.3.33 (2026-12-22)

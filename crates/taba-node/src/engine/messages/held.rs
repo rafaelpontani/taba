@@ -58,14 +58,19 @@ impl Messages {
             .map(|_| ())
     }
 
-    /// The commit of a hold: `token` takes the place of the receipt it has inside, and nothing else changes.
+    /// The commit of a hold: `token` takes the place of the receipt it has inside, and nothing else changes. Nothing on
+    /// a copy that already consumed the message.
     pub fn apply_hold(&self, topic: &str, id: &str, token: &str) -> Result<(), TabaError> {
         let now = self.clock.now_millis();
         let state = self.state_of(topic);
         let mut state = lock(&state);
-        let info = self
-            .info_held(topic, &mut state, id)?
-            .ok_or_else(message_not_found)?;
+        let Some(info) = self.info_held(topic, &mut state, id)? else {
+            drop(state);
+            if self.consumed_on_the_copy(topic, id, token) {
+                return Ok(());
+            }
+            return Err(message_not_found());
+        };
         let MessageInfo { mut meta, owned } = info;
         let late = owned && meta.invisible_until_ms <= now;
         meta.receipt_token = Some(token.to_owned());

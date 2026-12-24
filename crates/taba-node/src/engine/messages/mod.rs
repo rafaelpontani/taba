@@ -340,6 +340,14 @@ fn message_not_found() -> TabaError {
     TabaError::new(ErrorCode::MessageNotFound, "The message does not exist.")
 }
 
+/// The ring position a FIFO receipt carries (`{position}-{guid}`).
+pub fn position_in_receipt(receipt_token: &str) -> Option<u64> {
+    receipt_token
+        .split_once('-')
+        .filter(|(position, _)| position.len() == 16)
+        .and_then(|(position, _)| u64::from_str_radix(position, 16).ok())
+}
+
 fn stale_receipt() -> TabaError {
     TabaError::new(
         ErrorCode::MessageStaleReceipt,
@@ -500,10 +508,12 @@ pub struct MessageInfo {
 pub enum VisibilityCheck {
     /// Delivery: the message cannot be invisible.
     Delivery,
-    /// Change (and ack): the `receiptToken` must match.
+    /// Change: the `receiptToken` must match.
     Receipt,
+    /// Ack, or giving a held message back: like [`Self::Receipt`], and a copy that already consumed the message agrees.
+    Settle,
     /// The hold of a transaction: the `receiptToken` inside the held one must match, or the message is already held
-    /// with it.
+    /// with it. A copy that already consumed the message agrees.
     Hold,
 }
 
@@ -3559,8 +3569,40 @@ impl Messages {
     ) -> Result<(), TabaError> {
         let now = self.clock.now_millis();
         let state = self.state_of(topic);
-        let mut state = lock(&state);
-        self.check_held(topic, &mut state, id, check, receipt_token, now)
+        let checked = {
+            let mut state = lock(&state);
+            self.check_held(topic, &mut state, id, check, receipt_token, now)
+        };
+        match checked {
+            Err(error)
+                if error.code == ErrorCode::MessageNotFound
+                    && matches!(check, VisibilityCheck::Settle | VisibilityCheck::Hold)
+                    && self.consumed_on_the_copy(topic, id, receipt_token) =>
+            {
+                Ok(())
+            }
+            checked => checked,
+        }
+    }
+
+    /// Whether this node is a copy, not the owner, that already consumed the message. The commit of an ack may reach
+    /// one copy and be lost with its coordinator before it reaches the owner: the copy has nothing left to do, and a
+    /// "no" from it would keep the next ack from ever closing the quorum while the owner still has the message.
+    fn consumed_on_the_copy(&self, topic: &str, id: &str, receipt_token: &str) -> bool {
+        let fifo = self
+            .topics
+            .get(topic)
+            .is_ok_and(|view| view.definition.queue().is_some_and(|q| q.fifo));
+        let position = if fifo {
+            // On FIFO the position is the group's, and the receipt has it.
+            position_in_receipt(held::receipt_of(receipt_token))
+        } else {
+            Some(message_position(id))
+        };
+        position.is_some_and(|position| !self.owns_at(topic, id, None, position))
+            && self.is_excluded(topic, id)
+            // Gone to the dead-letter is not consumed.
+            && self.check_decided_ack(topic, id).is_ok()
     }
 
     /// [`check_visibility`](Self::check_visibility) with the topic's state already held.
@@ -3607,12 +3649,12 @@ impl Messages {
                 "The message is already invisible.",
             )),
             VisibilityCheck::Delivery => Ok(()),
-            VisibilityCheck::Receipt
+            VisibilityCheck::Receipt | VisibilityCheck::Settle
                 if info.meta.receipt_token.as_deref() != Some(receipt_token) =>
             {
                 Err(stale_receipt())
             }
-            VisibilityCheck::Receipt => Ok(()),
+            VisibilityCheck::Receipt | VisibilityCheck::Settle => Ok(()),
             VisibilityCheck::Hold => match info.meta.receipt_token.as_deref() {
                 Some(held) if held == receipt_token || held == held::receipt_of(receipt_token) => {
                     Ok(())

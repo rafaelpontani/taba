@@ -106,7 +106,7 @@ Every undated item, from the highest value to the lowest; on a tie, the easier o
 | 82 | PRB-125 | VitePress without `overrides` | Documentation | 2 | 1 |  |
 | 83 | PRB-157 | Start of the benchmark's measured phase | Streams | 2 | 2 |  |
 | 84 | PRB-072 | Schemas of the backup and `signals` in OpenAPI | Observability and API | 2 | 2 |  |
-| 85 | PRB-154 | AMQP drivers without a fixed wait | Tests, CI and security | 2 | 2 |  |
+| 85 | PRB-154 | Contract drivers without a fixed wait | Tests, CI and security | 2 | 2 |  |
 | 86 | PRB-124 | Use cases of the tutorials | Documentation | 2 | 2 |  |
 | 87 | PRB-061 | Remember the nodes that left by drain | Cluster and delivery | 2 | 3 |  |
 | 88 | PRB-177 | Other languages in the documentation | Documentation | 2 | 6 |  |
@@ -625,11 +625,11 @@ A short, stable benchmark in CI that flags a drop in throughput or latency befor
 
 Run `connectors/csharp/scripts/integration.sh` in CI, as the contract tests and `validate.sh` already run (D365).
 
-#### PRB-154 — AMQP drivers without a fixed wait
+#### PRB-154 — Contract drivers without a fixed wait
 
 **Difficulty:** 2/10 · **Value:** 2/10
 
-In the Go and C# AMQP contract drivers, replace the 50 ms wait after a broker error with the library's close notice ([KI-046](36f-known-issues.md#ki-046-tests-that-still-depended-on-time)).
+In the scenario `kafka/reference/transactions.scn`, the reader of an open transaction waits 4 s to show that nothing else arrives: read the stable end of the partition instead, once every driver can ask for it. In the Go and C# AMQP contract drivers, replace the 50 ms wait after a broker error with the library's close notice ([KI-046](36f-known-issues.md#ki-046-tests-that-still-depended-on-time)).
 
 #### PRB-073 — Drop the `cargo audit` exception
 

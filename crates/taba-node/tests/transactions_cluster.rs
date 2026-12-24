@@ -19,10 +19,19 @@ use taba_node::cluster::transport::PeerAddr;
 use taba_node::core::clock::Clock;
 use taba_node::core::error::ErrorCode;
 use taba_node::core::id;
+use taba_node::core::ring::message_position;
 use taba_node::engine::log::{Acks, INTERNAL_TOPIC, ProduceRequest};
 use taba_node::engine::txn::log::partition_of;
 use taba_node::engine::txn::open::{GroupMove, Producer, Step, Target};
 use taba_node::storage::log::batch::{self, NewRecord};
+
+/// No test here is about a commit that runs out of time: with the 400 ms of the other tests, a pause of the machine
+/// answers a `503` that is right and not what is being tested (KI-052, KI-053).
+const COMMIT: (&str, &str) = ("TABA_WRITE_COMMIT_TIMEOUT", "5s");
+
+/// How many ids are tried to find one with the coordinator a test needs. Which node leads what comes from the ids of the
+/// nodes, new in every run, so a search with no end could never find one, and hang the test with no message (KI-053).
+const LOOKUPS: usize = 1000;
 
 /// The node of the test that leads the internal partition of the group's generation.
 fn coordinator_of(cluster: &TestCluster, asked: usize, group: &str) -> usize {
@@ -52,7 +61,7 @@ fn members(names: &[&str]) -> Vec<String> {
 /// UC: UC-TRX-003
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_generations_go_on_from_where_they_were_when_their_coordinator_is_lost() {
-    let cluster = TestCluster::start_with(3, &[("TABA_DRAIN_TIMEOUT", "1s")]).await;
+    let cluster = TestCluster::start_with(3, &[COMMIT, ("TABA_DRAIN_TIMEOUT", "1s")]).await;
     settled(&cluster).await;
     let number = coordinator_of(&cluster, 1, "billing");
     let rest: Vec<usize> = (1..=3).filter(|n| *n != number).collect();
@@ -64,10 +73,13 @@ async fn the_generations_go_on_from_where_they_were_when_their_coordinator_is_lo
             .ok()
     })
     .await;
-    let second = on(rest[1])
-        .group_enter("billing", "a".into(), members(&["a"]))
-        .await
-        .unwrap();
+    let second = eventually_some("the coordinator answers", || async {
+        on(rest[1])
+            .group_enter("billing", "a".into(), members(&["a"]))
+            .await
+            .ok()
+    })
+    .await;
     assert_eq!(second, first + 1);
 
     let gone = cluster.node_id(number);
@@ -121,13 +133,14 @@ async fn consume(node: &TestNode, topic: &str) -> Vec<Value> {
 
 /// An id whose coordinator is not node 1, the one the tests call; and its coordinator.
 fn id_elsewhere(cluster: &TestCluster) -> (String, usize) {
-    loop {
-        let id = id::new_at(cluster.clock.now_millis());
-        let number = leader_of(cluster, 1, partition_of(&format!("n:{id}")));
-        if number != 1 {
-            return (id, number);
-        }
-    }
+    (0..LOOKUPS)
+        .map(|_| id::new_at(cluster.clock.now_millis()))
+        .map(|id| {
+            let number = leader_of(cluster, 1, partition_of(&format!("n:{id}")));
+            (id, number)
+        })
+        .find(|(_, number)| *number != 1)
+        .expect("another node coordinates some id")
 }
 
 /// Receives one message of `orders` on node 1 and writes the transaction that turns it into an invoice, a step (FIFO)
@@ -215,7 +228,7 @@ async fn exclude(cluster: &TestCluster, number: usize) {
 /// UC: UC-TRX-011, UC-TRX-025, UC-TRX-026
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_transaction_is_the_same_from_every_node() {
-    let cluster = TestCluster::start_with(3, &[("TABA_DRAIN_TIMEOUT", "1s")]).await;
+    let cluster = TestCluster::start_with(3, &[COMMIT, ("TABA_DRAIN_TIMEOUT", "1s")]).await;
     settled(&cluster).await;
     let (id, _, request) = prepared(&cluster).await;
     let answer = settled_transaction(cluster.node(1), &request).await;
@@ -247,14 +260,19 @@ async fn a_transaction_is_the_same_from_every_node() {
 /// UC: UC-TRX-012, UC-TRX-025
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_decided_transaction_is_applied_by_the_next_coordinator() {
-    let cluster = TestCluster::start_with(3, &[("TABA_DRAIN_TIMEOUT", "1s")]).await;
+    let cluster = TestCluster::start_with(3, &[COMMIT, ("TABA_DRAIN_TIMEOUT", "1s")]).await;
     settled(&cluster).await;
     let (id, coordinator, request) = prepared(&cluster).await;
     // Nothing the decision writes gets anywhere: the coordinator is lost with all of it left to do.
     cluster.network.hold_kind("write-register");
     let mark = events().cursor();
-    let (status, answer) = call(cluster.node(1), Method::POST, "/transactions", &request).await;
-    assert_eq!(status, 202, "{answer}");
+    // A `503` says that the outcome is not known: the same call again, as a client does.
+    let answer = eventually_some("the transaction is decided", || async {
+        let (status, body) = call(cluster.node(1), Method::POST, "/transactions", &request).await;
+        assert!(matches!(status, 202 | 503), "{status} {body}");
+        (status == 202).then_some(body)
+    })
+    .await;
     assert_eq!(answer["status"], "committing");
     let (_, list) = call(cluster.node(1), Method::GET, "/transactions", &Value::Null).await;
     assert_eq!(list["items"][0]["id"], id.as_str());
@@ -280,10 +298,125 @@ async fn a_decided_transaction_is_applied_by_the_next_coordinator() {
     cluster.shutdown().await;
 }
 
+/// UC: UC-ACK-015, UC-TRX-012
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_ack_that_reached_one_copy_before_its_coordinator_was_lost_does_not_hold_the_message_forever()
+ {
+    let cluster = TestCluster::start_with(3, &[COMMIT, ("TABA_DRAIN_TIMEOUT", "1s")]).await;
+    settled(&cluster).await;
+    let node = cluster.node(1);
+    for name in ["orders", "invoices"] {
+        let body = json!({ "name": name, "type": "queue" });
+        assert_eq!(call(node, Method::POST, "/topics", &body).await.0, 201);
+    }
+    let messages = |n: usize| {
+        let replication = cluster.node(n).node.cluster().unwrap().replication();
+        replication.unwrap().messages.messages().clone()
+    };
+    // Two messages with the same owner, which is not the node that coordinates the acks nor the copy they reach.
+    let ring = node.node.cluster().unwrap().membership().ring();
+    let owner_of = |id: &str| {
+        let owner = ring.primary(message_position(id)).unwrap().to_owned();
+        (1..=3).find(|n| cluster.node_id(*n) == owner).unwrap()
+    };
+    let mut by_owner: std::collections::HashMap<usize, Vec<String>> = Default::default();
+    let (owner, ids) = loop {
+        let (status, body) = call(node, Method::POST, "/topics/orders/messages", &json!(1)).await;
+        assert_eq!(status, 201, "{body}");
+        let id = body["id"].as_str().unwrap().to_owned();
+        let owner = owner_of(&id);
+        let of_owner = by_owner.entry(owner).or_default();
+        of_owner.push(id);
+        if of_owner.len() == 2 {
+            break (owner, of_owner.clone());
+        }
+    };
+    let others: Vec<usize> = (1..=3).filter(|n| *n != owner).collect();
+    let (lost, copy) = (others[0], others[1]);
+    let found = std::sync::Mutex::new(std::collections::HashMap::new());
+    eventually_async("the two messages are delivered", || async {
+        let got = consume(cluster.node(owner), "orders").await;
+        let mut found = found.lock().unwrap();
+        for message in got {
+            let id = message["id"].as_str().unwrap().to_owned();
+            found.insert(id, message["receiptToken"].as_str().unwrap().to_owned());
+        }
+        ids.iter().all(|id| found.contains_key(id))
+    })
+    .await;
+    let receipts = found.into_inner().unwrap();
+
+    // The commits of the acks reach the copy and not the owner, and then the node that coordinates them is lost.
+    cluster
+        .network
+        .hold_host_kind(&host_of(owner), "ack-commit");
+    let path = |id: &str| format!("/topics/orders/messages/{id}?receiptToken={}", receipts[id]);
+    let acks: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            let from = cluster.node(lost);
+            let request = from.client.delete(from.client_url(&path(id)));
+            tokio::spawn(async move { request.send().await })
+        })
+        .collect();
+    eventually("the copy consumed the messages", || {
+        ids.iter()
+            .all(|id| messages(copy).is_excluded("orders", id))
+    })
+    .await;
+    exclude(&cluster, lost).await;
+    cluster
+        .network
+        .release_host_kind(&host_of(owner), "ack-commit");
+    for ack in acks {
+        let _ = ack.await;
+    }
+    for id in &ids {
+        assert!(
+            messages(owner)
+                .message_info("orders", id)
+                .unwrap()
+                .is_some()
+        );
+    }
+    // What the lost node registered on the owner expires.
+    cluster.clock.advance(Duration::from_secs(31));
+
+    // The owner still has them: an ack takes one out, and a transaction the other.
+    eventually_async("the message is acknowledged", || async {
+        let (status, body) = call(
+            cluster.node(copy),
+            Method::DELETE,
+            &path(&ids[0]),
+            &Value::Null,
+        )
+        .await;
+        assert!(matches!(status, 204 | 503 | 504), "{status} {body}");
+        status == 204
+    })
+    .await;
+    let request = json!({
+        "id": id::new_at(cluster.clock.now_millis()),
+        "settle": [{ "topic": "orders", "id": ids[1], "receiptToken": receipts[&ids[1]] }],
+        "publish": [{ "topic": "invoices", "body": "invoice" }],
+    });
+    let ended = settled_transaction(cluster.node(copy), &request).await;
+    assert_eq!(ended["status"], "committed", "{ended}");
+    for id in &ids {
+        assert!(
+            messages(owner)
+                .message_info("orders", id)
+                .unwrap()
+                .is_none()
+        );
+    }
+    cluster.shutdown().await;
+}
+
 /// UC: UC-TRX-013
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_transaction_whose_coordinator_was_lost_before_deciding_can_be_sent_again() {
-    let cluster = TestCluster::start_with(3, &[("TABA_DRAIN_TIMEOUT", "1s")]).await;
+    let cluster = TestCluster::start_with(3, &[COMMIT, ("TABA_DRAIN_TIMEOUT", "1s")]).await;
     settled(&cluster).await;
     let (_, coordinator, request) = prepared(&cluster).await;
     // The messages are being held when the coordinator is lost.
@@ -309,7 +442,7 @@ async fn a_transaction_whose_coordinator_was_lost_before_deciding_can_be_sent_ag
 /// UC: UC-TRX-014
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_process_that_restarts_with_its_disk_joins_while_the_transactions_are_in_use() {
-    let mut cluster = TestCluster::start_with(3, &[("TABA_DRAIN_ON_STOP", "false")]).await;
+    let mut cluster = TestCluster::start_with(3, &[COMMIT, ("TABA_DRAIN_ON_STOP", "false")]).await;
     settled(&cluster).await;
     let (_, _, request) = prepared(&cluster).await;
     let answer = settled_transaction(cluster.node(1), &request).await;
@@ -446,18 +579,27 @@ async fn everything(node: &TestNode, isolation: &str) -> Vec<Vec<String>> {
 /// UC: UC-TRX-020, UC-TRX-023
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_open_transaction_survives_the_loss_of_its_coordinator_and_of_the_partitions_it_led() {
-    let cluster = TestCluster::start_with(3, &[("TABA_DRAIN_TIMEOUT", "1s")]).await;
+    let cluster = TestCluster::start_with(3, &[COMMIT, ("TABA_DRAIN_TIMEOUT", "1s")]).await;
     settled(&cluster).await;
     let body = json!({ "name": "events", "type": "stream", "partitions": PARTITIONS });
     let (status, topic) = call(cluster.node(1), Method::POST, "/topics", &body).await;
     assert_eq!(status, 201, "{topic}");
     let topic_id = topic["id"].as_str().unwrap().to_owned();
-    // A coordinator that is not node 1, the one the test talks to.
-    let id = (0..)
+    // A coordinator that is not node 1, the one the test talks to, and that also leads partitions of the stream: which
+    // node leads what changes in every run, with the ids of the nodes.
+    let leads = |number: usize| {
+        let id = cluster.node_id(number);
+        let streams = cluster.node(1).node.streams();
+        (0..PARTITIONS).any(|p| streams.primary_of(&topic_id, p).as_deref() == Some(id.as_str()))
+    };
+    let (id, coordinator) = (0..LOOKUPS)
         .map(|n| format!("tx-{n}"))
-        .find(|id| leader_of(&cluster, 1, partition_of(&format!("k:{id}"))) != 1)
-        .unwrap();
-    let coordinator = leader_of(&cluster, 1, partition_of(&format!("k:{id}")));
+        .map(|id| {
+            let number = leader_of(&cluster, 1, partition_of(&format!("k:{id}")));
+            (id, number)
+        })
+        .find(|(_, number)| *number != 1 && leads(*number))
+        .expect("another node coordinates some id and leads a partition");
     let start = cluster.node(1).node.transactions().clone();
     let (producer_id, epoch) = eventually_some("the producer starts", || async {
         start.start_producer(&id, 600_000, None).await.ok()
@@ -496,14 +638,6 @@ async fn an_open_transaction_survives_the_loss_of_its_coordinator_and_of_the_par
             },
         )
         .await;
-    let led = (0..PARTITIONS)
-        .filter(|p| {
-            let primary = cluster.node(1).node.streams().primary_of(&topic_id, *p);
-            primary == Some(cluster.node_id(coordinator))
-        })
-        .count();
-    assert!(led > 0, "the node also leads partitions of the stream");
-
     exclude(&cluster, coordinator).await;
     // The new primaries know that it is open.
     let none = vec![Vec::<String>::new(); PARTITIONS as usize];
