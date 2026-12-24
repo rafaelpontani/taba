@@ -99,7 +99,7 @@ jobs:
             extension: .exe
             rustflags: "-C target-feature=+crt-static"
           - target: x86_64-apple-darwin
-            runner: macos-15-intel
+            runner: macos-latest # ARM64: the Intel runners are scarce, and a release cannot wait for one
           - target: aarch64-apple-darwin
             runner: macos-latest
     runs-on: ${{ matrix.runner }}
@@ -137,6 +137,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: connectors/rust
+          key: ${{ matrix.target }} # the two macOS targets share a runner
+      - name: Rosetta, to run the Intel program
+        if: matrix.target == 'x86_64-apple-darwin'
+        run: arch -x86_64 /usr/bin/true 2>/dev/null || softwareupdate --install-rosetta --agree-to-license
       - run: cargo test --workspace --locked --target "$TARGET"
       - run: cargo build --release --locked -p taba-cli --target "$TARGET"
       - name: Binary in dist
