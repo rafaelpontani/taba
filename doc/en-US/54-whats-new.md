@@ -15,6 +15,10 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 
 ## Next version
 
+_Nothing yet._
+
+## v0.3.35 (2026-12-24)
+
 ### taba-cli on Windows and macOS, with no Docker and no Rust
 
 - **A binary for each system.** Every release now has `taba-cli` for Windows and macOS, x64 and arm64, next to the Linux ones. The installers download it and check its SHA256; on Windows a `.msi` installs it for your user, with no administrator, puts it in your PATH and lists it in "Installed apps" ([20-cli.md](20-cli.md#install-and-upgrade)).

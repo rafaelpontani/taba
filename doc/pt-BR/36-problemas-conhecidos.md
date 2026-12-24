@@ -32,6 +32,7 @@ Uma seção **nunca é apagada**; ela muda de arquivo, e a linha dela vai junto 
 
 | Código | Problema | Status | Achado em |
 |---|---|---|---|
+| KI-054 | [Uma exclusão que não termina numa caça sobrecarregada](36a-problemas-conhecidos.md#ki-054-uma-exclusão-que-não-termina-numa-caça-sobrecarregada) | Aberto | 2026-12-24 |
 | KI-050 | [Um teste de cluster que escolhe uma porta e a perde para outro teste](36a-problemas-conhecidos.md#ki-050-um-teste-de-cluster-que-escolhe-uma-porta-e-a-perde-para-outro-teste) | Aberto | 2026-12-15 |
 | KI-048 | [Uma cópia que não fica sabendo de uma entrega numa fila comum](36a-problemas-conhecidos.md#ki-048-uma-cópia-que-não-fica-sabendo-de-uma-entrega-numa-fila-comum) | Aberto | 2026-12-05 |
 | KI-047 | [A primeira produção do driver Go no Kafka 3.9 logo depois de criar um tópico](36a-problemas-conhecidos.md#ki-047-a-primeira-produção-do-driver-go-no-kafka-39-logo-depois-de-criar-um-tópico) | Aberto | 2026-12-05 |
