@@ -77,6 +77,7 @@ This file holds the sections of the issues already **fixed**, as history and for
 | Date | Event |
 |---|---|
 | 2026-12-23 | Failed in the `Server (build and tests, arm64)` job of the candidate of v0.3.34, which was not published; the hunt that followed, with the logs on, showed the others. The search with no end hung 1 of 328 runs of its test; the ring rebuilt from the node ids of that log gave 9, 7 and 0 partitions to the three nodes. Fixed and verified as above. |
+| 2026-12-24 | Came back once in the same job, in the first attempt of the candidate of v0.3.35 (not published), in the test added the day before: `waited 60 s for: the copy consumed the messages`. A defect of the test: the in-memory network holds a whole batch, and when the register of the second ack left in the same batch as the commit of the first, it was held too, in every attempt; the owner never answered, the ack ended with `503 cluster.quorum-unavailable` and nobody sent it again. Forcing that order reproduces it every time. The acks now go one at a time, the next one when the commit before is on the way. With the order forced the test passes, and without the fix (2) it still fails. |
 
 ## KI-052: Stream tests that failed when the machine stopped for half a second
 

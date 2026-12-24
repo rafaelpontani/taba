@@ -77,6 +77,7 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | Data | Evento |
 |---|---|
 | 2026-12-23 | Falhou no job `Server (build and tests, arm64)` da candidata da v0.3.34, que não foi publicada; a caça que se seguiu, com os logs ligados, mostrou as outras. A busca sem fim travou 1 de 328 execuções do seu teste; o anel refeito com os ids dos nós daquele log dava 9, 7 e 0 partições aos três nós. Corrigido e verificado como acima. |
+| 2026-12-24 | Voltou uma vez no mesmo job, na primeira tentativa da candidata da v0.3.35 (não publicada), no teste criado na véspera: `waited 60 s for: the copy consumed the messages`. Um defeito do teste: a rede em memória retém um lote inteiro, e quando o registro do segundo ack saía no mesmo lote que o commit do primeiro, ficava retido também, em todas as tentativas; o dono nunca respondia, o ack terminava com `503 cluster.quorum-unavailable` e ninguém o reenviava. Forçar essa ordem reproduz a falha todas as vezes. Os acks agora vão um por vez, o próximo quando o commit do anterior está a caminho. Com a ordem forçada o teste passa, e sem a correção (2) ele continua falhando. |
 
 ## KI-052: Testes de stream que falhavam quando a máquina parava por meio segundo
 

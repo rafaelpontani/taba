@@ -351,19 +351,26 @@ async fn an_ack_that_reached_one_copy_before_its_coordinator_was_lost_does_not_h
         .network
         .hold_host_kind(&host_of(owner), "ack-commit");
     let path = |id: &str| format!("/topics/orders/messages/{id}?receiptToken={}", receipts[id]);
-    let acks: Vec<_> = ids
-        .iter()
-        .map(|id| {
-            let from = cluster.node(lost);
-            let request = from.client.delete(from.client_url(&path(id)));
-            tokio::spawn(async move { request.send().await })
+    // One at a time, the next one only when the commit of the one before is on the way to the owner: the network holds a
+    // whole batch, and a register in the same batch as that commit would be held too, with no quorum (KI-053).
+    let commits_to_owner = || {
+        let host = host_of(owner);
+        let calls = cluster.network.calls();
+        calls
+            .iter()
+            .filter(|c| c.request == "ack-commit" && c.to.host == host)
+            .count()
+    };
+    let mut acks = Vec::new();
+    for id in &ids {
+        let from = cluster.node(lost);
+        let request = from.client.delete(from.client_url(&path(id)));
+        acks.push(tokio::spawn(async move { request.send().await }));
+        eventually("the copy consumed the message", || {
+            messages(copy).is_excluded("orders", id) && commits_to_owner() >= acks.len()
         })
-        .collect();
-    eventually("the copy consumed the messages", || {
-        ids.iter()
-            .all(|id| messages(copy).is_excluded("orders", id))
-    })
-    .await;
+        .await;
+    }
     exclude(&cluster, lost).await;
     cluster
         .network
