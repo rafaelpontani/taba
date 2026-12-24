@@ -201,9 +201,13 @@ async fn applied_once(cluster: &TestCluster, node: &TestNode) {
         let got = eventually_collect(topic, 1, || consume(node, topic)).await;
         assert_eq!(got.len(), 1, "{topic}");
     }
-    let end = eventually_some("the end of the stream", || async {
-        let (status, body) = call(node, Method::GET, "/topics/log/partitions", &Value::Null).await;
-        (status == 200).then(|| body["partitions"][0]["endOffset"].clone())
+    // The confirmed end: a primary that has just restarted counts it from 0 again until a replica fetches from it, with
+    // the record already in its log (KI-055).
+    let end = eventually_some("the record is confirmed", || async {
+        let (_, body) = call(node, Method::GET, "/topics/log/partitions", &Value::Null).await;
+        body["partitions"][0]["endOffset"]
+            .as_u64()
+            .filter(|end| *end > 0)
     })
     .await;
     assert_eq!(end, 1, "one record");

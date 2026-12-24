@@ -3,7 +3,7 @@ título: Tópicos do tipo stream
 resumo: "O tipo de tópico stream: um log particionado e replicado no estilo do Kafka, ao lado das filas e dos distribuidores. Partições e o particionador murmur2, o formato RecordBatch v2 em disco, a publicação (um registro, itens, bytes de lote) com acks e produtores idempotentes, a leitura por partição e offset, os grupos de consumidores com empréstimo de partição e ack cumulativo, a réplica por fetch, o quorum e o fim confirmado, a tomada de posse de um novo primário, o drain, os reinícios, a retenção, as métricas e o que ainda não foi feito."
 tipo: guia
 status: parcial
-verificado-em: 2026-12-23
+verificado-em: 2026-12-24
 fontes: [crates/taba-node/src/storage/log/mod.rs, crates/taba-node/src/storage/log/batch.rs, crates/taba-node/src/storage/log/segment.rs, crates/taba-node/src/engine/log/mod.rs, crates/taba-node/src/engine/log/calls.rs, crates/taba-node/src/engine/log/consume.rs, crates/taba-node/src/engine/log/fetcher.rs, crates/taba-node/src/engine/log/takeover.rs, crates/taba-node/src/engine/log/groups.rs, crates/taba-node/src/storage/log/producers.rs, crates/taba-node/src/engine/log/internal.rs, crates/taba-node/src/engine/log/transactional.rs, crates/taba-node/src/engine/log/murmur.rs, crates/taba-node/src/engine/log/tier.rs, crates/taba-node/src/storage/log/compact.rs, crates/taba-node/src/cluster/backup/streams.rs, crates/taba-node/tests/backup.rs, crates/taba-node/src/cluster/streams/mod.rs, crates/taba-node/src/http/streams/mod.rs, crates/taba-node/src/http/streams/groups.rs, crates/taba-node/tests/stream_topic.rs, crates/taba-node/tests/stream_cluster.rs, crates/taba-node/src/http/topics/mod.rs, connectors/rust/client/src/client/stream/mod.rs, connectors/csharp/Taba.Client/TabaClient.Streams.cs, connectors/terraform/internal/provider/stream_resource.go]
 ---
 
@@ -140,6 +140,7 @@ No nó que lidera cada partição: `taba.stream.partition.end`, `taba.stream.par
 - Os conectores Java, Node.js, Python, Go (registros), PHP e Ruby ainda não têm as operações de stream.
 - A TUI só faz leituras simples de um stream, nunca como grupo de consumidores: ela mostra um grupo só como referência (D345, PRB-160).
 - Uma chave muito usada concentra a carga numa partição e num nó, como no Kafka.
+- Um nó que reinicia e volta a liderar uma partição responde `endOffset` 0 em `GET /topics/{topic}/partitions` até uma réplica fazer fetch nele: os registros estão no log dele, mas ele só os conta como confirmados quando o quórum volta a dizer isso. Leia de novo antes de dar um stream por vazio logo depois de um reinício. Nesse momento, o `DELETE` com `?ifEmpty=true` pode apagar um stream que tem registros ([KI-056](36a-problemas-conhecidos.md#ki-056-um-stream-com-registros-apagado-pelo-ifempty-logo-depois-de-o-primário-reiniciar)).
 - Com `acks=leader` ou `none`, um registro já respondido some se o primário cair antes de uma réplica buscá-lo; nenhum consumidor o leu, porque só registros confirmados são lidos.
 - O cache de páginas do sistema operacional, por onde os segmentos são lidos, fica fora do `memory.limit` ([38-benchmarks.md](38-benchmarks.md)).
 - As tarefas abertas (PRB-130 a PRB-139, PRB-149 a PRB-152, PRB-155 a PRB-157) estão no [roadmap](32-roadmap.md).

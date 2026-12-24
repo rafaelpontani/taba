@@ -3,7 +3,7 @@ título: "Problemas conhecidos: corrigidos"
 resumo: "Os testes intermitentes e problemas conhecidos já corrigidos, guardados como histórico e para quando um voltar: cada um com causa, correção, verificação e o histórico de ocorrências e tentativas. Os abertos estão no 36a."
 tipo: referência
 status: parcial
-verificado-em: 2026-12-22 @ 49d33c9
+verificado-em: 2026-12-24 @ 9a59c78
 fontes: [connectors/gateway-contract-broker/drivers/kafka/node/driver.js, crates/taba-node/tests/volatile_cluster.rs, connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
@@ -15,6 +15,7 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 
 | Código | Problema | Status | Achado em | Corrigido em |
 |---|---|---|---|---|
+| KI-055 | [O fim confirmado de um stream lido antes de um primário reiniciado o saber](#ki-055-o-fim-confirmado-de-um-stream-lido-antes-de-um-primário-reiniciado-o-saber) | Corrigido | 2026-12-24 | 2026-12-24 |
 | KI-053 | [Testes de transação que falhavam sob carga, e um ack que nunca fechava o quórum](#ki-053-testes-de-transação-que-falhavam-sob-carga-e-um-ack-que-nunca-fechava-o-quórum) | Corrigido | 2026-12-23 | 2026-12-23 |
 | KI-052 | [Testes de stream que falhavam quando a máquina parava por meio segundo](#ki-052-testes-de-stream-que-falhavam-quando-a-máquina-parava-por-meio-segundo) | Corrigido | 2026-12-23 | 2026-12-23 |
 | KI-051 | [Uma criação de tópico do driver Node que falha antes de o broker ter o metadado](#ki-051-uma-criação-de-tópico-do-driver-node-que-falha-antes-de-o-broker-ter-o-metadado) | Corrigido | 2026-12-22 | 2026-12-22 |
@@ -61,6 +62,22 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | KI-003 | [Reingresso depois de uma partição simétrica](#ki-003-reingresso-depois-de-uma-partição-simétrica) | Corrigido | 2026-10-19 | 2026-10-20 |
 | KI-002 | [Canal saudável que não volta](#ki-002-canal-saudável-que-não-volta) | Corrigido | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Inversão de ordem de travas ao escolher réplicas](#ki-001-inversão-de-ordem-de-travas-ao-escolher-réplicas) | Corrigido | 2026-10-18 | 2026-10-18 |
+
+## KI-055: O fim confirmado de um stream lido antes de um primário reiniciado o saber
+
+**Status:** Corrigido · **Achado em:** 2026-12-24 · **Corrigido em:** 2026-12-24
+
+- **Teste:** `transactions_cluster.rs` › `a_process_that_restarts_with_its_disk_joins_while_the_transactions_are_in_use` (UC-TRX-012).
+- **Sintoma:** `one record`, `left: Number(0)`, `right: 1`: o `endOffset` do stream era 0 depois que a transação que gravou o registro dele tinha respondido `committed`.
+- **Causa:** um log aberto de novo só conta como confirmado quando o quórum volta a dizer isso, então um nó que reinicia e lidera a partição responde `endOffset` 0 até uma réplica fazer fetch nele. O registro está no log dele e não se perde. O teste lia `GET /topics/{topic}/partitions` uma vez só e ficava com o primeiro `200`.
+- **Correção (2026-12-24, no teste):** `applied_once` espera até haver algo confirmado e então confere que é um registro só. O comportamento do servidor fica como está e foi escrito nos [limites dos streams](53-streams.md#limites-e-o-que-ainda-não-foi-feito).
+- **Verificação:** com os fetches para o nó reiniciado retidos por 3 s (uma mudança temporária do teste), a leitura de antes falha com a mesma mensagem em 5 das 6 execuções em que esse nó liderava a partição, e em nenhuma das 14 em que era outro; a leitura nova passa nas 20 execuções, 11 delas com esse nó liderando. Sem a retenção, 24 execuções do arquivo inteiro, 4 por vez: nenhuma falha.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-24 | Falhou uma vez no job `Server (build and tests, arm64)` do pull request #245 (`cf6c174`); o mesmo commit passou no mesmo job da candidata v0.3.36-rc.1 e quando repetido. Causa achada no código, reproduzida e corrigida como acima. |
 
 ## KI-053: Testes de transação que falhavam sob carga, e um ack que nunca fechava o quórum
 
