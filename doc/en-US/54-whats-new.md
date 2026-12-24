@@ -17,6 +17,13 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 
 _Nothing yet._
 
+## v0.3.36 (2026-12-24)
+
+### Dependencies up to date
+
+- **Images on Alpine 3.25.1.** The images of the node and of `taba-cli` start from the current Alpine base, still pinned by digest.
+- **Libraries of the node updated.** The AWS SDK that writes the S3 backup, the gRPC of the telemetry export and the tracing libraries are on their latest compatible versions. Nothing changes in the APIs, in the configuration or on disk: the upgrade is only the new version.
+
 ## v0.3.35 (2026-12-24)
 
 ### taba-cli on Windows and macOS, with no Docker and no Rust
