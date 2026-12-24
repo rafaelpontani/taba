@@ -64,7 +64,7 @@ O Taba **não precisa** de banco de dados externo, broker, coordenador (ZooKeepe
 | Conector | Dependências reais | Observação |
 |---|---|---|
 | Rust (`taba-client`) | `rustls` (`aws-lc-rs`, `tls12`) e `rustls-native-certs`; `serde` e `serde_json` só com a feature opcional `serde` | HTTP/1.1 e leitor de JSON próprios. Edição 2021 |
-| `taba-cli` | `taba-client` | Sem outras |
+| `taba-cli` | `taba-client`, `aws-lc-rs` (o SHA256 do `upgrade`; a biblioteca que o `rustls` já traz) e, com a feature `tui`, `ratatui`, `rust-i18n` e `sys-locale` | Sem outras |
 | C# (`Taba.Client`) | Nenhuma além da plataforma; alvos `net461`, `net5.0`, `net6.0`, `net8.0` e `net10.0` | C# 7.3. A extensão de injeção de dependência (`Taba.Client.Extensions.DependencyInjection`) é um pacote **separado** que usa `Microsoft.Extensions.*` |
 | Testes do C# | NUnit 3.14, `Microsoft.NET.Test.Sdk`, `Microsoft.Extensions.*` | Só nos testes |
 | Provider Terraform (`connectors/terraform`) | `terraform-plugin-framework` v1.19, `terraform-plugin-framework-validators` v0.19, `terraform-plugin-go` v0.31 e o conector Go; testes: `terraform-plugin-testing` v1.16; docs: `tfplugindocs` (um `go tool`) | **Fora da regra**: um plugin que o Terraform e o OpenTofu executam, não uma biblioteca que uma aplicação importa, então usa o framework da HashiCorp e um Go atual (1.25, que o framework exige) ([40-terraform.md](40-terraform.md)) |

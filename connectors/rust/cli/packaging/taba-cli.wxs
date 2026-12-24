@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Windows installer of taba-cli, built by scripts/package.ps1 with WiX 5. It installs for the current user, with
+     no administrator: %LOCALAPPDATA%\Programs\Taba, that folder in the user's PATH and an entry in "Installed apps". -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- The UpgradeCode is what makes a version replace the other: it never changes. -->
+  <Package Name="taba-cli" Manufacturer="Taba" Version="$(Version)" Scope="perUser" Compressed="yes" Language="1033"
+           UpgradeCode="6D1C0B52-52C0-4B0E-9C0A-7E0C5B1F3A64">
+    <SummaryInformation Description="Command line and terminal UI of Taba" />
+    <!-- Any version replaces any other: an older one can be chosen on purpose, and a candidate has the number of its
+         final (an MSI version has no -rc.N). -->
+    <MajorUpgrade AllowDowngrades="yes" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/rafaelpontani/taba" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Taba">
+          <Component Id="TabaCli" Guid="0B7B6B0E-3C8B-4E0B-8B53-0B6B1C6B7A11">
+            <File Id="TabaCliExe" Source="$(Binary)" Name="taba-cli.exe" />
+            <!-- `taba-cli upgrade` looks for this key to know that the program came from here. -->
+            <RegistryValue Root="HKCU" Key="Software\Taba\taba-cli" Name="Installer" Value="msi" Type="string" KeyPath="yes" />
+            <Environment Id="UserPath" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="no" Permanent="no" />
+            <!-- What `taba-cli upgrade` puts aside while it runs. -->
+            <RemoveFile Id="OldPrograms" Name="taba-cli.exe.old-*" On="uninstall" />
+            <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+            <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <ComponentRef Id="TabaCli" />
+    </Feature>
+  </Package>
+</Wix>

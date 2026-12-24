@@ -1,0 +1,30 @@
+# Installs the Rust version of .github/rust-toolchain.toml, the only place where it is written. With `stable`, a new
+# Rust changed the lints of a release that had already passed on `release` (D394). Needs the checkout before.
+name: Rust toolchain
+description: Installs the Rust version pinned in .github/rust-toolchain.toml.
+
+inputs:
+  components:
+    description: Extra components, separated by commas (rustfmt, clippy).
+    default: ""
+  targets:
+    description: Extra targets, separated by commas.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - id: version
+      shell: bash
+      run: |
+        channel=$(sed -nE 's/^channel = "([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' .github/rust-toolchain.toml)
+        if [ -z "$channel" ]; then
+          echo "::error file=.github/rust-toolchain.toml::no exact version (channel = \"X.Y.Z\")"
+          exit 1
+        fi
+        echo "channel=$channel" >> "$GITHUB_OUTPUT"
+    - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (toolchain from the input)
+      with:
+        toolchain: ${{ steps.version.outputs.channel }}
+        components: ${{ inputs.components }}
+        targets: ${{ inputs.targets }}

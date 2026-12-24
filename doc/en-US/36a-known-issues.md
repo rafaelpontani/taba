@@ -13,6 +13,21 @@ sources: [.github/workflows/release.yml, .github/workflows/codeql.yml, crates/ta
 
 This file holds the sections of the issues that are **open** (`Open` or `Reopened`). Their index, where each file is and the pattern of a section are in [36-known-issues.md](36-known-issues.md); the fixed ones are in [36f-known-issues.md](36f-known-issues.md).
 
+## KI-054: An exclusion that does not end in an overloaded hunt
+
+**Status:** Open · **Found on:** 2026-12-24 · **Fixed on:** —
+
+- **Test:** `transactions_cluster.rs` › `an_open_transaction_survives_the_loss_of_its_coordinator_and_of_the_partitions_it_led` (UC-TRX-020).
+- **Symptom:** `waited 60 s for: the coordinator was excluded`; one node keeps trying to join and is refused with `cluster.node-frozen` (more than 1,000 attempts).
+- **Cause:** not identified. In the log, channels between nodes that were not isolated also went down, under load, right before the votes.
+- **Next step:** run `PAR=10 docker/hang-hunt.sh transactions_cluster` again and follow, by node id, who voted for whom and which node was frozen.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-24 | Failed once in 250 runs of the file, 10 at a time, in the hunt of [KI-053](36f-known-issues.md#ki-053-transaction-tests-that-failed-under-load-and-an-ack-that-never-closed-the-quorum). |
+
 ## KI-050: A cluster test that picks a port and loses it to another test
 
 **Status:** Open · **Found on:** 2026-12-15 · **Fixed on:** —
@@ -43,6 +58,7 @@ This file holds the sections of the issues that are **open** (`Open` or `Reopene
 |---|---|
 | 2026-12-05 | Failed in a full run of `cargo test -p taba-node` on Windows and in 1 of 5 runs in a row of the `batch` file (in the other 4 the 10 tests passed in 3 s). |
 | 2026-12-23 | An effect this reading would explain, once in an overloaded hunt of `transactions_cluster.rs` › `a_transaction_whose_coordinator_was_lost_before_deciding_can_be_sent_again`: after the owner was lost, the transaction aborted with `message.stale-receipt` (nothing applied, the message is delivered again). Not seen again in the runs that followed; the cause is not identified. |
+| 2026-12-24 | The same effect in the same test, once in 250 runs of `transactions_cluster.rs`, 10 at a time. |
 
 ## KI-047: The first produce of the Go driver on Kafka 3.9 right after creating a topic
 

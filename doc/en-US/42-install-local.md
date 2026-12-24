@@ -3,8 +3,8 @@ title: Install locally (developers)
 summary: Run Taba on your machine to develop against it - one node with Docker, the three-node cluster with Docker Compose, or built from the source - plus taba-cli, and how to check it and clean up.
 type: guide
 status: stable
-verified-on: 2026-12-03 @ a5d95b8
-sources: [docker-compose.yml, docker-compose.dev.yml, Dockerfile, scripts/install-cli.sh, connectors/examples/run.sh]
+verified-on: 2026-12-24
+sources: [docker-compose.yml, docker-compose.dev.yml, Dockerfile, scripts/install-cli.sh, scripts/install-cli.ps1, connectors/examples/run.sh]
 ---
 
 # Install locally (developers)
@@ -70,8 +70,10 @@ TABA_REPLICATION_FACTOR=1 TABA_STORAGE_DIR=/tmp/taba-dev/taba ./target/release/t
 `taba-cli` manages topics, publishes, consumes and shows the cluster, with a full-screen terminal interface ([20-cli.md](20-cli.md), [20b-cli-ui.md](20b-cli-ui.md)).
 
 ```bash
-# Linux, macOS, Git Bash (PowerShell: scripts/install-cli.ps1). It checks the SHA256 of the Release binary.
+# Linux, macOS, Git Bash. It checks the SHA256 of the Release binary.
 curl -fsSL https://raw.githubusercontent.com/rafaelpontani/taba/main/scripts/install-cli.sh | sh
+# Windows (PowerShell): powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/rafaelpontani/taba/main/scripts/install-cli.ps1 | iex"
+# later, to update it: taba-cli upgrade
 # or, with Rust: cargo install taba-cli
 # or, with nothing installed: docker run --rm -e TABA_CLI_URL=http://host.docker.internal:8080 rafaelpontani/taba-cli topic list
 
@@ -96,6 +98,6 @@ rm -rf /tmp/taba-dev                       # C
 
 ## Sources and evidence
 
-- `docker-compose.yml`, `docker-compose.dev.yml` and `Dockerfile` (paths A and B); `scripts/install-cli.sh` (`taba-cli`).
+- `docker-compose.yml`, `docker-compose.dev.yml` and `Dockerfile` (paths A and B); `scripts/install-cli.sh` and `scripts/install-cli.ps1` (`taba-cli`).
 - Path A is the node `connectors/examples/run.sh` starts to run the tutorials' programs, and the one the README's "Develop on one node" uses.
 - The one-node profile and its limits: [07-cluster.md](07-cluster.md#8-cluster-size-and-the-one-node-profile); the full walk-through of path B: [02-quick-start.md](02-quick-start.md).

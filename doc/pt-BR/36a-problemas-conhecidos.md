@@ -13,6 +13,21 @@ fontes: [.github/workflows/release.yml, .github/workflows/codeql.yml, crates/tab
 
 Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto`). O índice deles, onde fica cada arquivo e o padrão de uma seção estão no [36-problemas-conhecidos.md](36-problemas-conhecidos.md); os corrigidos estão no [36f-problemas-conhecidos.md](36f-problemas-conhecidos.md).
 
+## KI-054: Uma exclusão que não termina numa caça sobrecarregada
+
+**Status:** Aberto · **Achado em:** 2026-12-24 · **Corrigido em:** —
+
+- **Teste:** `transactions_cluster.rs` › `an_open_transaction_survives_the_loss_of_its_coordinator_and_of_the_partitions_it_led` (UC-TRX-020).
+- **Sintoma:** `waited 60 s for: the coordinator was excluded`; um nó fica tentando entrar e é recusado com `cluster.node-frozen` (mais de 1.000 tentativas).
+- **Causa:** não identificada. No log, canais entre nós que não estavam isolados também caíram, sob carga, logo antes das votações.
+- **Próximo passo:** rodar `PAR=10 docker/hang-hunt.sh transactions_cluster` de novo e seguir, pelo id do nó, quem votou em quem e qual nó ficou congelado.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-24 | Falhou uma vez em 250 execuções do arquivo, 10 por vez, na caça do [KI-053](36f-problemas-conhecidos.md#ki-053-testes-de-transação-que-falhavam-sob-carga-e-um-ack-que-nunca-fechava-o-quórum). |
+
 ## KI-050: Um teste de cluster que escolhe uma porta e a perde para outro teste
 
 **Status:** Aberto · **Achado em:** 2026-12-15 · **Corrigido em:** —
@@ -43,6 +58,7 @@ Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto
 |---|---|
 | 2026-12-05 | Falhou numa execução completa de `cargo test -p taba-node` no Windows e em 1 de 5 execuções seguidas do arquivo `batch` (nas outras 4, os 10 testes passaram em 3 s). |
 | 2026-12-23 | Um efeito que essa leitura explicaria, uma vez numa caça sobrecarregada de `transactions_cluster.rs` › `a_transaction_whose_coordinator_was_lost_before_deciding_can_be_sent_again`: perdido o dono, a transação abortou com `message.stale-receipt` (nada aplicado, a mensagem é entregue de novo). Não apareceu mais nas execuções seguintes; a causa não foi identificada. |
+| 2026-12-24 | O mesmo efeito no mesmo teste, uma vez em 250 execuções de `transactions_cluster.rs`, 10 por vez. |
 
 ## KI-047: A primeira produção do driver Go no Kafka 3.9 logo depois de criar um tópico
 

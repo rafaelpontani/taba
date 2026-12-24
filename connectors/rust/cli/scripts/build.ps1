@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  Builds taba-cli on Windows (doc/19b-cli.md, section 18.11.8).
+  Builds taba-cli on Windows (doc/en-US/20-cli.md).
 
 .DESCRIPTION
   With no argument, builds for this machine's platform. -Target builds one target from the table and
   -All builds every one the machine can (x86_64-pc-windows-msvc and aarch64-pc-windows-msvc;
-  the Linux and macOS ones live in build.sh). The result goes to connectors\cli\dist\<target>\, with
+  the Linux and macOS ones live in build.sh). The result goes to connectors\rust\cli\dist\<target>\, with
   the binary and a SHA256SUMS.
 
 .EXAMPLE
@@ -20,7 +20,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$root = (Resolve-Path (Join-Path $here '..\..')).Path   # connectors\, the Cargo workspace of the connectors
+$root = (Resolve-Path (Join-Path $here '..\..')).Path   # connectors\rust\, the Cargo workspace of the connectors
 $dist = Join-Path (Split-Path $here -Parent) 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 
@@ -30,6 +30,9 @@ $env:CARGO_PROFILE_RELEASE_LTO = 'true'
 $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
 $env:CARGO_PROFILE_RELEASE_PANIC = 'abort'
 $env:CARGO_PROFILE_RELEASE_STRIP = 'symbols'
+
+# No VCRUNTIME140.dll: a clean Windows does not have it.
+$env:RUSTFLAGS = "$env:RUSTFLAGS -C target-feature=+crt-static".Trim()
 
 $hostTriple = ((rustc -vV) | Where-Object { $_ -like 'host:*' }) -replace '^host:\s*', ''
 if ($hostTriple -notlike '*-windows-msvc') {

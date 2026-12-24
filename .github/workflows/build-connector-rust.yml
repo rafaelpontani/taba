@@ -1,6 +1,8 @@
 # Build and tests of the Rust connector (taba-client and taba-cli), for x86_64 and arm64 on native runners. Called by
 # ci.yml (branches and pull requests) and by release.yml, which passes the version computed by semantic-release.
 # Uploads the static binary as the artifact `taba-cli-<arch>`, used by the CLI Docker image and the GitHub Release.
+# `cli-binaries` tests and builds taba-cli for Windows and macOS on runners of each (artifacts `cli-<target>`, for the
+# Release), and `cli-packages` builds the .deb and .rpm and `cli-installers` the .msi (for the Release too).
 # Publishing the crates on crates.io is the `crates` job of release.yml.
 name: Rust connector build
 
@@ -47,9 +49,8 @@ jobs:
           VERSION: ${{ inputs.version }}
         working-directory: .
         run: .github/scripts/set-version.sh "$VERSION"
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (toolchain from the input)
+      - uses: ./.github/actions/rust
         with:
-          toolchain: stable
           components: rustfmt, clippy
           targets: ${{ matrix.triple }}-unknown-linux-musl
       - run: sudo apt-get update && sudo apt-get install -y musl-tools
@@ -80,4 +81,138 @@ jobs:
         with:
           name: taba-cli-${{ matrix.arch }}
           path: dist/taba-cli-${{ matrix.arch }}
+          retention-days: 1
+
+  cli-binaries:
+    name: taba-cli (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            extension: .exe
+            rustflags: "-C target-feature=+crt-static" # no VCRUNTIME140.dll, which a clean Windows does not have
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+            extension: .exe
+            rustflags: "-C target-feature=+crt-static"
+          - target: x86_64-apple-darwin
+            runner: macos-latest # ARM64: the Intel runners are scarce, and a release cannot wait for one
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: connectors/rust
+    steps:
+      # The Windows runners check out with CRLF, and set-version.sh compares whole lines of Cargo.lock.
+      - run: git config --global core.autocrlf false
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # set-version.sh is written for GNU sed.
+      - name: GNU sed
+        if: inputs.version != '' && runner.os == 'macOS'
+        working-directory: .
+        run: |
+          brew list gnu-sed >/dev/null 2>&1 || brew install gnu-sed
+          echo "$(brew --prefix gnu-sed)/libexec/gnubin" >> "$GITHUB_PATH"
+      - name: Release version
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        working-directory: .
+        run: .github/scripts/set-version.sh "$VERSION"
+      - uses: ./.github/actions/rust
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: connectors/rust
+          key: ${{ matrix.target }} # the two macOS targets share a runner
+      - name: Rosetta, to run the Intel program
+        if: matrix.target == 'x86_64-apple-darwin'
+        run: arch -x86_64 /usr/bin/true 2>/dev/null || softwareupdate --install-rosetta --agree-to-license
+      - run: cargo test --workspace --locked --target "$TARGET"
+      - run: cargo build --release --locked -p taba-cli --target "$TARGET"
+      - name: Binary in dist
+        env:
+          EXTENSION: ${{ matrix.extension }}
+        working-directory: .
+        run: |
+          mkdir -p dist
+          cp "connectors/rust/target/$TARGET/release/taba-cli$EXTENSION" "dist/taba-cli-$TARGET$EXTENSION"
+          "dist/taba-cli-$TARGET$EXTENSION" --version
+      # Not `taba-*`: that is the pattern of what the images job of release.yml downloads.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-${{ matrix.target }}
+          path: dist/taba-cli-*
+          if-no-files-found: error
+          retention-days: 1
+
+  cli-packages:
+    name: taba-cli packages (.deb and .rpm)
+    needs: connector-rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: taba-cli-*
+          merge-multiple: true
+          path: dist
+      # Installs the amd64 ones on Debian and Fedora before keeping them.
+      - name: Build and check the packages
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          for arch in amd64 arm64; do
+            connectors/rust/cli/scripts/package.sh "${VERSION:-0.0.0}" "$arch" "dist/taba-cli-$arch" packages
+          done
+          connectors/rust/cli/scripts/package.sh --check packages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-packages
+          path: packages
+          if-no-files-found: error
+          retention-days: 1
+
+  cli-installers:
+    name: taba-cli installers (.msi)
+    needs: cli-binaries
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cli-*-pc-windows-msvc
+          merge-multiple: true
+          path: dist
+      # Installs, runs and removes the x64 one before keeping them.
+      - name: Build and check the installers
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $version = if ($env:VERSION) { $env:VERSION } else { '0.0.1' }
+          $package = 'connectors/rust/cli/scripts/package.ps1'
+          & $package -Version $version -Arch x64 -Binary dist/taba-cli-x86_64-pc-windows-msvc.exe -Out installers
+          & $package -Version $version -Arch arm64 -Binary dist/taba-cli-aarch64-pc-windows-msvc.exe -Out installers
+          & connectors/rust/cli/scripts/package.ps1 -Check -Version $version -Out installers
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-installers
+          path: installers
+          if-no-files-found: error
           retention-days: 1

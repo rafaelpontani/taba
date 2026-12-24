@@ -4,13 +4,14 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Cursor};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use taba_cli::app::{run, Platform};
+use taba_cli::app::{run, Package, Platform};
 use taba_cli::profile::Os;
 use taba_cli::tui::{Frame, Key, Terminal};
+use taba_client::http::Response;
 use taba_client::testing::{client, MockTransport, Seen};
 use taba_client::transport::TransportError;
 use taba_client::{Client, Config, Error as ApiError};
@@ -86,6 +87,26 @@ impl Platform for TestPlatform {
             .unwrap()
             .take()
             .map(|t| Box::new(t) as Box<dyn Terminal>)
+    }
+
+    fn fetch(&self, _: &str) -> Result<Response, String> {
+        panic!("only `upgrade` leaves the cluster (tests/upgrade.rs)")
+    }
+
+    fn current_exe(&self) -> io::Result<PathBuf> {
+        panic!("only `upgrade` asks where the program is (tests/upgrade.rs)")
+    }
+
+    fn version_of(&self, _: &Path) -> io::Result<String> {
+        panic!("only `upgrade` runs another binary (tests/upgrade.rs)")
+    }
+
+    fn package_of(&self, _: &Path) -> Option<Package> {
+        panic!("only `upgrade` asks for the package (tests/upgrade.rs)")
+    }
+
+    fn install_package(&self, _: Package, _: &Path) -> io::Result<()> {
+        panic!("only `upgrade` installs a package (tests/upgrade.rs)")
     }
 }
 
