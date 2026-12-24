@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:00 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
+ Transactions
+┌ No transaction yet ──────────────────────────────────────────────────────────┐
+│T begins a transaction. Either everything in it happens, or nothing does.     │
+│                                                                              │
+│1. Receive: open a queue (tab 2, x) and read messages with r.                 │
+│2. Decide what to do with each one: a acks, v returns it, D sends it to the   │
+│dead-letter.                                                                  │
+│3. Publish with p, in as many topics as you want: queues, distributors and    │
+│streams.                                                                      │
+│4. T opens this window again, and Enter commits everything at once.           │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ Only this session: the whole list needs admin. / opens one by its id.
+ T transaction  Enter detail  l language  h help  q quit         ⟳ 5s · L en-US

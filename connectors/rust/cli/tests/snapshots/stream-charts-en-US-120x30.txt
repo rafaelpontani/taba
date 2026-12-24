@@ -1,9 +1,9 @@
  prod https://taba.example:8080  ✔ healthy                                                                 12:00:07 UTC
- 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
 Topics › events · Charts
 ┌ Charts ──────────────────────────────┐┌ End of each partition  ● p0 150  ◆ p1 300  ▲ p2 450  ■ p3 600  ● p4 750  ◆ p5┐
 │  Lag of the groups                 72││980   │                                                                       │
-│  Growth per second            205.9/s││      │                                                                      ⢀│
+│  Flow per second              205.9/s││      │                                                                      ⢀│
 │▶ End of each partition            900││      │                                                                      ⢸│
 │                                      ││      │                                                                      ⡜│
 │                                      ││      │                                                                      ⡇│

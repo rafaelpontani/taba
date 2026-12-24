@@ -3,7 +3,7 @@ title: Observability
 summary: How to monitor Taba — OpenTelemetry (OTLP) and Prometheus, node and topic metrics, cluster and topic conditions, health checks, traces, logs and events.
 type: reference
 status: stable
-verified-on: 2026-12-10
+verified-on: 2026-12-23
 sources: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -230,6 +230,7 @@ The gateways of the node ([39-gateway.md](39-gateway.md)), labelled by `protocol
 | Metric | Type | Unit | Description |
 |---|---|---|---|
 | `taba.write.coordinated` | counter | `{message}` | Message operations coordinated by this node (publishing, invisibility, ack, dead-letter), also those it applies alone as the only responsible node ([D191](30-decisions.md)). |
+| `taba.transactions` | counter | `{transaction}` | Transactions this node decided as their coordinator, by `taba.outcome` ([55-transactions.md](55-transactions.md)). |
 | `taba.write.retries` | counter | `{retry}` | Retries per phase and per destination node. |
 | `taba.write.rollbacks` | counter | `{rollback}` | Rollbacks sent for failing to close the quorum (phase 1). |
 | `taba.write.commit_timeouts` | counter | `{timeout}` | Times write.commit.timeout ran out without a confirmed commit on a replica. |
@@ -543,6 +544,16 @@ An event enters the table below together with the test that waits for it; none i
 | `taba.sync.cleanup` | The cleanup of the copies of the blocks the node stopped owning: `wait` while a member is not active or a member change is pending (it says so on every check), `cleaned` once per table version | `node`, `version` (of the member table), `outcome`, `removed` |
 | `taba.sync.prune_applied` | At the end of the synchronization, the node applied again a prune that arrived while it synchronized, to what is from before it (PRB-058) | `node`, `messaging.destination.name`, `prune_id`, `removed` |
 | `taba.tls.reloaded` | The periodic reload of the cluster certificates folder (`cluster.tls.reload-interval`) ended: `applied` (the new set is in force) or `refused` (the folder is not entirely valid and the previous set applies) | `node`, `outcome`; `pairs` (complete pairs in the new set) when applied |
+| `taba.transaction.abandoned` | The primary of a partition ended a transaction that stayed open there and no coordinator knew | `node`, `topic`, `partition`, `producer`, `offset`, `done` |
+| `taba.transaction.aborted` | A transaction was aborted, and why | `node`, `transaction` or `producer`, `reason` |
+| `taba.transaction.applied` | Everything a decided transaction had to do is done | `node`, `transaction` or `producer` |
+| `taba.transaction.decided` | The decision of a transaction is in the quorum: it is committed (or, of a Kafka producer, ends as `commit` says) | `node`, `transaction` or `producer`, `commit`, `settle`, `writes`, `partitions`, `offsets` |
+| `taba.transaction.enabled` | The internal stream of the coordinators was turned on, at the first use | `node` |
+| `taba.transaction.message_resolved` | The owner of a held message whose deadline passed got the outcome of its transaction | `node`, `transaction` |
+| `taba.transaction.recovered` | A new coordinator found a decided transaction and goes on applying it | `node`, `transaction` |
+| `taba.transaction.state_read` | The new primary of a coordinator partition read its whole state | `node`, `partition`, `keys` |
+| `taba.transaction.takeover_waits` | A node that will lead a coordinator partition waits for a member that did not answer where its log is | `node`, `partition`, `member` |
+| `taba.transaction.timed_out` | A transaction was open for longer than its timeout | `node`, `producer` |
 | `taba.upgrade.decided` | A round of the version upgrade decided: `idle` (nothing to retire), `wait` (`detail` says why: `not-ready`, `syncing`, `unknown-version`, `not-actor`, `draining`, `min-active`), `drain` or `stalled` (`detail` is the member) | `node`, `outcome`, `detail` |
 | `taba.volatile.swept` | A round of the manager of the volatile queues ended, together with the checks it started: what was due at `now` was deleted or kept by then | `node`, `now` (milliseconds since the epoch), `checked` (how many checks the round started) |
 

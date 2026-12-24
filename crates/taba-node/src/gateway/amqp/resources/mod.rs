@@ -1066,6 +1066,15 @@ fn batch_item(out: &mut Vec<u8>, routed: bool, item: &Outgoing) {
     out.push(b'}');
 }
 
+/// One item of the `publish` of `POST /transactions`: a batch item with its topic.
+pub fn transaction_item(topic: &str, routed: bool, item: &Outgoing) -> Vec<u8> {
+    let mut out = Vec::with_capacity(item.stored.body.len() + 128);
+    batch_item(&mut out, routed, item);
+    let topic = format!("{{\"topic\":{},", Value::from(topic));
+    out.splice(..1, topic.into_bytes());
+    out
+}
+
 /// The text headers a distributor's exact targets read (`routingHeaders`).
 fn routing_headers(h: &Table) -> Value {
     Value::Object(

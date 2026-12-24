@@ -3,7 +3,7 @@ título: Convenções
 resumo: As regras de quem altera o código — idioma, estrutura de pastas, regras de código Rust, convenções da API e da configuração, testes, documentação, diagramas, commits — e o checklist ao terminar uma mudança.
 tipo: guia
 status: estável
-verificado-em: 2026-12-03 @ a5d95b8
+verificado-em: 2026-12-23
 fontes: [AGENTS.md, Cargo.toml, crates/taba-node/src, crates/taba-node/tests, .releaserc.json, doc/diagrams, site, connectors/examples]
 ---
 
@@ -164,7 +164,7 @@ doc/diagrams/
 - **Diagramas de sequência:** insira/remova/reordene no array `messages` (qualquer `y` na nova), rode `node doc/diagrams/scripts/respace.mjs doc/diagrams/source/<nome>.json`, depois `generate.sh`. Limites do perfil `showcase`: ≥ 28 px entre mensagens que dividem espaço; proporção do `viewBox` ≤ ~1,55 (se estourar, **divida o diagrama**); largura ≤ ~1085 px.
 - **Diagramas de arquitetura (incl. C4):** sem reespaçamento automático; ajuste `pos` e `size` mantendo vizinhos conectados adjacentes (folga de `6,5 px × caracteres + 21 px` por rótulo de conexão), `boundaries` só `region`/`security-group` e `meta.viewBox` omitido nos novos.
 - **Desenhados por script** (sem JSON): `ring-hash.svg`, `spread-topic.svg`, `fifo-groups.svg` (`generate-hash.mjs`) e o hero do README (`generate-hero.mjs`, com Chrome headless e `ffmpeg`).
-- **Capturas de tela** (PNG, sem JSON): `tui-cluster`, `tui-topics`, `tui-queue-chart`, `tui-node`, `tui-stream`, `tui-stream-partitions`, `tui-stream-charts` e `tui-gateways` são capturas reais da interface do `taba-cli`, uma por idioma. `doc/diagrams/scripts/capture-tui.sh` sobe o Compose, gera carga com `tui-load.mjs` e grava com o VHS num contêiner (Docker e Node ≥ 22; cerca de 7 minutos, porque os gráficos precisam de histórico). Gere de novo quando a interface mudar; `SHOTS="stream gateways"` grava só algumas sessões (`cluster`, `topics`, `stream`, `gateways`), e `TABA_CLI_BIN` usa um build Linux local do `taba-cli` em vez do da Release.
+- **Capturas de tela** (PNG, sem JSON): `tui-cluster`, `tui-topics`, `tui-queue-chart`, `tui-node`, `tui-stream`, `tui-stream-strip`, `tui-stream-partitions`, `tui-stream-charts`, `tui-gateways`, `tui-transactions`, `tui-transaction-detail`, `tui-transaction-review` e `tui-transaction-committed` são capturas reais da interface do `taba-cli`, uma por idioma. `doc/diagrams/scripts/capture-tui.sh` sobe o Compose, gera carga com `tui-load.mjs` e grava com o VHS num contêiner (Docker e Node ≥ 22; cerca de 7 minutos, porque os gráficos precisam de histórico). Gere de novo quando a interface mudar; `SHOTS="stream gateways"` grava só algumas sessões (`cluster`, `topics`, `stream`, `gateways`, `transactions`), e `TABA_CLI_BIN` usa um build Linux local do `taba-cli` em vez do da Release.
 - **Pré-requisitos:** Node ≥ 22, Archify (`~/.claude/skills/archify` ou `ARCHIFY_BIN`), Chrome/Edge (`ARCHIFY_CHROME`).
 - Ao mudar o comportamento descrito num `.md`, **atualize o diagrama** correspondente e regere. Um ponto novo de diagrama, ainda por desenhar, é marcado com um bloco `🖼️ DIAGRAMA PLANEJADO` com `tipo:` e `objetivo:` (o `verificar.mjs` confere).
 
@@ -215,6 +215,7 @@ Gerado pelo levantamento dos `![…](../diagrams/img/…)` desta pasta. Um diagr
 | `test-pyramid` | architecture | `source/test-pyramid.json` | [25](25-testes.md) |
 | `node-ports` | architecture | `source/node-ports.json` | [15](15-api-visao-geral.md) |
 | `write-reception` | sequence | `source/write-reception.json` | [10](10-publicacao.md) |
+| `transaction` | sequence | `source/transaction.json` | [55](55-transacoes.md) |
 | `process-restart` | sequence | `source/process-restart.json` | [07](07-cluster.md) |
 | `node-removal` | sequence | `source/node-removal.json` | [07](07-cluster.md) |
 | `excluded-node-return` | sequence | `source/excluded-node-return.json` | [07](07-cluster.md) |
@@ -228,7 +229,12 @@ Gerado pelo levantamento dos `![…](../diagrams/img/…)` desta pasta. Um diagr
 | `tui-stream` | captura | `doc/diagrams/scripts/capture-tui.sh` | [20b](20b-cli-ui.md) |
 | `tui-stream-partitions` | captura | `doc/diagrams/scripts/capture-tui.sh` | [20b](20b-cli-ui.md) |
 | `tui-stream-charts` | captura | `doc/diagrams/scripts/capture-tui.sh` | [20b](20b-cli-ui.md) |
+| `tui-stream-strip` | captura | `doc/diagrams/scripts/capture-tui.sh` | [20b](20b-cli-ui.md) |
 | `tui-gateways` | captura | `doc/diagrams/scripts/capture-tui.sh` | [20b](20b-cli-ui.md) |
+| `tui-transactions` | captura | `doc/diagrams/scripts/capture-tui.sh` | [20b](20b-cli-ui.md) |
+| `tui-transaction-review` | captura | `doc/diagrams/scripts/capture-tui.sh` | [20b](20b-cli-ui.md) |
+| `tui-transaction-committed` | captura | `doc/diagrams/scripts/capture-tui.sh` | [20b](20b-cli-ui.md) |
+| `tui-transaction-detail` | captura | `doc/diagrams/scripts/capture-tui.sh` | [20b](20b-cli-ui.md) |
 | `architecture-in-brief` | architecture | `source/architecture-in-brief.json` | [46](46-arquitetura-resumida.md) |
 
 > `hero` é usado pelo `README.md` da raiz, e as capturas `tui-*` também. `c4-nivel1-conteineres` e `invisibilidade` ficaram da documentação histórica e **estão desatualizados** (descrevem a API "interna" e a lista de invisíveis em disco, que o código não tem): foram substituídos por `no-visao-geral`, `estados-mensagem` e `consumo`.

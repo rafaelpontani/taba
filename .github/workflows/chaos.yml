@@ -45,4 +45,4 @@ jobs:
             seeds="${base}..$(( base + 200 ))"
           fi
           echo "seeds: $seeds"
-          TABA_CHAOS_SEEDS="$seeds" cargo test --locked --test chaos a_range_of_seeds -- --nocapture
+          TABA_CHAOS_SEEDS="$seeds" cargo test --locked --test chaos --test chaos_transactions a_range_of_seeds -- --nocapture

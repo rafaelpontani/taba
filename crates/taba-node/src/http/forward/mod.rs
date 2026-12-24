@@ -17,6 +17,7 @@ use tower::ServiceExt;
 
 use super::AppState;
 use super::common::ApiError;
+use super::streams::GatewayCall;
 use crate::cluster::protocol::{ForwardRequest, ForwardResponse};
 use crate::cluster::replication::ForwardExecutor;
 use crate::core::error::{ErrorCode, TabaError};
@@ -27,6 +28,10 @@ use crate::core::error::{ErrorCode, TabaError};
 pub struct Forwarded {
     pub client_ip: IpAddr,
 }
+
+/// What a gateway said of the call it made ([`GatewayCall`]), between the two nodes of a forward. A client that sends it
+/// is not heard: it is only read from a forward, and whoever forwards writes it.
+const GATEWAY_HEADER: &str = "taba-gateway-call";
 
 /// Headers that do not cross a forward: they concern a connection, not the call.
 fn hop_by_hop(name: &str) -> bool {
@@ -58,8 +63,13 @@ pub(super) async fn run(
     let mut builder = HttpRequest::builder()
         .method(forward.method.as_str())
         .uri(forward.path_and_query.as_str());
+    let mut gateway: Option<GatewayCall> = None;
     for (name, value) in &forward.headers {
         if hop_by_hop(name) {
+            continue;
+        }
+        if name.eq_ignore_ascii_case(GATEWAY_HEADER) {
+            gateway = serde_json::from_str(value).ok();
             continue;
         }
         if let (Ok(name), Ok(value)) = (
@@ -77,6 +87,9 @@ pub(super) async fn run(
         .and_then(|ip| ip.parse::<IpAddr>().ok())
         .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
     request.extensions_mut().insert(Forwarded { client_ip });
+    if let Some(gateway) = gateway {
+        request.extensions_mut().insert(gateway);
+    }
     request
         .extensions_mut()
         .insert(ConnectInfo(SocketAddr::new(client_ip, 0)));
@@ -120,6 +133,10 @@ pub async fn forward_call(state: &AppState, request: Request) -> Response {
         .extensions
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(peer)| state.client_ip.resolve(*peer, &parts.headers).to_string());
+    let gateway = parts
+        .extensions
+        .get::<GatewayCall>()
+        .and_then(|call| serde_json::to_string(call).ok());
     let forward = ForwardRequest {
         method: parts.method.as_str().to_owned(),
         path_and_query: parts
@@ -129,10 +146,11 @@ pub async fn forward_call(state: &AppState, request: Request) -> Response {
         headers: parts
             .headers
             .iter()
-            .filter(|(name, _)| !hop_by_hop(name.as_str()))
+            .filter(|(name, _)| !hop_by_hop(name.as_str()) && name.as_str() != GATEWAY_HEADER)
             .filter_map(|(name, value)| {
                 Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
             })
+            .chain(gateway.map(|value| (GATEWAY_HEADER.to_owned(), value)))
             .collect(),
         body: body.to_vec(),
         client_ip,

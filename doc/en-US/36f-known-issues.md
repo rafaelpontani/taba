@@ -15,6 +15,8 @@ This file holds the sections of the issues already **fixed**, as history and for
 
 | Code | Issue | Status | Found on | Fixed on |
 |---|---|---|---|---|
+| KI-053 | [Transaction tests that failed under load, and an ack that never closed the quorum](#ki-053-transaction-tests-that-failed-under-load-and-an-ack-that-never-closed-the-quorum) | Fixed | 2026-12-23 | 2026-12-23 |
+| KI-052 | [Stream tests that failed when the machine stopped for half a second](#ki-052-stream-tests-that-failed-when-the-machine-stopped-for-half-a-second) | Fixed | 2026-12-23 | 2026-12-23 |
 | KI-051 | [A topic creation of the Node driver that fails before the broker has the metadata](#ki-051-a-topic-creation-of-the-node-driver-that-fails-before-the-broker-has-the-metadata) | Fixed | 2026-12-22 | 2026-12-22 |
 | KI-049 | [A test that counted on the ring giving a queue to the new node](#ki-049-a-test-that-counted-on-the-ring-giving-a-queue-to-the-new-node) | Fixed | 2026-12-08 | 2026-12-09 |
 | KI-046 | [Tests that still depended on time](#ki-046-tests-that-still-depended-on-time) | Fixed | 2026-12-05 | 2026-12-05 |
@@ -59,6 +61,38 @@ This file holds the sections of the issues already **fixed**, as history and for
 | KI-003 | [Rejoining after a symmetric partition](#ki-003-rejoining-after-a-symmetric-partition) | Fixed | 2026-10-19 | 2026-10-20 |
 | KI-002 | [A healthy channel that does not come back](#ki-002-a-healthy-channel-that-does-not-come-back) | Fixed | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Lock-order inversion when choosing replicas](#ki-001-lock-order-inversion-when-choosing-replicas) | Fixed | 2026-10-18 | 2026-10-18 |
+
+## KI-053: Transaction tests that failed under load, and an ack that never closed the quorum
+
+**Status:** Fixed · **Found on:** 2026-12-23 · **Fixed on:** 2026-12-23
+
+- **Test:** `transactions_cluster.rs` › `a_decided_transaction_is_applied_by_the_next_coordinator` (UC-TRX-012), `an_open_transaction_survives_the_loss_of_its_coordinator_and_of_the_partitions_it_led` (UC-TRX-020).
+- **Symptom:** five: `503 cluster.quorum-unavailable` where the test expected `202`; `waited 60 s for the event taba.transaction.applied`; `the node also leads partitions of the stream`; `ClusterNotMember` in a publication; and a test that never ended, with one core busy and not even the 60 s limit going off.
+- **Cause:** (1) the same as [KI-052](#ki-052-stream-tests-that-failed-when-the-machine-stopped-for-half-a-second): `write.commit.timeout` at 400 ms, and a call sent only once. (2) **A defect of the server:** the commit of the ack reached one copy and was lost with the coordinator before it reached the owner; from then on that copy answered `message.not-found` to every ack, and with only two nodes left the quorum never closed. (3) The test took for granted that the coordinator also led a partition of the stream, which depends on the ids of the nodes. (4) A node that had just been excluded passed the `403 cluster.not-member` of another node on to its client. (5) The test looked for an id coordinated by a chosen node in a search with no end and no `await`: which node leads what comes from the ids of the nodes, and in about 0.3% of the runs that node leads none of the 16 internal partitions.
+- **Fix (2026-12-23):** (1) the file starts the cluster with 5 s and the calls that can be repeated are repeated with the same `id`; (2) a copy that already consumed the message agrees with the ack (D390); (3) the test chooses a coordinator that leads a partition; (4) the client gets `503 stream.primary-unavailable`, which it repeats; (5) the test chooses the id and the coordinator together, in a search with a limit.
+- **Verification:** `an_ack_that_reached_one_copy_before_its_coordinator_was_lost_does_not_hold_the_message_forever` holds the commits of the ack to the owner, loses the coordinator and acks again: it fails without the fix. 48 runs of the whole file, 6 at a time: no failure and no hang.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-23 | Failed in the `Server (build and tests, arm64)` job of the candidate of v0.3.34, which was not published; the hunt that followed, with the logs on, showed the others. The search with no end hung 1 of 328 runs of its test; the ring rebuilt from the node ids of that log gave 9, 7 and 0 partitions to the three nodes. Fixed and verified as above. |
+
+## KI-052: Stream tests that failed when the machine stopped for half a second
+
+**Status:** Fixed · **Found on:** 2026-12-23 · **Fixed on:** 2026-12-23
+
+- **Test:** `stream_cluster.rs` › `when_a_primary_is_excluded_a_replica_takes_over_with_every_confirmed_record` (UC-LOG-034) and `a_publication_on_any_node_reaches_the_primary_and_every_replica`.
+- **Symptom:** a publication answered `503 cluster.quorum-unavailable` ("The replicas of the partition did not confirm the records in time.") where the test expects `201`.
+- **Cause:** the tests run with `write.commit.timeout` at 400 ms, and a pause of the machine longer than that ends the wait. In 24 runs, 4 at a time, the 3 that failed were 3 separate processes whose answers have a `requestId` of the **same millisecond**: the whole machine had stopped. The answer is right, and a publication cannot be repeated in these tests, because the reads count the records.
+- **Fix (2026-12-23):** no test of this file is about a commit that runs out of time, so all of them start the cluster with 5 s.
+- **Verification:** 48 runs of the binary, 6 at a time, with the disk of the machine busy: no failure.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-23 | Failed once in a full run on Windows with the disk almost full, and in 3 of 24 runs in a row; fixed and verified as above. |
 
 ## KI-051: A topic creation of the Node driver that fails before the broker has the metadata
 

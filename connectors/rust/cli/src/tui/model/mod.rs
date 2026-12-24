@@ -9,12 +9,13 @@ use taba_client::Error;
 use crate::profile::ConfigFile;
 use crate::tui::api::{
     ApiCall, Backup, ClusterStatus, Drain, FlushReport, GatewayInfo, GatewayStatus, Me, Missing,
-    Nodes, ResetTarget, Severity, StopReport, Token, Topic, TopicKind, TopicNumbers,
+    Nodes, Reason, ResetTarget, Severity, StopReport, Token, Topic, TopicKind, TopicNumbers,
 };
 use crate::tui::editor::Editor;
 use crate::tui::history::{History, Point, Ring};
 use crate::tui::i18n::{self, Lang};
 use crate::tui::prom::{self, Metrics};
+use crate::tui::screens::transactions::{self, Detail, TransactionsScreen};
 use crate::tui::theme::Theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,15 +25,17 @@ pub enum Tab {
     Tokens,
     Profiles,
     Gateways,
+    Transactions,
 }
 
 /// The messages are not a tab: they are one of the views of a topic (`Topics › name › Messages`).
-pub const TABS: [Tab; 5] = [
+pub const TABS: [Tab; 6] = [
     Tab::Cluster,
     Tab::Topics,
     Tab::Tokens,
     Tab::Profiles,
     Tab::Gateways,
+    Tab::Transactions,
 ];
 
 impl Tab {
@@ -47,6 +50,7 @@ impl Tab {
             Tab::Tokens => "tab.tokens",
             Tab::Profiles => "tab.profiles",
             Tab::Gateways => "tab.gateways",
+            Tab::Transactions => "tab.transactions",
         }
     }
 }
@@ -94,6 +98,8 @@ pub struct Fail {
     pub retry_after: Option<u64>,
     /// `root` or the permission that was missing (`403 auth.forbidden`).
     pub required: Option<String>,
+    /// The first item of the request the error names (`details`).
+    pub detail: Option<Box<Reason>>,
 }
 
 impl Fail {
@@ -118,6 +124,7 @@ impl From<&Error> for Fail {
             request_id: e.request_id.clone(),
             retry_after: e.retry_after,
             required,
+            detail: Reason::of_error(&body).map(Box::new),
         }
     }
 }
@@ -195,6 +202,11 @@ impl<T> Feed<T> {
         self.next_at = 0;
     }
 
+    /// It was asked for (or never read), whatever the schedule says.
+    pub fn asked(&self) -> bool {
+        self.next_at == 0
+    }
+
     pub fn reset(&mut self) {
         *self = Feed::default();
     }
@@ -217,6 +229,8 @@ pub enum Pending {
     Prune(String),
     /// Moves a consumer group of a stream (D347): the stream, the group and where to.
     ResetOffsets(String, String, ResetTarget),
+    /// Throws away the transaction being put together; nothing is called.
+    DiscardTransaction,
 }
 
 impl Pending {
@@ -234,7 +248,7 @@ impl Pending {
             Pending::ResetOffsets(topic, group, to) => {
                 ApiCall::ResetOffsets(topic.clone(), group.clone(), to.clone())
             }
-            Pending::RemoveProfile(_) => return None,
+            Pending::RemoveProfile(_) | Pending::DiscardTransaction => return None,
         })
     }
 }
@@ -272,6 +286,8 @@ pub enum InputPurpose {
     TokenFilter,
     /// The part of a topic name the Topics tab filters by.
     TopicFilter,
+    /// The `id` of the transaction to open.
+    TransactionFind,
     /// What `f` looks for in the rows of the Messages view (D346).
     MessageFind,
     /// The file the charts of a queue are written to (every line of the three charts).
@@ -331,6 +347,10 @@ pub enum Modal {
     },
     /// A form: a token or a profile.
     Editor(Editor),
+    /// The transaction being put together: its items, to commit or to throw away (`T`).
+    Transaction,
+    /// What became of a transaction.
+    TransactionDetail(Box<Detail>),
     /// The secret of a token that was just created.
     Secret(Secret),
 }
@@ -605,8 +625,13 @@ pub struct Messages {
     /// many records it asked for.
     pub page: Option<(u64, Toward, u32)>,
     /// A stream: the view follows the end of the partition, and each reading of the partitions brings what was
-    /// appended on top (`Space` pauses and resumes).
+    /// appended on top.
     pub live: bool,
+    /// A stream: following the end was asked for (`Space`). Until then the rows are those of the moment it was read,
+    /// so nothing moves under who scrolls.
+    pub follow: bool,
+    /// A stream opened before the end of its partition is known: the next reading of the partitions starts it.
+    pub waiting: bool,
     /// A stream: put the cursor on the last row (the oldest) when the page that is coming arrives (`End`).
     pub select_last: bool,
     /// A stream: the consumer group shown as a reference (`c`, D345): where it is committed in each partition and how
@@ -656,7 +681,8 @@ pub struct TopicMonitor {
     /// The reading on a schedule; its data is unused, the samples go to `series`.
     pub feed: Feed<()>,
     /// One ring per line: `visible`, `invisible`, `published`, `consumed`, `acked`, `oldest` and `g:<group>` of a
-    /// queue; `lag`, `g:<group>` (its lag), `growth` and `p:<partition>` (its end) of a stream.
+    /// queue; `lag`, `g:<group>` (its lag), `appended`, `r:<group>` (what it processed) and
+    /// `p:<partition>` (its end) of a stream.
     pub series: std::collections::HashMap<String, crate::tui::history::Ring>,
     /// The groups charted, in the order they first showed up (at most three), so their colors stay.
     pub groups: Vec<String>,
@@ -664,9 +690,18 @@ pub struct TopicMonitor {
     pub partitions: Option<Vec<taba_client::stream::PartitionInfo>>,
     /// The partition under the cursor in the Partitions view.
     pub partition: usize,
-    /// When the last reading of a stream was taken and the end of each partition that answered, so the next one
-    /// gives the growth per second.
-    pub last_ends: Option<(u64, std::collections::HashMap<u32, u64>)>,
+    /// What the last reading of a stream said, so the next one gives the flow per second.
+    pub last_offsets: Option<StreamOffsets>,
+}
+
+/// The offsets of a reading of the partitions of a stream; one that did not answer is left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamOffsets {
+    pub at: u64,
+    /// The end of each partition.
+    pub ends: std::collections::HashMap<u32, u64>,
+    /// What each group committed in each partition.
+    pub committed: std::collections::HashMap<(String, u32), u64>,
 }
 
 impl TopicMonitor {
@@ -684,7 +719,7 @@ impl TopicMonitor {
             groups: Vec::new(),
             partitions: None,
             partition: 0,
-            last_ends: None,
+            last_offsets: None,
         }
     }
 
@@ -901,6 +936,9 @@ pub struct Model {
     pub tokens: TokensScreen,
     pub topics: TopicsScreen,
     pub gateways: GatewaysScreen,
+    pub transactions: TransactionsScreen,
+    /// Makes the `id` of a transaction from the wall clock (the tests give predictable ones).
+    pub new_id: fn(i64) -> String,
     pub profiles: ProfilesScreen,
     /// Waiting for the person to choose a profile: nothing is read until then.
     pub awaiting_profile: bool,
@@ -947,6 +985,8 @@ impl Model {
             tokens: TokensScreen::default(),
             topics: TopicsScreen::default(),
             gateways: GatewaysScreen::default(),
+            transactions: TransactionsScreen::default(),
+            new_id: transactions::random_id,
             profiles: ProfilesScreen {
                 selected: options.profiles.default.clone(),
                 file: options.profiles,
@@ -977,6 +1017,7 @@ impl Model {
         self.tokens = TokensScreen::default();
         self.topics = TopicsScreen::default();
         self.gateways = GatewaysScreen::default();
+        self.transactions = TransactionsScreen::default();
         let retention = self.history.retention_ms() / 1000;
         let interval = self.history.interval_ms() / 1000;
         self.history = History::new(retention, interval);

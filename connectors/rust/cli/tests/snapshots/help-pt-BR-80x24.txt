@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ saudável                        12:00:00 UTC
- 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways │ 6 Transações
 ┌ Co┌ Ajuda ───────────────────────────────────────────────────────────────┐───┐
 │✔ s│i               Detalhe do nó, ou o que uma condição significa       ▲│   │
 └───│d               Drenar o nó                                          █│───┘
@@ -8,16 +8,16 @@ Memb│u               Devolver o nó                                        █
 │Nó │B               Flush do backup de todos os nós                      █│q  │
 │▶ 0│S               Parar o cluster                                      █│   │
 │  0│m               Gráficos do cluster                                  █│   │
-│  0│1…5             Ir a uma aba                                         █│   │
-│   │] · Alt+→       Aba seguinte                                         █│   │
-└───│[ · Alt+←       Aba anterior                                         ║│───┘
-┌ Me│Tab             Painel seguinte                                      ║│nto┐
-│844│Shift+Tab       Painel anterior                                      ║│   │
+│  0│1…6             Ir a uma aba                                         █│   │
+│   │T               Começar uma transação, ou rever a aberta             █│   │
+└───│] · Alt+→       Aba seguinte                                         ║│───┘
+┌ Me│[ · Alt+←       Aba anterior                                         ║│nto┐
+│844│Tab             Painel seguinte                                      ║│   │
+│   │Shift+Tab       Painel anterior                                      ║│   │
 │   │↑ k             Subir                                                ║│   │
-│   │↓ j             Descer                                               ║│   │
-│768│PgUp Ctrl+u     Rolar uma página para cima                           ║│  ⠈│
-│   │PgDn Ctrl+d     Rolar uma página para baixo                          ║│   │
-│691│Home g          Primeiro                                             ▼│   │
+│768│↓ j             Descer                                               ║│  ⠈│
+│   │PgUp Ctrl+u     Rolar uma página para cima                           ║│   │
+│691│PgDn Ctrl+d     Rolar uma página para baixo                          ▼│   │
 │   │Esc fecha                                                             │───│
 │  -└──────────────────────────────────────────────────────────────────────┘ora│
 └─────────────────────────┘└────────────────────────┘└─────────────────────────┘

@@ -3,7 +3,8 @@
 # cluster in distributed mode and a Confluent Schema Registry whose only Kafka is the target, doing what an operator does
 # with them. Connect keeps its configurations, offsets and status in compacted topics and divides the work through a group
 # of protocol type `connect`; Schema Registry keeps the schemas in a compacted topic and elects its leader through a group
-# of protocol type `sr` (D367).
+# of protocol type `sr` (D367). And a Kafka Streams application, killed and started again, with at_least_once and with
+# exactly_once_v2, which commits its input, its state and its output in one transaction (D350).
 #
 #   connectors/gateway-contract-broker/ecosystem.sh                       # against one Taba node with gateway.kafka on
 #   connectors/gateway-contract-broker/ecosystem.sh --target reference    # against Apache Kafka 4.1: proves the checks right
@@ -31,6 +32,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # registry, Confluent's. Both pinned by digest (D226).
 CONNECT_IMAGE="$(gw_reference_image 4.1)"
 CONNECT_FILE_JAR=/opt/kafka/libs/connect-file-4.1.1.jar
+# Runs Streams.java with the libraries of the Kafka image, which has no compiler (the image of the Java drivers).
+JDK_IMAGE="maven:3.9-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584"
 REGISTRY_IMAGE="confluentinc/cp-schema-registry:8.1.1@sha256:ba3353d723c3f0b5c5d84d63b5dfd864e2b6b271dd34d569aae7f6e7beaf84c7"
 
 gw_require_docker
@@ -113,6 +116,21 @@ got="$(docker exec "$CONNECT" cat /tmp/gb-output.txt 2>/dev/null)"
 # A restart of the worker: it reads back its compacted topics and runs the same connectors.
 docker restart "$CONNECT" >/dev/null
 check connect-again
+
+# Kafka Streams: the jars of the Kafka image, the application compiled when it starts.
+LIBS="$GW_TMP/streams"
+mkdir -p "$LIBS"
+libs="$(docker create "$CONNECT_IMAGE")"
+GW_CONTAINERS+=("$libs")
+docker cp "$libs:/opt/kafka/libs/." - | tar -xf - -C "$LIBS" --wildcards \
+  '*kafka-clients-*' '*kafka-streams-4*' '*rocksdbjni-*' '*slf4j-api-*' '*jackson-*' '*lz4*' '*snappy*' '*zstd*'
+for guarantee in at_least_once exactly_once_v2; do
+  gw_step "Kafka Streams with $guarantee"
+  docker run --rm --network "$GW_NETWORK" -v "$(gw_hostpath "$REPO_ROOT"):/repo:ro" -v "$(gw_hostpath "$LIBS"):/libs:ro" \
+    -e BOOTSTRAP="$BOOTSTRAP" -e JAAS="$JAAS" -e SOURCE=/repo/connectors/gateway-contract-broker/ecosystem/Streams.java \
+    "$JDK_IMAGE" sh -c 'exec java -cp "/libs/*" "$SOURCE" check "$1"' check "$guarantee" 2>"$GW_TMP/streams-$guarantee.log" | tee -a "$LOG"
+  [ "$(grep -c "ecosystem streams-$guarantee" "$LOG")" -ge 2 ] || line 1 "streams-$guarantee" "$(tail -5 "$GW_TMP/streams-$guarantee.log")"
+done
 
 PASS="$(grep -c '^RESULT PASS ' "$LOG" || true)"
 FAIL="$(grep -c '^RESULT FAIL ' "$LOG" || true)"

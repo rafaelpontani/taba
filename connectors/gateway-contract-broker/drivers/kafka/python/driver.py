@@ -13,6 +13,7 @@ import urllib.parse
 import kafka
 from kafka import KafkaAdminClient, KafkaConsumer, KafkaProducer, TopicPartition
 from kafka.admin import ConfigResource, NewPartitions, NewTopic
+from kafka.structs import OffsetAndMetadata
 from kafka.errors import KafkaError, for_code
 
 TIMEOUT = 15.0
@@ -171,12 +172,13 @@ def text(b):
 
 def op_fetch(f):
     tp = TopicPartition(f["topic"], int(f["partition"]))
-    consumer = plain_consumer()
+    extra = {"isolation_level": f["isolation"]} if "isolation" in f else {}
+    consumer = plain_consumer(**extra)
     try:
         consumer.assign([tp])
         consumer.seek(tp, int(f["offset"]))
         records = []
-        deadline = time.time() + TIMEOUT
+        deadline = time.time() + (int(f["wait"]) / 1000 if "wait" in f else TIMEOUT)
         while len(records) < int(f["count"]) and time.time() < deadline:
             for batch in consumer.poll(timeout_ms=500).values():
                 records.extend(batch)
@@ -239,6 +241,87 @@ def op_committed(f):
     return {"offset": str(-1 if offset is None else offset)}
 
 
+_txn_producers = {}
+
+
+def txn_error(e):
+    """A producer that lost its transactional.id: the clients name it in more than one way."""
+    name = error_name(e)
+    fenced = any(word in name.upper() for word in ("FENCED", "INVALID_PRODUCER_EPOCH", "INVALIDPRODUCEREPOCH"))
+    return OpError("FENCED" if fenced else name)
+
+
+def txn_producer(txn_id, timeout_ms=60000):
+    p = KafkaProducer(acks="all", linger_ms=0, transactional_id=txn_id, transaction_timeout_ms=timeout_ms, **common())
+    p.init_transactions()
+    return p
+
+
+def op_txn_begin(f):
+    try:
+        if f["name"] not in _txn_producers:
+            _txn_producers[f["name"]] = txn_producer(f["id"], int(f.get("timeout", 60000)))
+        _txn_producers[f["name"]].begin_transaction()
+    except KafkaError as e:
+        raise txn_error(e)
+    return {}
+
+
+def op_txn_produce(f):
+    try:
+        future = _txn_producers[f["name"]].send(
+            f["topic"], value=urllib.parse.unquote(f["value"]).encode(), partition=int(f["partition"]))
+        return {"offset": str(future.get(timeout=TIMEOUT).offset)}
+    except KafkaError as e:
+        raise txn_error(e)
+
+
+def op_txn_commit(f):
+    try:
+        _txn_producers[f["name"]].commit_transaction()
+    except KafkaError as e:
+        raise txn_error(e)
+    return {}
+
+
+def op_txn_abort(f):
+    try:
+        _txn_producers[f["name"]].abort_transaction()
+    except KafkaError as e:
+        raise txn_error(e)
+    return {}
+
+
+def op_txn_transform(f):
+    count = int(f["count"])
+    consumer = plain_consumer(group_id=f["group"], auto_offset_reset="earliest", isolation_level="read_committed")
+    out = None
+    try:
+        out = txn_producer(f["id"])
+        consumer.subscribe([f["from"]])
+        records = []
+        deadline = time.time() + 2 * TIMEOUT
+        while len(records) < count and time.time() < deadline:
+            for batch in consumer.poll(timeout_ms=500).values():
+                records.extend(batch)
+        out.begin_transaction()
+        for r in records:
+            out.send(f["to"], value=b"t-" + r.value, partition=0)
+        offsets = {tp: OffsetAndMetadata(consumer.position(tp), "", -1) for tp in consumer.assignment()}
+        out.send_offsets_to_transaction(offsets, consumer.group_metadata())
+        if f["end"] == "commit":
+            out.commit_transaction()
+        else:
+            out.abort_transaction()
+    except KafkaError as e:
+        raise txn_error(e)
+    finally:
+        consumer.close()
+        if out is not None:
+            out.close()
+    return {"values": ",".join(text(r.value) for r in records)}
+
+
 def op_describe_config(f):
     try:
         found = admin().describe_configs([ConfigResource("TOPIC", f["topic"])], config_filter="all")
@@ -290,6 +373,11 @@ OPS = {
     "listOffset": op_list_offset,
     "groupConsume": op_group_consume,
     "committed": op_committed,
+    "txnBegin": op_txn_begin,
+    "txnProduce": op_txn_produce,
+    "txnCommit": op_txn_commit,
+    "txnAbort": op_txn_abort,
+    "txnTransform": op_txn_transform,
     "describeConfig": op_describe_config,
     "alterConfig": op_alter_config,
     "listGroups": op_list_groups,
@@ -325,7 +413,7 @@ def compare(op, expected, got):
 def run_line(op, f, expected):
     """(status, detail) of one line."""
     want_error = expected.pop("error", None)
-    deadline = time.time() + (60 if op in EVENTUAL else 0)
+    deadline = time.time() + (60 if op in EVENTUAL or f.get("stable") == "yes" else 0)
     while True:
         try:
             got = OPS[op](f)

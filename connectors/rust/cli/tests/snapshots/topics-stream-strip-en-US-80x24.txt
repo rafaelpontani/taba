@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:07 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
+2 topics  sorted by name (s)
+┌──────────────────────────────────────────────────────────────────────────────┐
+│Name                  Type         Depth    Pub/s  Cons/s Age     State       │
+│▶ events              stream              —      —      —       — —           │
+│  orders              queue fifo      1,500   12.5    3.0  2m 05s ▲ backlog   │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌ Lag of the groups  ● 72─┐┌ Flow per sec  ● 205.9/s┐┌ End of each partiti  900┐
+│79    │                 ⢠││226.5/s│               ⠠││980   │                 ⢠│
+│      │                 ⡸││       │                ││      │                 ⡜│
+│      │                 ⡇││       │                ││      │                 ⠃│
+│40    │                  ││113.2/s│                ││500   │                 ⠁│
+│      │                  ││       │                ││      │                 ⠁│
+│0     │                 ⣀││0.0/s  │               ⢀││20    │                 ⠊│
+│      └──────────────────││       └────────────────││      └──────────────────│
+│-5m 00s               now││ -5m 00s             now││-5m 00s               now│
+└─────────────────────────┘└────────────────────────┘└─────────────────────────┘
+ Enter actions  g charts  l language  h help  q quit             ⟳ 5s · L en-US

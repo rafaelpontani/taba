@@ -90,6 +90,35 @@ publishText topic={p}-h body=slow
 handle topic={p}-h mode=slow hold=5 visibility=3 wait=2 => handled=1 failed=false leaseLost=false
 consume topic={p}-h wait=0 => count=0
 
+# --- transactions: acks and publications take effect all or none, in one call (doc 55, UC-CNT-049) ----------------
+createTopic name={p}-tx type=queue
+createTopic name={p}-tx-out type=queue
+publishText topic={p}-tx body=a
+publishText topic={p}-tx body=b
+# Sent twice with the same id: applied once.
+transaction topic={p}-tx max=10 wait=2 visibility=30 action=ack to={p}-tx-out texts=x,y twice=true => id=* status=committed count=2 known=committed
+consume topic={p}-tx wait=0 => count=0
+drain topic={p}-tx-out count=2 timeout=10 => count=2 bodies=x,y
+consume topic={p}-tx-out wait=0 => count=0
+publishText topic={p}-tx body=back
+transaction topic={p}-tx max=1 wait=2 visibility=30 action=release to={p}-tx-out texts=w => status=committed count=1
+drain topic={p}-tx-out count=1 timeout=10 => bodies=w
+transaction topic={p}-tx max=1 wait=2 visibility=30 action=deadLetter => status=committed count=0
+drain topic={p}-tx-dead-letter count=1 timeout=10 => bodies=back
+# The receipt of the message is old: nothing of the transaction is applied.
+publishText topic={p}-tx body=c
+transaction topic={p}-tx max=1 wait=2 visibility=30 action=ack stale=true to={p}-tx-out texts=z => error=transaction.aborted status=409
+consume topic={p}-tx-out wait=0 => count=0
+
+# --- a handler whose publication goes out with the ack of the message (UC-CNT-050) ------------------------------
+createTopic name={p}-txh type=queue
+publishText topic={p}-txh body=in
+handle topic={p}-txh mode=fail publishTo={p}-tx-out visibility=1 wait=2 => handled=0 failed=true bodies=in
+consume topic={p}-tx-out wait=0 => count=0
+handle topic={p}-txh mode=ok publishTo={p}-tx-out wait=10 => handled=1 failed=false bodies=in
+consume topic={p}-txh wait=0 => count=0
+drain topic={p}-tx-out count=1 timeout=10 => bodies=in
+
 # --- subscribe: acknowledges what the handler accepted and gives back what it refused ---------------------------
 createTopic name={p}-sub type=queue
 publishText topic={p}-sub body=a

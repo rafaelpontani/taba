@@ -1,4 +1,5 @@
 use super::batch::{NewRecord, Producer};
+use super::producers::{self, Aborted, ProducerCheck};
 use super::*;
 
 fn record(value: &str, timestamp: i64) -> NewRecord<'_> {
@@ -201,7 +202,7 @@ fn compressed_and_transactional_batches_are_refused() {
     );
     assert_eq!(
         batch::validate(&with_attributes(&good, 0x20), 1 << 20),
-        Err(BatchError::Transactional)
+        Err(BatchError::Control)
     );
 }
 
@@ -838,7 +839,275 @@ fn a_compressed_batch_that_does_not_decompress_or_inflates_past_the_limit_is_ref
             "codec {codec}"
         );
     }
-    // A transactional batch is left for validate to refuse with its own reason.
+    // A transactional batch stays one, and a control batch is left for validate to refuse with its own reason.
     let transactional = compressed_as(&plain, compression::GZIP | 0x10, &gzip(records));
-    assert_eq!(compression::decompress(&transactional, 1 << 20), Ok(None));
+    let written_out = compression::decompress(&transactional, 1 << 20)
+        .unwrap()
+        .unwrap();
+    assert!(
+        batch::parse_header(&written_out)
+            .unwrap()
+            .is_transactional()
+    );
+    let control = compressed_as(&plain, compression::GZIP | 0x20, &gzip(records));
+    assert_eq!(compression::decompress(&control, 1 << 20), Ok(None));
+}
+
+/// A batch of the producer, in a transaction or not, with the values as records.
+fn produced(values: &[&str], id: i64, epoch: i16, sequence: i32, transactional: bool) -> Vec<u8> {
+    let records: Vec<_> = values.iter().map(|v| record(v, 1)).collect();
+    let mut bytes = batch::encode(
+        &records,
+        Some(Producer {
+            id,
+            epoch,
+            base_sequence: sequence,
+        }),
+    );
+    if transactional {
+        batch::make_transactional(&mut bytes);
+    }
+    bytes
+}
+
+fn settled(log: &PartitionLog, with_aborted: bool) -> Vec<(u64, String)> {
+    let end = log.stable_end(log.end_offset());
+    let mut out = Vec::new();
+    let mut offset = log.start_offset();
+    while offset < end {
+        let read = log
+            .read_settled(offset, 1 << 20, end, with_aborted)
+            .unwrap();
+        assert!(read.next_offset > offset);
+        out.extend(values_of(&read));
+        offset = read.next_offset;
+    }
+    out
+}
+
+fn texts(found: &[(u64, String)]) -> Vec<&str> {
+    found.iter().map(|(_, v)| v.as_str()).collect()
+}
+
+/// UC: UC-LOG-053
+#[test]
+fn an_open_transaction_holds_the_stable_end_until_its_marker_is_confirmed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = open(tmp.path(), LogConfig::default());
+    log.append(&mut [produced(&["a"], 1, 0, 0, false)], 1, 1)
+        .unwrap();
+    log.append(&mut [produced(&["b", "c"], 2, 0, 0, true)], 1, 1)
+        .unwrap();
+    log.append(&mut [produced(&["d"], 1, 0, 1, false)], 1, 1)
+        .unwrap();
+    assert_eq!(log.stable_end(4), 1);
+    assert_eq!(texts(&settled(&log, false)), ["a"]);
+
+    let marker = log.append_marker(2, 0, true, 1, 2).unwrap();
+    assert_eq!(marker, 4);
+    // The quorum does not have the marker yet.
+    assert_eq!(log.stable_end(4), 1);
+    assert_eq!(log.stable_end(5), 5);
+    assert_eq!(texts(&settled(&log, false)), ["a", "b", "c", "d"]);
+    assert!(log.aborted_between(0, 5).is_empty());
+}
+
+/// UC: UC-LOG-053
+#[test]
+fn an_aborted_transaction_is_left_out_and_listed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = open(tmp.path(), LogConfig::default());
+    log.append(&mut [produced(&["a"], 7, 0, 0, true)], 1, 1)
+        .unwrap();
+    log.append(&mut [produced(&["x"], 8, 0, 0, true)], 1, 1)
+        .unwrap();
+    log.append_marker(7, 1, false, 1, 2).unwrap();
+    assert_eq!(log.stable_end(3), 1, "the other one is still open");
+    log.append_marker(8, 0, true, 1, 2).unwrap();
+    // The same producer again, with the epoch the abort gave it.
+    log.append(&mut [produced(&["b"], 7, 1, 0, true)], 1, 1)
+        .unwrap();
+    log.append_marker(7, 1, true, 1, 2).unwrap();
+
+    assert_eq!(texts(&settled(&log, false)), ["x", "b"]);
+    assert_eq!(texts(&settled(&log, true)), ["a", "x", "b"]);
+    assert_eq!(
+        log.aborted_between(0, 6),
+        [Aborted {
+            producer_id: 7,
+            first: 0,
+            last: 2
+        }]
+    );
+    // The old instance is told that it was replaced, not that it lost records.
+    let old = batch::parse_header(&produced(&["z"], 7, 0, 1, true)).unwrap();
+    assert_eq!(
+        log.check_producer(&[old]),
+        ProducerCheck::Fenced { epoch: 1 }
+    );
+    // What is on disk is what a Kafka client reads: a control batch.
+    let raw = log.read(2, 1 << 20, 3).unwrap();
+    let (header, bytes) = raw.batches().next().unwrap().unwrap();
+    assert!(header.is_control() && header.is_transactional());
+    assert_eq!(batch::marker_commits(bytes), Some(false));
+}
+
+/// UC: UC-LOG-054
+#[test]
+fn the_producers_and_the_transactions_come_back_when_the_log_opens_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut before = None;
+    // Without a clean stop, with one, and with segments that rolled in between.
+    for (clean, rounds) in [(false, 2), (true, 2), (false, 90)] {
+        let dir = tmp.path().join(format!("{clean}-{rounds}"));
+        let expected = {
+            let log = open(&dir, small_config());
+            for n in 0..rounds {
+                log.append(&mut [produced(&["gone"], 5, 0, n, true)], 1, 1)
+                    .unwrap();
+                log.append_marker(5, 0, n % 2 == 0, 1, 2).unwrap();
+            }
+            log.append(&mut [produced(&["open"], 6, 3, 0, true)], 1, 1)
+                .unwrap();
+            log.append(&mut [produced(&["after"], 9, 0, 0, false)], 1, 1)
+                .unwrap();
+            if clean {
+                log.checkpoint().unwrap();
+            }
+            (
+                log.stable_end(u64::MAX),
+                log.aborted_between(0, u64::MAX),
+                log.producer(5)
+                    .map(|p| (p.epoch, p.last_sequence, p.marker)),
+                log.producer(6).and_then(|p| p.open).map(|(first, _)| first),
+            )
+        };
+        let log = open(&dir, small_config());
+        let after = (
+            log.stable_end(u64::MAX),
+            log.aborted_between(0, u64::MAX),
+            log.producer(5)
+                .map(|p| (p.epoch, p.last_sequence, p.marker)),
+            log.producer(6).and_then(|p| p.open).map(|(first, _)| first),
+        );
+        assert_eq!(after, expected, "clean: {clean}, rounds: {rounds}");
+        assert_eq!(after.1.len() as i32, rounds / 2);
+        assert_eq!(after.0, after.3.unwrap());
+        let next = batch::parse_header(&produced(&["n"], 9, 0, 1, false)).unwrap();
+        assert_eq!(log.check_producer(&[next]), ProducerCheck::Append);
+        before = Some(after);
+    }
+    assert!(before.is_some());
+}
+
+/// UC: UC-LOG-054
+#[test]
+fn a_cut_takes_back_the_end_of_a_transaction() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = open(tmp.path(), small_config());
+    log.append(&mut [produced(&["a"], 1, 0, 0, true)], 1, 1)
+        .unwrap();
+    for n in 1..60 {
+        log.append(&mut [produced(&["b"], 1, 0, n, true)], 1, 1)
+            .unwrap();
+    }
+    log.append_marker(1, 0, false, 1, 2).unwrap();
+    assert_eq!(log.stable_end(61), 61);
+    log.truncate(60).unwrap();
+    assert_eq!(log.stable_end(60), 0);
+    assert!(log.aborted_between(0, 100).is_empty());
+    log.append_marker(1, 0, true, 2, 2).unwrap();
+    assert_eq!(settled(&log, false).len(), 60);
+}
+
+/// UC: UC-LOG-055
+#[test]
+fn compaction_drops_what_was_aborted_and_keeps_the_markers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = open(tmp.path(), small_config());
+    let keyed = |key: &'static str, value: &str, sequence: i32| {
+        let mut bytes = batch::encode(
+            &[NewRecord {
+                timestamp: 1,
+                key: Some(key.as_bytes()),
+                value: Some(value.as_bytes()),
+                headers: Vec::new(),
+            }],
+            Some(Producer {
+                id: 1,
+                epoch: 0,
+                base_sequence: sequence,
+            }),
+        );
+        batch::make_transactional(&mut bytes);
+        bytes
+    };
+    log.append(&mut [keyed("own", "kept", 0)], 1, 1).unwrap();
+    log.append_marker(1, 0, true, 1, 2).unwrap();
+    log.append(&mut [keyed("own", "aborted", 1)], 1, 1).unwrap();
+    log.append_marker(1, 0, false, 1, 2).unwrap();
+    for _ in 0..100 {
+        log.append(&mut [batch_of(&["filler"], 1)], 1, 1).unwrap();
+    }
+    let done = log
+        .compact(log.end_offset(), 10, CompactRules::default())
+        .unwrap();
+    assert!(done.segments > 0);
+    // Whoever reads the bytes as they are finds no aborted record, and the markers in their place.
+    let raw = log.read(0, 1 << 20, 4).unwrap();
+    let kinds: Vec<(bool, bool, i32)> = raw
+        .batches()
+        .map(|item| item.unwrap().0)
+        .take_while(|h| h.base_offset < 4)
+        .map(|h| (h.is_control(), h.is_transactional(), h.record_count))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            (false, false, 1),
+            (true, true, 1),
+            (false, false, 0),
+            (true, true, 1)
+        ]
+    );
+    assert_eq!(texts(&settled(&log, false))[0], "kept");
+    // A replica that copies the compacted log agrees on everything.
+    let copy_dir = tempfile::tempdir().unwrap();
+    let copy = open(copy_dir.path(), small_config());
+    let mut offset = 0;
+    while offset < log.end_offset() {
+        let read = log.read(offset, 1 << 20, u64::MAX).unwrap();
+        copy.append_replicated(&read.bytes, 1).unwrap();
+        offset = read.next_offset;
+    }
+    assert_eq!(copy.stable_end(u64::MAX), u64::MAX);
+    assert_eq!(settled(&copy, false), settled(&log, false));
+    assert_eq!(copy.producer(1).map(|p| p.last_sequence), Some(1));
+}
+
+/// UC: UC-LOG-056
+#[test]
+fn the_batch_of_a_one_batch_producer_is_found_in_the_log() {
+    let tmp = tempfile::tempdir().unwrap();
+    let id = producers::ONCE | 77;
+    {
+        let log = open(tmp.path(), LogConfig::default());
+        log.append(&mut [batch_of(&["before"], 5)], 1, 1).unwrap();
+        log.append(&mut [produced(&["a", "b"], id, 0, 0, false)], 1, 1)
+            .unwrap();
+        assert!(log.producers().is_empty(), "it is not one of the producers");
+        log.append(&mut [produced(&["c"], 3, 0, 0, false)], 1, 1)
+            .unwrap();
+        log.checkpoint().unwrap();
+    }
+    let log = open(tmp.path(), LogConfig::default());
+    let header = batch::parse_header(&produced(&["a", "b"], id, 0, 0, false)).unwrap();
+    // Not in memory after the restart: looked for from the time it was written.
+    assert_eq!(log.check_producer(&[header]), ProducerCheck::Append);
+    assert_eq!(log.find_once(id, 1).unwrap(), Some((1, 2)));
+    assert_eq!(
+        log.check_producer(&[header]),
+        ProducerCheck::Duplicate(vec![(1, 2)])
+    );
+    assert_eq!(log.find_once(producers::ONCE | 78, 1).unwrap(), None);
 }

@@ -3,7 +3,7 @@ title: Errors and limits
 summary: The complete catalogue of error codes (each with its fixed HTTP status), the fixed validation limits, the configurable limits and the rate limits.
 type: reference
 status: stable
-verified-on: 2026-12-10
+verified-on: 2026-12-23
 sources: [crates/taba-node/src/core/error/mod.rs, crates/taba-node/src/core/validation/mod.rs, crates/taba-node/src/http/ratelimit, crates/taba-node/src/config/params/mod.rs]
 ---
 
@@ -32,6 +32,7 @@ Every API error is an **`ErrorCode`** of the catalogue (`core/error`), with a **
 | `validation.group-id-required` | Publishing to a FIFO queue without `groupId` |
 | `validation.invalid-cursor` | Malformed `cursor`, or used with a `sort`/filters different from those that generated it |
 | `validation.max-bytes-above-hard-limit` | `maxMessageBytes` above `message.hard-limit` |
+| `transaction.expired` | The `id` of the transaction is older than `transactions.retention`: its outcome is forgotten, so it is refused, not executed again ([55](55-transactions.md)) |
 
 ## Authentication and authorization — `401`, `403`
 
@@ -53,6 +54,7 @@ Every API error is an **`ErrorCode`** of the catalogue (`core/error`), with a **
 | `token.not-found` | The token does not exist or was already revoked |
 | `node.not-found` | `/nodes/{nodeId}/…` with a `nodeId` that is not in the cluster (nor among the nodes that left by drain) |
 | `route.not-found` | Path that does not exist on that port (`/cluster/*` on the client port; `/tokens` with authentication off) |
+| `transaction.not-found` | The transaction is not known: never sent, not decided, sent by another token or already forgotten |
 | `cluster.operation-unknown` | Between nodes: `commit`/`rollback` of an operation the node does not know (expired) |
 
 ## Conflict — `409`
@@ -66,6 +68,11 @@ Every API error is an **`ErrorCode`** of the catalogue (`core/error`), with a **
 | `topic.not-empty` | `PUT ?recreate=if-empty` or `DELETE ?ifEmpty=true` on a queue that still holds messages (it or its dead-letter, on any node) |
 | `message.stale-receipt` | The `receiptToken` is not the one of the last delivery (the message was redelivered); on a stream, the consumer group's lease of the partition ended ([53](53-streams.md#consumer-groups)) |
 | `stream.out-of-order-sequence` | An idempotent producer's batch skips a sequence on its partition (the message says the next one expected) |
+| `stream.producer-fenced` | A batch of a producer whose place another instance took (an older epoch), or that is no longer known |
+| `transaction.aborted` | A message or a lease of the transaction was no longer this consumer's: nothing was applied, and `details` says which item ([55](55-transactions.md#one-call)) |
+| `transaction.id-conflict` | The `id` of the transaction was already used with another content |
+| `transaction.invalid-state` | A transactional producer asks for something its transaction does not allow now (a batch in a partition that was not added, an end with the other outcome). Only through the Kafka gateway |
+| `transaction.in-progress` | The last transaction of the producer is still being applied: repeat. Only through the Kafka gateway |
 | `drain.conflict` | `DELETE /node/drain` during deregistration, or with the process already stopping by signal |
 | `cluster.conflict` | Between nodes: another pending operation on the same resource, or the message is already invisible; on a `PUT` that recreates, the topic changed during the request (`Retry-After: 1`, repeat it); on the forced exclusion (`POST /cluster/nodes/{nodeId}/exclude`), the node is still reached, is the node itself or has a fresh S3 heartbeat |
 

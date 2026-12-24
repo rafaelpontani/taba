@@ -3,7 +3,7 @@ title: Overview
 summary: What Taba is, who it is for, what it is not, and the list of goals and requirements with the state of each one.
 type: explanation
 status: stable
-verified-on: 2026-12-10
+verified-on: 2026-12-23
 sources: [README.md, Cargo.toml, crates/taba-node/src/lib.rs, docker-compose.yml, connectors/]
 ---
 
@@ -42,7 +42,7 @@ Each node is **the same program** (the `taba` binary, written in Rust), packaged
 | It is not | Consequence |
 |---|---|
 | A replacement for every protocol | Optional gateways speak SQS, SNS and AMQP 0-9-1 (a profile of it: work queues, `fanout`, routing by key, dead-letter, TTL, stream queues) and Kafka ([39-gateway.md](39-gateway.md)); it does not speak MQTT |
-| A stream processing platform | A queue does not re-read history: after the ack the message is gone (in FIFO, only the body; see [09-topics.md](09-topics.md)). A stream keeps and replays records ([53-streams.md](53-streams.md)), without transactions, compression or processing in the server |
+| A stream processing platform | A queue does not re-read history: after the ack the message is gone (in FIFO, only the body; see [09-topics.md](09-topics.md)). A stream keeps and replays records ([53-streams.md](53-streams.md)), without processing in the server |
 | Multi-region | A cluster lives in a single network |
 | A web interface | There is an API, a command line with a full-screen terminal interface ([20b-cli-ui.md](20b-cli-ui.md)) and telemetry; there is no web dashboard |
 | Advanced authentication | There are simple tokens with permissions and prefixes; there is no OAuth/OIDC |

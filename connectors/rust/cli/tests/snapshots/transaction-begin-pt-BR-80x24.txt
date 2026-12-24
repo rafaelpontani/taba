@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ saudável                        12:00:01 UTC
+┌ Transação 01a2a35e-a375-7b40-a5df-1792065601000 ─────────────────────────────┐
+│A transação está aberta e vazia. Feche esta janela com Esc e use as teclas de │
+│sempre: o que você fizer espera aqui.                                         │
+│                                                                              │
+│Uma transação faz várias coisas juntas: ou todas acontecem, ou nenhuma        │
+│acontece.                                                                     │
+│                                                                              │
+│1. Receba: abra uma fila (aba 2, x) e leia mensagens com r.                   │
+│2. Decida o que fazer com cada uma: a dá ack, v devolve, D manda para a       │
+│dead-letter.                                                                  │
+│3. Publique com p, em quantos tópicos quiser: filas, distribuidores e streams.│
+│4. T abre esta janela de novo, e Enter confirma tudo de uma vez.              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ Enter confirmar  Del tirar  e reter 120s  d descartar  Esc continuar         │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ Esc voltar  Enter ações  p publicar  r ler  l idioma  h ajuda   ⟳ 5s · L pt-BR

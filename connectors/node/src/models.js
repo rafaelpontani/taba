@@ -26,13 +26,27 @@ class Message {
  * runs, the connector renews the invisibility by itself, so no other consumer takes the message.
  */
 class MessageContext {
-  constructor(message, leaseSeconds, change, signal) {
+  constructor(message, leaseSeconds, change, signal, begin) {
     this.message = message;
     this.delete = true;
     this.signal = signal;
     this._leaseSeconds = leaseSeconds;
     this._lost = false;
     this._change = change;
+    this._begin = begin;
+    this._transaction = null;
+  }
+
+  /**
+   * What the handler publishes with it goes out **with the acknowledgement of the message**, all or none, once it
+   * finishes without throwing; if it throws, nothing of it is sent. With `delete = false` it goes out without the
+   * acknowledgement. A handler that never reads it is acknowledged as always.
+   */
+  get transaction() {
+    if (this._transaction === null) {
+      this._transaction = this._begin();
+    }
+    return this._transaction;
   }
 
   /** The seconds of invisibility the automatic renewal requests on each round. */
@@ -208,6 +222,27 @@ function parseBatchResults(raw) {
   }
 }
 
+/** What became of a transaction; `deliveries` nests the copies of a distributor. */
+function parseTransaction(raw) {
+  const f = fields(raw, 'transaction');
+  const items = (list) => (list === null ? [] : arrayItems(list).map((item) => {
+    const r = JsonFields.parse(item);
+    return {
+      topic: r.string('topic') || '',
+      id: r.string('id'),
+      duplicate: r.boolean('duplicate'),
+      partition: r.integer('partition'),
+      offset: r.integer('offset'),
+      deliveries: items(r.raw('deliveries')),
+    };
+  }));
+  try {
+    return { id: f.string('id') || '', status: f.string('status') || '', results: items(f.raw('results')), raw };
+  } catch (e) {
+    throw invalid('transaction', e);
+  }
+}
+
 function parseVisibilityResponse(raw) {
   const f = fields(raw, 'visibility');
   try {
@@ -226,5 +261,6 @@ module.exports = {
   parsePage,
   parsePublishResponse,
   parseBatchResults,
+  parseTransaction,
   parseVisibilityResponse,
 };

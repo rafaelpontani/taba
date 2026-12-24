@@ -6,10 +6,17 @@
 //! assignment does not depend on the node the member talks to, and Kafka and HTTP members can share a group.
 //!
 //! The Kafka protocol still elects a leader that computes the assignment: here every member is told it is the leader
-//! of a group of one, and its `SyncGroup` gets the Taba share instead of what it computed. The **generation** is a hash
-//! of the member lists (and partition counts) of its topics: a member whose heartbeat finds another generation is told
-//! `REBALANCE_IN_PROGRESS` and joins again. What this node remembers of a member (its topics and generation) is only
-//! a cache: a heartbeat that reaches another node gets `UNKNOWN_MEMBER_ID`, and the member joins again there.
+//! of a group of one, and its `SyncGroup` gets the Taba share instead of what it computed. A client whose assignors are
+//! all its own (Kafka Streams keeps its tasks in the assignment) is in a group led by a member instead
+//! ([`shares`], [`coordinated`](super::apis)), and does not share it with HTTP members.
+//!
+//! The **view** is a hash of the member lists (and partition counts) of a member's topics; the **generation** is the
+//! number the group's coordinator gives each new view ([`crate::engine::txn`], D381), always the next one, so a member that
+//! left and came back is never in the generation it left. A member whose heartbeat finds another view or another
+//! generation is told `REBALANCE_IN_PROGRESS` and joins again; an `OffsetCommit` of another generation is refused. While
+//! a node of an earlier release is in the cluster, the generation is the hash itself and commits are not checked. What
+//! this node remembers of a member (its topics and generation) is only a cache: a heartbeat that reaches another node
+//! gets `UNKNOWN_MEMBER_ID`, and the member joins again there.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -31,6 +38,7 @@ pub struct TopicRef {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member {
     pub topics: Vec<TopicRef>,
+    pub view: i32,
     pub generation: i32,
     pub protocol: String,
 }
@@ -78,9 +86,25 @@ impl Members {
     }
 }
 
-/// The generation of a group: a hash (FNV-1a) of each topic's name, partition count and sorted live members, positive
+/// The assignors whose result the Taba share replaces: the ones of the Kafka clients, which only divide partitions.
+const SHARED: [&str; 4] = ["range", "roundrobin", "sticky", "cooperative-sticky"];
+
+/// Whether the Taba share stands in for this assignor.
+pub fn shares(assignor: &str) -> bool {
+    SHARED.contains(&assignor)
+}
+
+/// Every member of the views, sorted.
+pub fn members(views: &[(TopicRef, Vec<String>)]) -> Vec<String> {
+    let mut all: Vec<String> = views.iter().flat_map(|(_, m)| m.iter().cloned()).collect();
+    all.sort();
+    all.dedup();
+    all
+}
+
+/// The view of a group: a hash (FNV-1a) of each topic's name, partition count and sorted live members, positive
 /// and never `0` or `-1`.
-pub fn generation(views: &[(TopicRef, Vec<String>)]) -> i32 {
+pub fn view(views: &[(TopicRef, Vec<String>)]) -> i32 {
     let mut hash: u32 = 0x811c_9dc5;
     let mut feed = |bytes: &[u8]| {
         for byte in bytes {

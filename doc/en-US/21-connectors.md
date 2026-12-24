@@ -3,7 +3,7 @@ title: Connectors
 summary: Taba's client libraries — the common contract (the nine operations, retry, errors, body), the real state of each language (Rust, C#, Java, Python, Node.js, Go, PHP and Ruby ready; two planned), how to use and how to write a new one.
 type: reference
 status: partial
-verified-on: 2026-12-05
+verified-on: 2026-12-23
 sources: [connectors/README.md, connectors/rust/client, connectors/rust/cli, connectors/csharp, connectors/java, connectors/node, connectors/python, connectors/go, connectors/php, connectors/ruby, .github/scripts/package-connectors.sh, connectors/omb, connectors/contract, examples/csharp-console]
 ---
 
@@ -91,9 +91,9 @@ Identical in **all** connectors; it is what allows a single conformance suite.
 | Response | Retry? |
 |---|---|
 | `429`, `503` | **Yes**, up to `maxAttempts`, waiting for the `Retry-After` (without it: 1 s, 2 s, 4 s). On a `503` of an operation that creates or deletes a topic, `409 topic.already-exists` and `404` on the retry count as success (not on `createOrUpdateTopic`, whose `PUT` is simply repeated) |
-| `502`, `504` | **Only** on publishing to a **FIFO** queue (the primary deduplicates). Outside it, **no** (it would duplicate) |
+| `502`, `504` | **Only** on publishing to a **FIFO** queue (the primary deduplicates). Outside it, **no** (it would duplicate). The commit of a [transaction](#transactions) is always repeated |
 | Network failure **before** sending the body (refused, DNS) | Yes, like a `503` |
-| Network failure **after** sending the body | **No** (it is not known whether it was applied) |
+| Network failure **after** sending the body | **No** (it is not known whether it was applied), but in the commit of a [transaction](#transactions) |
 | Any `4xx`, except `429` | **Never** |
 
 **The delivered message.** The connector always returns the body as **bytes**:
@@ -111,6 +111,27 @@ Plus `id`, `contentType`, `receiptToken`, `deliveryCount`, `publishedAt`, `invis
 **Headers.** Sends `Authorization`, `Content-Type`, `Accept: application/json`, `User-Agent` and, if informed, `X-Request-Id` and `traceparent`; reads `Retry-After` and `X-Request-Id`.
 
 **Connection and threads.** HTTP/1.1, with a persistent connection when the library offers it at no cost; **does not require HTTP/2**. The client is **safe for concurrent use** in Java, C#, Go, Rust and Node; in C, C++ and PHP, **one client per thread** (per process, in PHP) applies; Python and Ruby keep one connection per thread, so one client can be shared.
+
+## Transactions
+
+Every connector acknowledges and publishes all or none (D385, [55-transactions.md](55-transactions.md)). The transaction is an **object in memory**, born with its `id` (GUID v7): adding to it calls nothing, and the commit is one `POST /transactions`.
+
+| Connector | On its own | In a handler |
+|---|---|---|
+| C# | `client.CreateTransaction()` | `ctx.Transaction` |
+| Java | `client.transaction()` | `ctx.getTransaction()` |
+| Rust | `client.transaction()` | `ctx.transaction()` |
+| Go | `client.Transaction()` | `mc.Transaction()` |
+| Node.js | `client.transaction()` | `ctx.transaction` |
+| Python | `client.transaction()` | `ctx.transaction` |
+| PHP | `$client->transaction()` | `$ctx->transaction()` |
+| Ruby | `client.transaction` | `ctx.transaction` |
+
+- **In a handler**, the acknowledgement of the message goes with what the handler put in the transaction. If the handler fails, nothing is published and the message comes back. A handler that does not touch the transaction is acknowledged as always.
+- **The commit repeats itself**: with the same `id` and content on `429`, `502`, `503`, `504` and on a network failure or a timeout, up to `maxAttempts`. It is safe because the server has one outcome per `id`; so is calling the commit again on the same object.
+- **`committing` is not an error**: the transaction is committed and still being applied.
+- `getTransaction(id)` answers what became of it.
+- Records with key, partition and headers and the offsets of a consumer group go in a transaction only in Rust and C#, the connectors that have streams.
 
 ## No dependencies: the minimal JSON reader
 
@@ -341,7 +362,7 @@ C and C++ are **deferred with no date** (D68.4): this is the design kept for whe
 
 The same scenario runs against a real Taba through **every connector** (C#, Java, Node.js, Python, Rust, Go, PHP and Ruby), each with a small *driver* written in its own language that uses only the public API ([connectors/contract/README.md](https://github.com/rafaelpontani/taba/blob/main/connectors/contract/README.md) has the scenario language and the operations). `connectors/contract/run.sh` starts **one Taba node** in Docker (the one-node profile) and runs, one after the other, the driver of each connector **in the container of its oldest supported runtime** (Node 18, Python 3.9, JDK 11, .NET 8, Rust stable, Go 1.7, PHP 5.6, Ruby 2.1); each connector can also run alone (`connectors/<language>/contract/run.sh`).
 
-- **`scenarios/core.scn`**, in every connector: topics (and their `404`, `409` and `400`), publish, consume, `changeVisibility` and `ack`, and the same in batch (`publishBatch`, `settleBatch`: one result per item, a bad item and an old receipt failing alone, the order of a FIFO group); text with accents, JSON and bytes coming back byte for byte; FIFO (duplicate and order); distributor; consuming with a handler (deleted, failed, kept and **renewal of the invisibility** while a slow handler holds the message); `subscribe`; a long polling **cancelled** from outside (not in Rust, which is synchronous: the line is printed as `SKIP`; and the `slow` handler that needs the **renewal** is also a `SKIP` in PHP, which has no threads); a wrong token and a refused connection.
+- **`scenarios/core.scn`**, in every connector: topics (and their `404`, `409` and `400`), publish, consume, `changeVisibility` and `ack`, and the same in batch (`publishBatch`, `settleBatch`: one result per item, a bad item and an old receipt failing alone, the order of a FIFO group); text with accents, JSON and bytes coming back byte for byte; FIFO (duplicate and order); distributor; consuming with a handler (deleted, failed, kept and **renewal of the invisibility** while a slow handler holds the message); **transactions** (acknowledge and publish together, an old receipt that aborts everything, the commit repeated, a handler that publishes with its acknowledgement); `subscribe`; a long polling **cancelled** from outside (not in Rust, which is synchronous: the line is printed as `SKIP`; and the `slow` handler that needs the **renewal** is also a `SKIP` in PHP, which has no threads); a wrong token and a refused connection.
 - **`scenarios/stream.scn`**, in Rust and C# (the connectors that have streams): creating a stream (and `partitions=0` refused), records with key, headers, partition and `acks` (`none` answers `202`), a reserved header refused, a JSON batch, `partitionOf` equal to the partition the server chose, plain reads (`416` outside the log, `400` without the partition), the idempotent producer (a batch sent again is a duplicate, a gap is `409`), and a consumer group (commit, `resetOffsets`, a receipt of an ended lease refused, `autoCommit`, `leaveGroup` and the committed offsets in `partitions`).
 - **`scenarios/cross-*.scn`**, the eight together: each connector publishes to a distributor and each one reads its own queue, finding what the eight sent, exactly.
 - **Not covered**: `503` and the retries with a node going down, and the cluster behavior (one node cannot show them): they stay with `docker/validate.sh` and the unit tests of each connector. The job `connector-contract` of `ci.yml` runs it on every pull request to `release`.
@@ -353,5 +374,5 @@ The base versions of C and C++ are confirmed when they are resumed, and publishi
 ## Sources and evidence
 
 - `connectors/rust/client/src` (`client`, `http`, `json`, `base64`, `transport`, `testing`), `connectors/rust/client/README.md`, `connectors/csharp/Taba.Client*`, `connectors/csharp/Taba.Client.Tests`, `connectors/java/src`, `connectors/node/src`, `connectors/python/taba`, `connectors/go`, `connectors/php/src`, `connectors/ruby/lib`, `examples/csharp-console`, `connectors/README.md`.
-- Use cases: UC-CNT (48 cases, level `K`; connectors; 042 and 043: declaring a topic; 045 to 048: streams); see [26a](26a-implemented-use-cases.md) and [26b](26b-planned-use-cases.md). Tests: `connectors/rust/client/**/tests.rs`, `connectors/csharp/Taba.Client.Tests`, `connectors/java/src/test`, `connectors/node/test`, `connectors/python/tests`, `connectors/go/*_test.go`, `connectors/php/tests`, `connectors/ruby/test`, `connectors/omb/src/test`; contract tests: `connectors/contract` (`run.sh`, `scenarios/`) and the drivers in `connectors/{csharp,java,node,python,rust,go,php,ruby}/contract`.
+- Use cases: UC-CNT (50 cases, level `K`; connectors; 042 and 043: declaring a topic; 045 to 048: streams; 049 and 050: transactions); see [26a](26a-implemented-use-cases.md) and [26b](26b-planned-use-cases.md). Tests: `connectors/rust/client/**/tests.rs`, `connectors/csharp/Taba.Client.Tests`, `connectors/java/src/test`, `connectors/node/test`, `connectors/python/tests`, `connectors/go/*_test.go`, `connectors/php/tests`, `connectors/ruby/test`, `connectors/omb/src/test`; contract tests: `connectors/contract` (`run.sh`, `scenarios/`) and the drivers in `connectors/{csharp,java,node,python,rust,go,php,ruby}/contract`.
 - History: `19-conectores.md`, `19a-conectores-linguagens.md`.

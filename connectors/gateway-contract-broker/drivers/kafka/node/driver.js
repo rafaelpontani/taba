@@ -141,6 +141,19 @@ async function producer(topic, compression) {
   return producers[key];
 }
 
+// The transactional producers by name, and the open transaction of each.
+const txnProducers = {};
+const txns = {};
+// A producer that lost its transactional.id: the clients name it in more than one way.
+async function txnGuard(fn) {
+  try {
+    return await guard(fn);
+  } catch (e) {
+    if (e instanceof OpError && /FENCED|INVALID_PRODUCER_EPOCH/.test(e.kafkaName)) throw new OpError('FENCED');
+    throw e;
+  }
+}
+
 const text = (b) => (b === null || b === undefined ? '-' : b.toString('utf8'));
 let fetchGroups = 0;
 
@@ -197,11 +210,15 @@ const OPS = {
   },
   // kafkajs has no consumer without a group: a group of its own, positioned with seek.
   async fetch(f) {
+    const wait = Number(f.wait || TIMEOUT);
     const partition = Number(f.partition);
     const count = Number(f.count);
     const records = [];
     fetchGroups += 1;
-    const consumer = client().consumer({ groupId: `${ARGS.prefix}-fetch-${fetchGroups}`, retry: { retries: 3 } });
+    const consumer = client().consumer({ groupId: `${ARGS.prefix}-fetch-${fetchGroups}`,
+      readUncommitted: f.isolation === 'read_uncommitted',
+      retry: { retries: 3 },
+    });
     try {
       await guard(async () => {
         await consumer.connect();
@@ -217,7 +234,7 @@ const OPS = {
           },
         });
         consumer.seek({ topic: f.topic, partition, offset: f.offset });
-        await Promise.race([finished, new Promise((resolve) => setTimeout(resolve, TIMEOUT))]);
+        await Promise.race([finished, new Promise((resolve) => setTimeout(resolve, wait))]);
       });
     } finally {
       await consumer.disconnect().catch(() => {});
@@ -266,6 +283,77 @@ const OPS = {
     const groups = await guard(async () => (await adminClient()).fetchOffsets({ groupId: f.group, topics: [f.topic] }));
     const p = groups[0].partitions.find((x) => x.partition === Number(f.partition));
     return { offset: String(p ? p.offset : -1) };
+  },
+  async txnBegin(f) {
+    await txnGuard(async () => {
+      if (!txnProducers[f.name]) {
+        txnProducers[f.name] = client().producer({
+          allowAutoTopicCreation: false, transactionalId: f.id, maxInFlightRequests: 1, idempotent: true,
+          transactionTimeout: Number(f.timeout || 60000),
+        });
+        await txnProducers[f.name].connect();
+      }
+      txns[f.name] = await txnProducers[f.name].transaction();
+    });
+    return {};
+  },
+  async txnProduce(f) {
+    const result = await txnGuard(() => txns[f.name].send({
+      topic: f.topic, acks: -1, timeout: TIMEOUT,
+      messages: [{ key: null, value: decodeURIComponent(f.value), partition: Number(f.partition) }],
+    }));
+    return { offset: String(result[0].baseOffset) };
+  },
+  async txnCommit(f) {
+    await txnGuard(() => txns[f.name].commit());
+    return {};
+  },
+  async txnAbort(f) {
+    await txnGuard(() => txns[f.name].abort());
+    return {};
+  },
+  async txnTransform(f) {
+    const count = Number(f.count);
+    const records = [];
+    const consumer = client().consumer({ groupId: f.group, readUncommitted: false, retry: { retries: 3 } });
+    const out = client().producer({
+      allowAutoTopicCreation: false, transactionalId: f.id, maxInFlightRequests: 1, idempotent: true,
+    });
+    try {
+      await txnGuard(async () => {
+        await out.connect();
+        await consumer.connect();
+        await consumer.subscribe({ topic: f.from, fromBeginning: true });
+        let done;
+        const finished = new Promise((resolve) => { done = resolve; });
+        await consumer.run({
+          autoCommit: false,
+          eachMessage: async ({ partition, message }) => {
+            if (records.length >= count) return;
+            records.push({ partition, message });
+            if (records.length >= count) done();
+          },
+        });
+        await Promise.race([finished, new Promise((resolve) => setTimeout(resolve, 2 * TIMEOUT))]);
+        const txn = await out.transaction();
+        const next = {};
+        for (const { partition, message } of records) next[partition] = String(Number(message.offset) + 1);
+        await txn.send({
+          topic: f.to, acks: -1, timeout: TIMEOUT,
+          messages: records.map(({ message }) => ({ value: `t-${text(message.value)}`, partition: 0 })),
+        });
+        await txn.sendOffsets({
+          consumerGroupId: f.group,
+          topics: [{ topic: f.from, partitions: Object.entries(next).map(([p, offset]) => ({ partition: Number(p), offset })) }],
+        });
+        if (f.end === 'commit') await txn.commit();
+        else await txn.abort();
+      });
+    } finally {
+      await consumer.disconnect().catch(() => {});
+      await out.disconnect().catch(() => {});
+    }
+    return { values: records.map(({ message }) => text(message.value)).join(',') };
   },
   async describeConfig(f) {
     const found = await guard(async () => (await adminClient()).describeConfigs({
@@ -319,7 +407,7 @@ function compare(op, expected, got) {
 async function runLine(op, f, expected) {
   const wantError = expected.error;
   delete expected.error;
-  const deadline = Date.now() + (EVENTUAL.has(op) ? 60000 : 0);
+  const deadline = Date.now() + (EVENTUAL.has(op) || f.stable === 'yes' ? 60000 : 0);
   for (;;) {
     let detail;
     try {

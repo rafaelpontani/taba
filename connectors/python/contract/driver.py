@@ -203,6 +203,25 @@ def op_settle_batch(c, p):
     return {"count": str(len(results)), "statuses": ",".join(str(r.status) for r in results)}
 
 
+def op_transaction(c, p):
+    """Settles what it consumes from `topic` and publishes `texts` in `to`, all or none. stale=true makes the receipt of
+    the first message old before the commit; twice=true commits it again, with the same id."""
+    tx = c.transaction()
+    if p.get("topic"):
+        messages = c.consume(p["topic"], **consume_options(p))
+        for m in messages:
+            {"ack": tx.ack, "release": tx.release, "deadLetter": tx.dead_letter}[p["action"]](p["topic"], m)
+        if flag(p.get("stale")):
+            c.change_visibility(p["topic"], messages[0], 0)
+            c.consume(p["topic"], max_messages=1, wait_time=2, visibility_timeout=num(p.get("visibility")))
+    for t in items(p.get("texts")) or []:
+        tx.publish_text(p["to"], t)
+    r = tx.commit()
+    if flag(p.get("twice")):
+        r = tx.commit()
+    return {"id": r.id, "status": r.status, "count": str(len(r.results)), "known": c.get_transaction(tx.id).status}
+
+
 def op_change_visibility(c, p):
     r = c.change_visibility(p["topic"], p["id"], int(p["seconds"]), p["receipt"])
     return {"id": r.id, "invisibleUntil": r.invisible_until}
@@ -216,6 +235,8 @@ def op_handle(c, p):
 
     def handler(context):
         seen.append(render(context.message))
+        if p.get("publishTo"):
+            context.transaction.publish_text(p["publishTo"], render(context.message))
         if p["mode"] == "fail":
             raise RuntimeError("the handler failed")
         if p["mode"] == "keep":
@@ -295,6 +316,7 @@ OPERATIONS = {
     "publishBytes": op_publish_bytes,
     "publishBatch": op_publish_batch,
     "settleBatch": op_settle_batch,
+    "transaction": op_transaction,
     "consume": lambda c, p: message_fields(c.consume(p["topic"], **consume_options(p))),
     "ack": lambda c, p: c.ack(p["topic"], p["id"], p["receipt"]) or {},
     "changeVisibility": op_change_visibility,

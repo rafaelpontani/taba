@@ -198,6 +198,9 @@ impl<'de> Deserialize<'de> for MessageRecord {
 pub enum WriteKind {
     Publish,
     DeadLetter,
+    /// A publication a transaction decided (D375), which may be applied again after a crash: a node whose log of
+    /// excluded messages has the `id` answers `404`, because the message was there and somebody consumed it.
+    Transaction,
 }
 
 /// `MessageRegisterRequest` (doc 06c): phase 1 of the publication and of the move to the dead-letter.
@@ -221,6 +224,12 @@ pub enum VisibilityKind {
     /// A delivery the owner already made, on a plain queue (D199): the copy applies it at once, without a pending
     /// operation, a check or a commit. A node of an earlier version answers the item with an error of an unknown kind.
     Replicated,
+    /// A transaction holds the message (D378): the `receiptToken` of the request is the held one
+    /// (`txn:<transaction>:<receipt>`) and takes the place of the receipt it has inside. The deadline does not change.
+    Hold,
+    /// The transaction gives the message back: the receipt inside the held one is the message's again, with the
+    /// deadline of the request, or the one it had when that is 0.
+    Unhold,
 }
 
 /// `VisibilityRegisterRequest` (doc 06c): the deadline is an **absolute** instant computed by the owner.

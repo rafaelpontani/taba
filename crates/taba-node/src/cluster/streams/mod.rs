@@ -93,10 +93,23 @@ impl ClusterRemote {
         service
             .call_peer(&member, request, timeout)
             .await
-            .map_err(|e| match e {
-                CallError::Remote(error) => error,
-                CallError::Timeout | CallError::Unreachable(_) => unreachable(),
-            })
+            .map_err(answer_of)
+    }
+}
+
+/// What a failed call says to whoever asked. That the other node does not know this one as a member (it was excluded a
+/// moment ago, or the change has not arrived there) is between the nodes: for the client, the primary did not answer.
+fn answer_of(error: CallError) -> TabaError {
+    match error {
+        CallError::Remote(error)
+            if !matches!(
+                error.code,
+                ErrorCode::ClusterNotMember | ErrorCode::ClusterWrongNode
+            ) =>
+        {
+            error
+        }
+        _ => unreachable(),
     }
 }
 

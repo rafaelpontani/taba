@@ -36,6 +36,15 @@ enum Action {
     Publish {
         meta: MessageMeta,
         body: Bytes,
+        /// Decided by a transaction: not stored again when somebody already consumed it (D375).
+        once: bool,
+    },
+    /// A transaction holds the message with this token (D378).
+    Hold(String),
+    /// The transaction with this token gives the message back, with a new deadline or the one it has.
+    Unhold {
+        token: String,
+        until_ms: Option<u64>,
     },
     DeadLetter {
         source: String,
@@ -168,6 +177,8 @@ pub(super) struct RegisterItem {
 enum Check {
     /// The publication: the topic stores messages, and an `id` that already exists only passes with the same content.
     Publish(Bytes),
+    /// The publication a transaction decided: not one that was here and somebody consumed.
+    PublishOnce(Bytes),
     /// The delivery or the change of deadline (the `receiptToken`), and the ack.
     Visibility(VisibilityCheck, String),
     /// The register of an ack the coordinator already decided, sent again because this node lost the first: no
@@ -185,6 +196,10 @@ impl Check {
     ) -> Result<(), TabaError> {
         match self {
             Check::Publish(body) => check_publish(messages, topics, topic, id, body),
+            Check::PublishOnce(body) => {
+                messages.check_not_consumed(topic, id)?;
+                check_publish(messages, topics, topic, id, body)
+            }
             Check::Visibility(check, token) => messages.check_visibility(topic, id, *check, token),
             Check::DecidedAck => messages.check_decided_ack(topic, id),
         }
@@ -221,7 +236,14 @@ fn ack(operation_id: &str) -> Ack {
 /// Applies a decided operation to the engine.
 fn apply(messages: &Messages, topic: &str, id: &str, action: Action) -> Result<(), TabaError> {
     match action {
-        Action::Publish { meta, body } => messages.apply_publish(topic, meta, body),
+        Action::Publish {
+            meta,
+            body,
+            once: false,
+        } => messages.apply_publish(topic, meta, body),
+        Action::Publish { meta, body, .. } => messages.apply_publish_once(topic, meta, body),
+        Action::Hold(token) => messages.apply_hold(topic, id, &token),
+        Action::Unhold { token, until_ms } => messages.apply_unhold(topic, id, &token, until_ms),
         Action::DeadLetter {
             source,
             at_ms,
@@ -258,6 +280,42 @@ pub(super) fn delivery_count_of(request: &VisibilityRegisterRequest) -> Result<u
             ErrorCode::ValidationRequired,
             "Required field.",
         )
+    })
+}
+
+/// What the register of a visibility checks and what its commit does. Not for a replicated delivery, which has no
+/// register.
+fn visibility_work(
+    request: &VisibilityRegisterRequest,
+) -> Result<(VisibilityCheck, Action), TabaError> {
+    let token = request.receipt_token.clone();
+    let until_ms = request.invisible_until_ms;
+    Ok(match request.kind {
+        VisibilityKind::Delivery => (
+            VisibilityCheck::Delivery,
+            Action::Visibility {
+                until_ms,
+                delivery: Some((delivery_count_of(request)?, token)),
+                receipt: None,
+            },
+        ),
+        VisibilityKind::Change => (
+            VisibilityCheck::Receipt,
+            Action::Visibility {
+                until_ms,
+                delivery: None,
+                receipt: Some(token),
+            },
+        ),
+        VisibilityKind::Hold => (VisibilityCheck::Hold, Action::Hold(token)),
+        VisibilityKind::Unhold => (
+            VisibilityCheck::Settle,
+            Action::Unhold {
+                token,
+                until_ms: (until_ms > 0).then_some(until_ms),
+            },
+        ),
+        VisibilityKind::Replicated => return Err(TabaError::internal()),
     })
 }
 
@@ -505,7 +563,8 @@ impl Replica {
                 topic,
                 id,
                 step: Step::Register(request),
-            } if matches!(request.kind, WriteKind::Publish) => {
+            } if matches!(request.kind, WriteKind::Publish | WriteKind::Transaction) => {
+                let once = matches!(request.kind, WriteKind::Transaction);
                 let record = request.message;
                 if record.id != id || record.topic != topic {
                     return Err(TabaError::new(
@@ -516,8 +575,12 @@ impl Replica {
                 let (meta, body) = publish_of(record);
                 Ok(RegisterItem {
                     operation_id: request.operation_id,
-                    check: Check::Publish(body.clone()),
-                    action: Action::Publish { meta, body },
+                    check: if once {
+                        Check::PublishOnce(body.clone())
+                    } else {
+                        Check::Publish(body.clone())
+                    },
+                    action: Action::Publish { meta, body, once },
                     topic,
                     id,
                 })
@@ -527,24 +590,12 @@ impl Replica {
                 id,
                 step: Step::Register(request),
             } => {
-                let (check, delivery) = match request.kind {
-                    VisibilityKind::Delivery => (
-                        VisibilityCheck::Delivery,
-                        Some((delivery_count_of(&request)?, request.receipt_token.clone())),
-                    ),
-                    VisibilityKind::Change => (VisibilityCheck::Receipt, None),
-                    // Applied without a register: `handle_batch` sends it to `apply_deliveries`.
-                    VisibilityKind::Replicated => return Err(TabaError::internal()),
-                };
-                let receipt = delivery.is_none().then(|| request.receipt_token.clone());
+                // A replicated delivery never comes here: `handle_batch` sends it to `apply_deliveries`.
+                let (check, action) = visibility_work(&request)?;
                 Ok(RegisterItem {
                     operation_id: request.operation_id,
                     check: Check::Visibility(check, request.receipt_token),
-                    action: Action::Visibility {
-                        until_ms: request.invisible_until_ms,
-                        delivery,
-                        receipt,
-                    },
+                    action,
                     topic,
                     id,
                 })
@@ -559,7 +610,7 @@ impl Replica {
                 check: if request.discard {
                     Check::DecidedAck
                 } else {
-                    Check::Visibility(VisibilityCheck::Receipt, request.receipt_token)
+                    Check::Visibility(VisibilityCheck::Settle, request.receipt_token)
                 },
                 action: Action::Ack,
                 topic,
@@ -608,7 +659,7 @@ impl Replica {
             let light = match &check {
                 Check::Publish(body) => self.messages.publish_is_light(&topic, body.len() as u64),
                 Check::Visibility(..) => self.messages.is_in_memory(&topic, &id),
-                Check::DecidedAck => false,
+                Check::DecidedAck | Check::PublishOnce(_) => false,
             };
             if light {
                 // The check only reads memory: right here, without a blocking thread.
@@ -672,10 +723,13 @@ impl Replica {
     /// change of deadline of a message that is in memory.
     fn is_light(&self, topic: &str, id: &str, action: &Action) -> bool {
         match action {
+            Action::Publish { once: true, .. } => false,
             Action::Publish { body, .. } => {
                 self.messages.publish_is_light(topic, body.len() as u64)
             }
-            Action::Ack | Action::Visibility { .. } => self.messages.is_in_memory(topic, id),
+            Action::Ack | Action::Visibility { .. } | Action::Hold(_) | Action::Unhold { .. } => {
+                self.messages.is_in_memory(topic, id)
+            }
             Action::DeadLetter { .. } => false,
         }
     }
@@ -899,13 +953,20 @@ impl Replica {
         let operation_id = request.operation_id;
         let (topic, id) = (topic.to_owned(), id.to_owned());
         match request.kind {
-            WriteKind::Publish => {
+            WriteKind::Publish | WriteKind::Transaction => {
+                let once = matches!(request.kind, WriteKind::Transaction);
                 let (meta, body) = publish_of(record);
                 let held = body.clone();
                 let check = async {
                     if !checked {
                         // Nothing to check.
                         Ok(())
+                    } else if once {
+                        let (topic, id) = (topic.clone(), id.clone());
+                        self.blocking(move |messages, topics| {
+                            Check::PublishOnce(held).run(messages, topics, &topic, &id)
+                        })
+                        .await
                     } else if self.messages.publish_is_light(&topic, held.len() as u64) {
                         // The check only reads memory: right here, without a blocking thread.
                         check_publish(&self.messages, &self.topics, &topic, &id, &held)
@@ -921,7 +982,7 @@ impl Replica {
                     &operation_id,
                     &topic,
                     &id,
-                    Action::Publish { meta, body },
+                    Action::Publish { meta, body, once },
                     check,
                 )
                 .await
@@ -998,28 +1059,22 @@ impl Replica {
         self.count(step.phase());
         match step {
             Step::Register(request) => {
-                let (check, delivery) = match request.kind {
-                    VisibilityKind::Delivery => (
-                        VisibilityCheck::Delivery,
-                        Some((delivery_count_of(&request)?, request.receipt_token.clone())),
-                    ),
-                    VisibilityKind::Change => (VisibilityCheck::Receipt, None),
-                    VisibilityKind::Replicated => {
-                        let count = delivery_count_of(&request)?;
-                        return self
-                            .apply_deliveries(vec![(
-                                request.operation_id,
-                                topic.to_owned(),
-                                id.to_owned(),
-                                request.invisible_until_ms,
-                                count,
-                                request.receipt_token,
-                            )])
-                            .await
-                            .pop()
-                            .unwrap_or_else(|| Err(TabaError::internal()));
-                    }
-                };
+                if request.kind == VisibilityKind::Replicated {
+                    let count = delivery_count_of(&request)?;
+                    return self
+                        .apply_deliveries(vec![(
+                            request.operation_id,
+                            topic.to_owned(),
+                            id.to_owned(),
+                            request.invisible_until_ms,
+                            count,
+                            request.receipt_token,
+                        )])
+                        .await
+                        .pop()
+                        .unwrap_or_else(|| Err(TabaError::internal()));
+                }
+                let (check, action) = visibility_work(&request)?;
                 let (t, i, token) = (
                     topic.to_owned(),
                     id.to_owned(),
@@ -1038,18 +1093,8 @@ impl Replica {
                     })
                     .await
                 };
-                self.register(
-                    &request.operation_id,
-                    topic,
-                    id,
-                    Action::Visibility {
-                        until_ms: request.invisible_until_ms,
-                        receipt: delivery.is_none().then(|| request.receipt_token.clone()),
-                        delivery,
-                    },
-                    checking,
-                )
-                .await
+                self.register(&request.operation_id, topic, id, action, checking)
+                    .await
             }
             Step::Commit(OperationRef { operation_id }) => self.commit(&operation_id).await,
             Step::Rollback(OperationRef { operation_id }) => self.rollback(&operation_id),
@@ -1095,12 +1140,12 @@ impl Replica {
                         return self.messages.check_visibility(
                             &t,
                             &i,
-                            VisibilityCheck::Receipt,
+                            VisibilityCheck::Settle,
                             &token,
                         );
                     }
                     self.blocking(move |messages, _| {
-                        messages.check_visibility(&t, &i, VisibilityCheck::Receipt, &token)
+                        messages.check_visibility(&t, &i, VisibilityCheck::Settle, &token)
                     })
                     .await
                 };

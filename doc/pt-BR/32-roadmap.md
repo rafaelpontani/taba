@@ -3,7 +3,7 @@ título: Roadmap
 resumo: "O que falta fazer, em duas partes: o que tem data de lançamento e o que é vontade, ainda sem data. Cada item tem código, título, dificuldade e valor estimados de 0 a 10 e o objetivo em poucas linhas."
 tipo: referência
 status: parcial
-verificado-em: 2026-12-12
+verificado-em: 2026-12-23
 fontes: [connectors/README.md, doc/pt-BR/30-decisoes.md]
 ---
 
@@ -29,84 +29,87 @@ Todos os itens sem data, do maior valor para o menor; no empate, o mais fácil p
 | 5 | PRB-150 | Operações de stream em todos os conectores | Streams | 7 | 5 |  |
 | 6 | PRB-082 | `consume` e `ack` sem fila atrás das publicações | Desempenho | 7 | 6 |  |
 | 7 | PRB-156 | Latência de stream em três nós pelo Kafka | Streams | 7 | 6 |  |
-| 8 | D350 | Transações e exactly-once (Kafka) | Gateways | 7 | 9 |  |
-| 9 | PRB-171 | Validar contra MinIO e AWS S3 | Backup em S3 | 6 | 3 |  |
-| 10 | PRB-166 | Política de versão nos caminhos da API | Conectores e contrato da API | 6 | 3 |  |
-| 11 | PRB-172 | Benchmark publicado, em um e em três nós | Desempenho | 6 | 4 |  |
-| 12 | PRB-056 | Lápide e revogação num `outbox` durável | Backup em S3 | 6 | 5 |  |
-| 13 | PRB-086 | Custo de memória por mensagem | Desempenho | 6 | 6 |  |
-| 14 | D356 | Prioridade das mensagens (AMQP) | Gateways | 6 | 7 |  |
-| 15 | D362 | Gateway MQTT 3.1.1 e 5.0 | Gateways | 6 | 8 |  |
-| 16 | PRB-162 | Mensagens no status dos gateways | Observabilidade e API | 5 | 3 |  |
-| 17 | PRB-079 | Conector PHP no Packagist | Conectores e contrato da API | 5 | 3 |  |
-| 18 | PRB-138 | Estatísticas próprias de stream | Streams | 5 | 4 |  |
-| 19 | D360 | Vários virtual hosts (AMQP) | Gateways | 5 | 5 |  |
-| 20 | D359 | Limite de tamanho da fila (AMQP) | Gateways | 5 | 5 |  |
-| 21 | PRB-152 | Não liderar abaixo do fim do bucket | Streams | 5 | 5 |  |
-| 22 | PRB-053 | Snapshot periódico do diário | Backup em S3 | 5 | 5 |  |
-| 23 | PRB-055 | Restauração paralela por tópico | Backup em S3 | 5 | 5 |  |
-| 24 | PRB-168 | Forma `async` do conector Rust | Conectores e contrato da API | 5 | 5 |  |
-| 25 | PRB-173 | Benchmark de regressão no CI | Testes, CI e segurança | 5 | 5 |  |
+| 8 | PRB-171 | Validar contra MinIO e AWS S3 | Backup em S3 | 6 | 3 |  |
+| 9 | PRB-166 | Política de versão nos caminhos da API | Conectores e contrato da API | 6 | 3 |  |
+| 10 | PRB-172 | Benchmark publicado, em um e em três nós | Desempenho | 6 | 4 |  |
+| 11 | PRB-056 | Lápide e revogação num `outbox` durável | Backup em S3 | 6 | 5 |  |
+| 12 | PRB-086 | Custo de memória por mensagem | Desempenho | 6 | 6 |  |
+| 13 | D356 | Prioridade das mensagens (AMQP) | Gateways | 6 | 7 |  |
+| 14 | D362 | Gateway MQTT 3.1.1 e 5.0 | Gateways | 6 | 8 |  |
+| 15 | PRB-162 | Mensagens no status dos gateways | Observabilidade e API | 5 | 3 |  |
+| 16 | PRB-079 | Conector PHP no Packagist | Conectores e contrato da API | 5 | 3 |  |
+| 17 | PRB-138 | Estatísticas próprias de stream | Streams | 5 | 4 |  |
+| 18 | D360 | Vários virtual hosts (AMQP) | Gateways | 5 | 5 |  |
+| 19 | D359 | Limite de tamanho da fila (AMQP) | Gateways | 5 | 5 |  |
+| 20 | PRB-152 | Não liderar abaixo do fim do bucket | Streams | 5 | 5 |  |
+| 21 | PRB-053 | Snapshot periódico do diário | Backup em S3 | 5 | 5 |  |
+| 22 | PRB-055 | Restauração paralela por tópico | Backup em S3 | 5 | 5 |  |
+| 23 | PRB-168 | Forma `async` do conector Rust | Conectores e contrato da API | 5 | 5 |  |
+| 24 | PRB-173 | Benchmark de regressão no CI | Testes, CI e segurança | 5 | 5 |  |
+| 25 | PRB-178 | Posse estrita também nos streams de dados | Streams | 5 | 5 |  |
 | 26 | PRB-143 | Versões flexíveis e sessões de fetch (Kafka) | Gateways | 5 | 6 |  |
-| 27 | D353 | Share groups, KIP-932 (Kafka) | Gateways | 5 | 8 | PRB-143 |
-| 28 | PRB-145 | `DescribeCluster` e `DeleteRecords` (Kafka) | Gateways | 5 | 5 | PRB-143 |
-| 29 | PRB-144 | Heartbeat Kafka por qualquer nó | Gateways | 5 | 6 |  |
-| 30 | PRB-063 | Deduplicação da FIFO na liberação | Cluster e entrega | 5 | 6 |  |
-| 31 | PRB-064 | Partida a frio mais segura | Cluster e entrega | 5 | 6 |  |
-| 32 | D358 | Consumidor ativo único (AMQP) | Gateways | 5 | 7 |  |
-| 33 | PRB-083 | Chamadas entre nós em protobuf | Desempenho | 5 | 7 |  |
-| 34 | PRB-136 | Primário novo liderando enquanto copia | Streams | 5 | 7 |  |
-| 35 | PRB-112 | Capacidade do volume no Kubernetes | Operação e infraestrutura como código | 4 | 2 |  |
-| 36 | PRB-117 | Trocar o certificado do AMQPS sem reiniciar | Gateways | 4 | 3 |  |
-| 37 | PRB-121 | Calibrar os tetos do gateway AMQP | Gateways | 4 | 3 |  |
-| 38 | PRB-025 | `diskBytes` sem consulta por leitura | Desempenho | 4 | 3 |  |
-| 39 | PRB-066 | Grupos separados que se juntam sozinhos | Cluster e entrega | 4 | 3 |  |
-| 40 | PRB-050 | Mais variáveis `OTEL_*` | Observabilidade e API | 4 | 3 |  |
-| 41 | PRB-109 | Administração de tokens em todos os conectores | Conectores e contrato da API | 4 | 3 |  |
-| 42 | PRB-167 | Fixtures da suíte de conformidade | Conectores e contrato da API | 4 | 3 |  |
-| 43 | PRB-081 | Repetição segura com `ECONNRESET` | Conectores e contrato da API | 4 | 3 |  |
-| 44 | PRB-175 | Verificação da documentação por idioma no CI | Documentação | 4 | 3 |  |
-| 45 | PRB-155 | Modo stream no driver OMB | Streams | 4 | 4 |  |
-| 46 | PRB-131 | Limite de banda da cópia de um nó que entra | Streams | 4 | 4 |  |
-| 47 | D352 | SASL/SCRAM, OAUTHBEARER e mTLS (Kafka) | Gateways | 4 | 5 |  |
-| 48 | D349.1 | Guardar comprimido o lote Kafka | Gateways | 4 | 5 |  |
-| 49 | PRB-137 | Fetch entre nós em binário | Streams | 4 | 5 |  |
-| 50 | PRB-151 | Leitura do bucket por `Range` | Streams | 4 | 5 |  |
-| 51 | PRB-057, PRB-065 | Índice de ids por segmento | Backup em S3 | 4 | 5 |  |
-| 52 | PRB-147 | Produzir num distribuidor pelo Kafka | Gateways | 4 | 6 |  |
-| 53 | PRB-148 | Sessão de stream para consumidores AMQP | Gateways | 4 | 6 |  |
-| 54 | PRB-120 | Entregas AMQP como uso de fila volátil | Gateways | 3 | 2 |  |
-| 55 | PRB-071 | Permissão de cada rota no OpenAPI | Observabilidade e API | 3 | 2 |  |
-| 56 | D224 | Provider no Pulumi Registry | Operação e infraestrutura como código | 3 | 2 |  |
-| 57 | PRB-115 | Entregas AMQP no limite de taxa | Gateways | 3 | 3 |  |
-| 58 | PRB-039 | Listar os ids de um bloco sem varrer o tópico | Desempenho | 3 | 3 |  |
-| 59 | PRB-091 | Benchmark sem saturar o host | Desempenho | 3 | 3 |  |
-| 60 | PRB-130 | Medir a volta de um nó com o disco vazio | Streams | 3 | 3 |  |
-| 61 | PRB-139 | Limpar streams apagados com o nó fora | Streams | 3 | 3 |  |
-| 62 | PRB-101 | Renovação da invisibilidade no PHP | Conectores e contrato da API | 3 | 3 |  |
-| 63 | D223 | SDK Java do provider Pulumi | Operação e infraestrutura como código | 3 | 3 |  |
-| 64 | PRB-176 | Integração do conector C# no CI | Testes, CI e segurança | 3 | 3 |  |
-| 65 | PRB-146 | Commit Kafka sem encerrar concessões nativas | Gateways | 3 | 4 |  |
-| 66 | PRB-093 | Mensagens atrasadas contadas à parte | Desempenho | 3 | 4 |  |
-| 67 | PRB-135 | Equilíbrio dos primários com poucas partições | Streams | 3 | 4 |  |
-| 68 | PRB-024 | Taxas por grupo | Cluster e entrega | 3 | 4 |  |
-| 69 | PRB-102 | Timeout da chamada inteira no Ruby | Conectores e contrato da API | 3 | 4 |  |
-| 70 | PRB-110 | Provas do provider Pulumi | Operação e infraestrutura como código | 3 | 4 |  |
-| 71 | PRB-019 | Rebaixar e reconferir sem varrer o tópico | Desempenho | 3 | 5 |  |
-| 72 | PRB-149 | Compactar também no bucket | Streams | 3 | 5 |  |
-| 73 | PRB-054 | Recuperar antes os segmentos de um ex-primário | Backup em S3 | 3 | 5 |  |
-| 74 | PRB-080 | `asyncio` do Python sem threads | Conectores e contrato da API | 3 | 5 |  |
-| 75 | PRB-174 | Gerador dos catálogos | Documentação | 3 | 5 |  |
-| 76 | D361 | Shovel e federation (AMQP) | Gateways | 3 | 9 |  |
-| 77 | PRB-169 | Exemplos na tabela dos conectores | Conectores e contrato da API | 2 | 1 |  |
-| 78 | PRB-073 | Tirar a exceção do `cargo audit` | Testes, CI e segurança | 2 | 1 |  |
-| 79 | PRB-125 | VitePress sem `overrides` | Documentação | 2 | 1 |  |
-| 80 | PRB-157 | Início da fase medida do benchmark | Streams | 2 | 2 |  |
-| 81 | PRB-072 | Esquemas do backup e dos `signals` no OpenAPI | Observabilidade e API | 2 | 2 |  |
-| 82 | PRB-154 | Drivers AMQP sem espera fixa | Testes, CI e segurança | 2 | 2 |  |
-| 83 | PRB-124 | Casos de uso dos tutoriais | Documentação | 2 | 2 |  |
-| 84 | PRB-061 | Lembrar os nós que saíram por drain | Cluster e entrega | 2 | 3 |  |
-| 85 | PRB-177 | Outras línguas na documentação | Documentação | 2 | 6 |  |
+| 27 | PRB-180 | Transações v2 do Kafka (KIP-890) | Gateways | 5 | 6 | PRB-143 |
+| 28 | D353 | Share groups, KIP-932 (Kafka) | Gateways | 5 | 8 | PRB-143 |
+| 29 | PRB-145 | `DescribeCluster` e `DeleteRecords` (Kafka) | Gateways | 5 | 5 | PRB-143 |
+| 30 | PRB-144 | Heartbeat Kafka por qualquer nó | Gateways | 5 | 6 |  |
+| 31 | PRB-063 | Deduplicação da FIFO na liberação | Cluster e entrega | 5 | 6 |  |
+| 32 | PRB-064 | Partida a frio mais segura | Cluster e entrega | 5 | 6 |  |
+| 33 | D358 | Consumidor ativo único (AMQP) | Gateways | 5 | 7 |  |
+| 34 | PRB-083 | Chamadas entre nós em protobuf | Desempenho | 5 | 7 |  |
+| 35 | PRB-136 | Primário novo liderando enquanto copia | Streams | 5 | 7 |  |
+| 36 | PRB-112 | Capacidade do volume no Kubernetes | Operação e infraestrutura como código | 4 | 2 |  |
+| 37 | PRB-117 | Trocar o certificado do AMQPS sem reiniciar | Gateways | 4 | 3 |  |
+| 38 | PRB-121 | Calibrar os tetos do gateway AMQP | Gateways | 4 | 3 |  |
+| 39 | PRB-025 | `diskBytes` sem consulta por leitura | Desempenho | 4 | 3 |  |
+| 40 | PRB-066 | Grupos separados que se juntam sozinhos | Cluster e entrega | 4 | 3 |  |
+| 41 | PRB-050 | Mais variáveis `OTEL_*` | Observabilidade e API | 4 | 3 |  |
+| 42 | PRB-109 | Administração de tokens em todos os conectores | Conectores e contrato da API | 4 | 3 |  |
+| 43 | PRB-167 | Fixtures da suíte de conformidade | Conectores e contrato da API | 4 | 3 |  |
+| 44 | PRB-081 | Repetição segura com `ECONNRESET` | Conectores e contrato da API | 4 | 3 |  |
+| 45 | PRB-175 | Verificação da documentação por idioma no CI | Documentação | 4 | 3 |  |
+| 46 | PRB-181 | `atomic=true` num distribuidor | Conectores e contrato da API | 4 | 3 |  |
+| 47 | PRB-155 | Modo stream no driver OMB | Streams | 4 | 4 |  |
+| 48 | PRB-131 | Limite de banda da cópia de um nó que entra | Streams | 4 | 4 |  |
+| 49 | D352 | SASL/SCRAM, OAUTHBEARER e mTLS (Kafka) | Gateways | 4 | 5 |  |
+| 50 | D349.1 | Guardar comprimido o lote Kafka | Gateways | 4 | 5 |  |
+| 51 | PRB-137 | Fetch entre nós em binário | Streams | 4 | 5 |  |
+| 52 | PRB-151 | Leitura do bucket por `Range` | Streams | 4 | 5 |  |
+| 53 | PRB-057, PRB-065 | Índice de ids por segmento | Backup em S3 | 4 | 5 |  |
+| 54 | PRB-147 | Produzir num distribuidor pelo Kafka | Gateways | 4 | 6 |  |
+| 55 | PRB-148 | Sessão de stream para consumidores AMQP | Gateways | 4 | 6 |  |
+| 56 | PRB-179 | Backup consistente das transações | Backup em S3 | 4 | 7 |  |
+| 57 | PRB-120 | Entregas AMQP como uso de fila volátil | Gateways | 3 | 2 |  |
+| 58 | PRB-071 | Permissão de cada rota no OpenAPI | Observabilidade e API | 3 | 2 |  |
+| 59 | D224 | Provider no Pulumi Registry | Operação e infraestrutura como código | 3 | 2 |  |
+| 60 | PRB-115 | Entregas AMQP no limite de taxa | Gateways | 3 | 3 |  |
+| 61 | PRB-039 | Listar os ids de um bloco sem varrer o tópico | Desempenho | 3 | 3 |  |
+| 62 | PRB-091 | Benchmark sem saturar o host | Desempenho | 3 | 3 |  |
+| 63 | PRB-130 | Medir a volta de um nó com o disco vazio | Streams | 3 | 3 |  |
+| 64 | PRB-139 | Limpar streams apagados com o nó fora | Streams | 3 | 3 |  |
+| 65 | PRB-101 | Renovação da invisibilidade no PHP | Conectores e contrato da API | 3 | 3 |  |
+| 66 | D223 | SDK Java do provider Pulumi | Operação e infraestrutura como código | 3 | 3 |  |
+| 67 | PRB-176 | Integração do conector C# no CI | Testes, CI e segurança | 3 | 3 |  |
+| 68 | PRB-146 | Commit Kafka sem encerrar concessões nativas | Gateways | 3 | 4 |  |
+| 69 | PRB-093 | Mensagens atrasadas contadas à parte | Desempenho | 3 | 4 |  |
+| 70 | PRB-135 | Equilíbrio dos primários com poucas partições | Streams | 3 | 4 |  |
+| 71 | PRB-024 | Taxas por grupo | Cluster e entrega | 3 | 4 |  |
+| 72 | PRB-102 | Timeout da chamada inteira no Ruby | Conectores e contrato da API | 3 | 4 |  |
+| 73 | PRB-110 | Provas do provider Pulumi | Operação e infraestrutura como código | 3 | 4 |  |
+| 74 | PRB-019 | Rebaixar e reconferir sem varrer o tópico | Desempenho | 3 | 5 |  |
+| 75 | PRB-149 | Compactar também no bucket | Streams | 3 | 5 |  |
+| 76 | PRB-054 | Recuperar antes os segmentos de um ex-primário | Backup em S3 | 3 | 5 |  |
+| 77 | PRB-080 | `asyncio` do Python sem threads | Conectores e contrato da API | 3 | 5 |  |
+| 78 | PRB-174 | Gerador dos catálogos | Documentação | 3 | 5 |  |
+| 79 | D361 | Shovel e federation (AMQP) | Gateways | 3 | 9 |  |
+| 80 | PRB-169 | Exemplos na tabela dos conectores | Conectores e contrato da API | 2 | 1 |  |
+| 81 | PRB-073 | Tirar a exceção do `cargo audit` | Testes, CI e segurança | 2 | 1 |  |
+| 82 | PRB-125 | VitePress sem `overrides` | Documentação | 2 | 1 |  |
+| 83 | PRB-157 | Início da fase medida do benchmark | Streams | 2 | 2 |  |
+| 84 | PRB-072 | Esquemas do backup e dos `signals` no OpenAPI | Observabilidade e API | 2 | 2 |  |
+| 85 | PRB-154 | Drivers de contrato sem espera fixa | Testes, CI e segurança | 2 | 2 |  |
+| 86 | PRB-124 | Casos de uso dos tutoriais | Documentação | 2 | 2 |  |
+| 87 | PRB-061 | Lembrar os nós que saíram por drain | Cluster e entrega | 2 | 3 |  |
+| 88 | PRB-177 | Outras línguas na documentação | Documentação | 2 | 6 |  |
 
 ## Com data de lançamento
 
@@ -123,12 +126,6 @@ O que queremos fazer e ainda não tem data, por área. Dentro de cada área, a o
 **Dificuldade:** 6/10 · **Valor:** 8/10
 
 Atender o padrão clássico de retry do RabbitMQ: `x-message-ttl` abaixo de 60 s, o `expiration` por mensagem e a mensagem vencida indo para a fila de dead-letter, em vez de ser apagada. Exige mover a mensagem de verdade para o destino (`deadLetterTarget`, `deadLetterOnExpiry`), porque o alias de dead-letter de hoje só lê.
-
-#### D350 — Transações e exactly-once (Kafka)
-
-**Dificuldade:** 9/10 · **Valor:** 7/10
-
-Coordenador de transações, lotes de controle, `read_committed` e commit de offset transacional, para o Kafka Streams com `exactly_once_v2`, o Flink e o Debezium rodarem sobre o Taba (D295). Pede um plano só para ele.
 
 #### PRB-123 — Frameworks AMQP na suíte de contrato
 
@@ -189,6 +186,12 @@ Uma concessão por fila no cluster: um consumidor recebe, os outros esperam e as
 **Dificuldade:** 6/10 · **Valor:** 5/10
 
 Hoje um heartbeat que chega por outro nó é um rebalanceamento. O objetivo é guardar os membros Kafka no grupo do motor de streams (no primário da partição 0), para qualquer nó responder.
+
+#### PRB-180 — Transações v2 do Kafka (KIP-890)
+
+**Dificuldade:** 6/10 · **Valor:** 5/10
+
+Anunciar o `transaction.version` 2 e atender o `AddPartitionsToTxn` v4, o `EndTxn` v5 e o `Produce` v12, em que o servidor acrescenta a partição sozinho e cada transação tem a sua época. Hoje os clients usam o protocolo anterior, que o coordenador atende por inteiro. Precisa das versões flexíveis do `Produce` e do `Fetch` (PRB-143).
 
 #### D352 — SASL/SCRAM, OAUTHBEARER e mTLS (Kafka)
 
@@ -346,6 +349,12 @@ Guardar no cluster o fim de cada partição no bucket e recusar liderar abaixo d
 
 `/stats/topics` e as métricas de tópico mostrarem os contadores do stream (fim, confirmado, atraso dos grupos), e uma resposta própria na rota de grupos, em vez de tratar o stream como um distribuidor.
 
+#### PRB-178 — Posse estrita também nos streams de dados
+
+**Dificuldade:** 5/10 · **Valor:** 5/10
+
+Uma partição do coordenador só é liderada depois que todo membro diz onde a cópia dele termina (D384); uma partição de um stream de dados fica com a mais longa das que responderam, e com um nó fora de alcance essa pode não ser a que tem os últimos registros confirmados. Decidir quando vale esperar (custa disponibilidade) e oferecer isso, por stream ou numa chave.
+
 #### PRB-155 — Modo stream no driver OMB
 
 **Dificuldade:** 4/10 · **Valor:** 4/10
@@ -431,6 +440,12 @@ Restaurar os tópicos em paralelo, filtrando pelo anel já na leitura, para redu
 **Dificuldade:** 5/10 · **Valor:** 4/10
 
 Um índice leve de ids por segmento no bucket, para a busca depois de uma exclusão por morte e a varredura na partida não lerem todo o bucket do tópico.
+
+#### PRB-179 — Backup consistente das transações
+
+**Dificuldade:** 7/10 · **Valor:** 4/10
+
+Depois de uma perda total, cada fila e cada stream volta ao último ponto que o bucket tem dele, então uma transação pode voltar com uma parte e sem a outra. Gravar no bucket um ponto que todos os tópicos de uma transação alcançaram, e restaurar até ele.
 
 #### PRB-054 — Recuperar antes os segmentos de um ex-primário
 
@@ -534,6 +549,12 @@ Pares requisição/resposta e documentos de teste do leitor de JSON, ao lado dos
 
 Medir com que frequência o Node.js e o Python repetem uma publicação já aplicada depois de um `ECONNRESET`; se importar, `Connection: close` nas publicações sem `deduplicationId`, ou repetir só verbos idempotentes.
 
+#### PRB-181 — `atomic=true` num distribuidor
+
+**Dificuldade:** 3/10 · **Valor:** 4/10
+
+Uma publicação num distribuidor escreve em cada fila separadamente, e uma delas pode falhar (`status` por destino). Com `?atomic=true` ela seria uma transação de uma só publicação: todas as filas a recebem ou nenhuma.
+
 #### PRB-080 — `asyncio` do Python sem threads
 
 **Dificuldade:** 5/10 · **Valor:** 3/10
@@ -604,11 +625,11 @@ Um benchmark curto e estável no CI que acuse uma queda de vazão ou de latênci
 
 Rodar `connectors/csharp/scripts/integration.sh` no CI, como já rodam os testes de contrato e o `validate.sh` (D365).
 
-#### PRB-154 — Drivers AMQP sem espera fixa
+#### PRB-154 — Drivers de contrato sem espera fixa
 
 **Dificuldade:** 2/10 · **Valor:** 2/10
 
-Nos drivers de contrato AMQP em Go e C#, trocar a espera de 50 ms depois de um erro do broker pelo aviso de fechamento da biblioteca ([KI-046](36f-problemas-conhecidos.md#ki-046-testes-que-ainda-dependiam-de-tempo)).
+No cenário `kafka/reference/transactions.scn`, o leitor de uma transação aberta espera 4 s para mostrar que nada mais chega: ler no lugar o fim estável da partição, quando todo driver souber pedi-lo. Nos drivers de contrato AMQP em Go e C#, trocar a espera de 50 ms depois de um erro do broker pelo aviso de fechamento da biblioteca ([KI-046](36f-problemas-conhecidos.md#ki-046-testes-que-ainda-dependiam-de-tempo)).
 
 #### PRB-073 — Tirar a exceção do `cargo audit`
 

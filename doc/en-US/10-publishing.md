@@ -19,6 +19,8 @@ A client publishes to **any node**. That node becomes the **coordinator** of the
 2. **Commit**, decided as soon as a **quorum** confirmed the register (always with the **primary**).
 3. **Response** to the client, with the `id`, when the **commit is confirmed on the quorum**. The replicas outside the quorum finish in the background.
 
+To publish to several topics, or to publish and acknowledge the message that caused it, all or nothing, use a [transaction](55-transactions.md).
+
 ![Who takes part in a write](../diagrams/img/en-US/write-architecture.svg)
 
 ![Register and commit step by step](../diagrams/img/en-US/write-reception.svg)

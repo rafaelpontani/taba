@@ -5,3 +5,4 @@ pub mod gateways;
 pub mod profiles;
 pub mod tokens;
 pub mod topics;
+pub mod transactions;

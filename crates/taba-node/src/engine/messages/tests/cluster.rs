@@ -37,6 +37,7 @@ fn clustered_with(env: &[(&str, &str)]) -> Cluster {
     h.messages.enable_cluster(ClusterHooks {
         placement: owners.clone(),
         dead_letters: tx,
+        held: tokio::sync::mpsc::unbounded_channel().0,
         ready: Arc::new(move |topic, has| seen.lock().unwrap().push((topic.to_owned(), has))),
     });
     Cluster {

@@ -10,8 +10,8 @@ use crate::tui::api::{Severity, Topic, TopicKind};
 use crate::tui::i18n;
 use crate::tui::model::Model;
 use crate::tui::screens::cluster::view::error_text;
+use crate::tui::screens::topics::monitor::charts_of;
 use crate::tui::screens::topics::monitor::view::draw_compact_chart;
-use crate::tui::screens::topics::monitor::CHARTS;
 use crate::tui::screens::topics::{numbers, selected_index, visible};
 use crate::tui::view::widgets::partial_seal;
 
@@ -97,15 +97,19 @@ pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
     draw_strip(f, detail, m, &topics);
 }
 
-/// Under the table: the three charts of the selected queue side by side. A topic without a queue (a distributor),
+/// Under the table: the three charts of the selected queue or stream side by side. A topic that keeps nothing (a distributor),
 /// or none at all, shows its summary instead.
 fn draw_strip(f: &mut Frame, area: Rect, m: &Model, topics: &[Topic]) {
     let Some(mon) = crate::tui::screens::topics::preview::current(m) else {
         return draw_detail(f, area, m, topics);
     };
-    let cells =
-        Layout::horizontal([Constraint::Ratio(1, CHARTS.len() as u32); CHARTS.len()]).split(area);
-    for (def, cell) in CHARTS.iter().zip(cells.iter()) {
+    let charts = charts_of(mon.kind);
+    let cells = Layout::horizontal(vec![
+        Constraint::Ratio(1, charts.len() as u32);
+        charts.len()
+    ])
+    .split(area);
+    for (def, cell) in charts.iter().zip(cells.iter()) {
         draw_compact_chart(f, *cell, m, mon, def);
     }
 }

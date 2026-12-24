@@ -166,6 +166,11 @@ export class MessageContext<T = undefined> {
   readonly leaseSeconds: number;
   /** `true` when the server refused the renewal (the message already went back to the queue or was deleted). */
   readonly leaseLost: boolean;
+  /**
+   * What the handler publishes with it goes out with the acknowledgement of the message, all or none, once it finishes
+   * without throwing. A handler that never reads it is acknowledged as always.
+   */
+  readonly transaction: Transaction;
   changeVisibility(seconds: number): Promise<void>;
 }
 
@@ -182,6 +187,50 @@ export interface BatchMessage {
   contentType?: string;
   groupId?: string;
   deduplicationId?: string;
+}
+
+/** Where a publication of a transaction went. */
+export interface TransactionItem {
+  topic: string;
+  /** The message id (queues; on a FIFO queue or a stream, once it was applied). */
+  id: string | null;
+  duplicate: boolean | null;
+  partition: number | null;
+  offset: number | null;
+  /** Distributor only: one per queue and stream the message reached. */
+  deliveries: TransactionItem[];
+}
+
+export interface TransactionResult {
+  id: string;
+  /**
+   * `committed`: applied. `committing`: decided, still being applied by the server (not an error). `aborted` only comes
+   * from `getTransaction`: a commit rejects with `transaction.aborted`.
+   */
+  status: 'committed' | 'committing' | 'aborted';
+  /** One per publication, in the order they were added. */
+  results: TransactionItem[];
+  raw: string;
+}
+
+export type TransactionPublishOptions = Pick<PublishOptions, 'contentType' | 'groupId' | 'deduplicationId'>;
+
+/** Messages to acknowledge and messages to publish that take effect all or none, in one call. */
+export class Transaction {
+  private constructor();
+  /** GUID v7: a commit sent again with it is applied once. */
+  readonly id: string;
+  readonly isEmpty: boolean;
+  ack(topic: string, message: MessageRef): this;
+  /** Back to the queue, ready at once. */
+  release(topic: string, message: MessageRef): this;
+  /** To the queue's dead-letter. Not on a FIFO queue. */
+  deadLetter(topic: string, message: MessageRef): this;
+  publish(topic: string, body: Buffer | Uint8Array | string, options?: TransactionPublishOptions): this;
+  publishJson(topic: string, value: unknown, options?: TransactionPublishOptions): this;
+  publishText(topic: string, text: string, options?: TransactionPublishOptions): this;
+  /** Repeated with the same `id` after a 502, 503, 504 or a failure of the network; safe to call again after an error. */
+  commit(options?: CallOptions): Promise<TransactionResult>;
 }
 
 /** The result of one item of a batch, in the order of the request. An item that failed does not reject. */
@@ -258,6 +307,11 @@ export class TabaClient {
   changeVisibility(topic: string, message: MessageRef, seconds: number, options?: CallOptions): Promise<VisibilityResponse>;
   ackBatch(topic: string, messages: MessageRef[], options?: CallOptions): Promise<BatchResult[]>;
   changeVisibilityBatch(topic: string, messages: MessageRef[], seconds: number, options?: CallOptions): Promise<BatchResult[]>;
+
+  /** Put together in memory; nothing reaches the server before `commit`. */
+  transaction(): Transaction;
+  /** `GET /transactions/{id}`: what became of a transaction this token sent. */
+  getTransaction(id: string, options?: CallOptions): Promise<TransactionResult>;
 
   subscribe(
     topic: string,

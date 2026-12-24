@@ -37,11 +37,15 @@ mod api {
     pub const DELETE_TOPICS: i16 = 20;
     pub const INIT_PRODUCER_ID: i16 = 22;
     pub const OFFSET_FOR_LEADER_EPOCH: i16 = 23;
+    pub const ADD_PARTITIONS_TO_TXN: i16 = 24;
     pub const DESCRIBE_CONFIGS: i16 = 32;
     pub const ALTER_CONFIGS: i16 = 33;
     pub const SASL_AUTHENTICATE: i16 = 36;
     pub const CREATE_PARTITIONS: i16 = 37;
     pub const INCREMENTAL_ALTER_CONFIGS: i16 = 44;
+    pub const DESCRIBE_PRODUCERS: i16 = 61;
+    pub const DESCRIBE_TRANSACTIONS: i16 = 65;
+    pub const LIST_TRANSACTIONS: i16 = 66;
 }
 
 async fn kafka_node() -> TestNode {
@@ -520,16 +524,36 @@ async fn an_idempotent_producer_writes_a_repeated_batch_once() {
         produce(&mut client, "orders", 0, &gap).await.0,
         error::OUT_OF_ORDER_SEQUENCE_NUMBER
     );
-    // A transactional producer is refused.
+}
+
+/// The error and the producer of an `InitProducerId` with a `transactional.id`.
+async fn init(client: &mut Client, id: &str, timeout: i32) -> (i16, i64, i16) {
     let mut w = Writer::new();
-    w.nullable_string(Some("tx"), false).i32(60_000);
+    w.nullable_string(Some(id), false).i32(timeout);
     let body = client.call(api::INIT_PRODUCER_ID, 1, &w.buf).await;
     let mut r = Reader::new(&body);
     r.i32().unwrap();
+    (r.i16().unwrap(), r.i64().unwrap(), r.i16().unwrap())
+}
+
+/// UC: UC-GTW-062
+#[tokio::test]
+async fn a_transactional_producer_needs_a_timeout_within_the_limit() {
+    let node = kafka_node().await;
+    let mut client = Client::connect(&node).await;
+    let (code, producer, epoch) = init(&mut client, "tx", 60_000).await;
+    assert_eq!((code, epoch), (error::NONE, 0));
     assert_eq!(
-        r.i16().unwrap(),
-        error::TRANSACTIONAL_ID_AUTHORIZATION_FAILED
+        init(&mut client, "tx", 60_000).await,
+        (error::NONE, producer, 1)
     );
+    for timeout in [0, -1, i32::MAX] {
+        assert_eq!(
+            init(&mut client, "tx", timeout).await.0,
+            error::INVALID_TRANSACTION_TIMEOUT,
+            "{timeout}"
+        );
+    }
 }
 
 fn subscription(topics: &[&str]) -> Vec<u8> {
@@ -1308,5 +1332,267 @@ async fn a_group_of_another_protocol_type_is_led_by_a_member_that_assigns_the_ot
         Reader::new(&body[4..]).i16().unwrap(),
         error::REBALANCE_IN_PROGRESS,
         "one member left: a new generation"
+    );
+}
+
+/// OffsetCommit v7 of partition 0 of `orders`: the error.
+async fn commit(
+    client: &mut Client,
+    group: &str,
+    generation: i32,
+    member: &str,
+    offset: i64,
+) -> i16 {
+    let mut w = Writer::new();
+    w.string(group, false)
+        .i32(generation)
+        .string(member, false)
+        .nullable_string(None, false);
+    w.array_len(1, false).string("orders", false);
+    w.array_len(1, false)
+        .i32(0)
+        .i64(offset)
+        .i32(-1)
+        .nullable_string(None, false);
+    let body = client.call(api::OFFSET_COMMIT, 7, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    r.array_len(false).unwrap();
+    r.string(false).unwrap();
+    r.array_len(false).unwrap();
+    r.i32().unwrap();
+    r.i16().unwrap()
+}
+
+/// LeaveGroup v3 of one member.
+async fn leave(client: &mut Client, group: &str, member: &str) {
+    let mut w = Writer::new();
+    w.string(group, false)
+        .array_len(1, false)
+        .string(member, false)
+        .nullable_string(None, false);
+    let body = client.call(api::LEAVE_GROUP, 3, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    assert_eq!(r.i16().unwrap(), error::NONE);
+}
+
+/// UC: UC-GTW-060
+#[tokio::test]
+async fn a_commit_of_a_generation_that_is_over_is_refused_even_when_the_members_are_the_same_again()
+{
+    let node = kafka_node().await;
+    create_stream(&node, "orders", 4).await;
+    let mut one = Client::connect(&node).await;
+    assert_eq!(
+        produce(&mut one, "orders", 0, &batch(&["a", "b"])).await.0,
+        error::NONE
+    );
+    let mut two = Client::connect(&node).await;
+    let (_, _, m1) = join(&mut one, "billing", "").await;
+    let (_, before, m2) = join(&mut two, "billing", "").await;
+    assert_eq!(join(&mut one, "billing", &m1).await.1, before);
+    assert_eq!(
+        commit(&mut two, "billing", before, &m2, 0).await,
+        error::NONE
+    );
+    // `m2` goes, `m1` has everything for a moment, and `m2` comes back: the members are the ones of before.
+    leave(&mut two, "billing", &m2).await;
+    let (_, alone, _) = join(&mut one, "billing", &m1).await;
+    let (_, after, _) = join(&mut two, "billing", &m2).await;
+    assert!(before < alone && alone < after, "{before} {alone} {after}");
+    assert_eq!(
+        commit(&mut two, "billing", before, &m2, 1).await,
+        error::ILLEGAL_GENERATION
+    );
+    assert_eq!(
+        commit(&mut one, "billing", after, "stranger", 1).await,
+        error::UNKNOWN_MEMBER_ID
+    );
+    assert_eq!(
+        commit(&mut two, "billing", after, &m2, 1).await,
+        error::NONE
+    );
+    // A consumer that chose its partitions is in no group.
+    assert_eq!(commit(&mut two, "manual", -1, "", 1).await, error::NONE);
+}
+
+/// UC: UC-GTW-061
+#[tokio::test]
+async fn a_consumer_with_an_assignor_of_its_own_gets_what_its_leader_assigned() {
+    let node = kafka_node().await;
+    create_stream(&node, "orders", 2).await;
+    let mut one = Client::connect(&node).await;
+    // As Kafka Streams joins: the type `consumer`, the assignor `stream`, the tasks in the metadata.
+    let mut w = Writer::new();
+    w.string("app", false)
+        .i32(30_000)
+        .i32(60_000)
+        .string("", false);
+    w.nullable_string(None, false).string("consumer", false);
+    w.array_len(1, false)
+        .string("stream", false)
+        .bytes(b"tasks of the instance", false);
+    let body = one.call(api::JOIN_GROUP, 5, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    let generation = r.i32().unwrap();
+    assert_eq!(r.string(false).unwrap(), "stream");
+    let leader = r.string(false).unwrap();
+    assert_eq!(leader, r.string(false).unwrap());
+    let mut w = Writer::new();
+    w.string("app", false)
+        .i32(generation)
+        .string(&leader, false)
+        .nullable_string(None, false);
+    w.array_len(1, false)
+        .string(&leader, false)
+        .bytes(b"task 0_1 with its user data", false);
+    let body = one.call(api::SYNC_GROUP, 3, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.i32().unwrap();
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    assert_eq!(r.bytes(false).unwrap(), b"task 0_1 with its user data");
+    assert_eq!(
+        heartbeat(&mut one, "app", generation, &leader).await,
+        error::NONE
+    );
+    assert_eq!(
+        commit(&mut one, "app", generation, &leader, 0).await,
+        error::NONE
+    );
+    assert_eq!(
+        commit(&mut one, "app", generation + 1, &leader, 0).await,
+        error::ILLEGAL_GENERATION
+    );
+}
+
+/// UC: UC-GTW-065, UC-TRX-025
+#[tokio::test]
+async fn an_open_transaction_is_listed_and_described_with_its_partitions_and_producer() {
+    let node = kafka_node().await;
+    create_stream(&node, "orders", 2).await;
+    let mut client = Client::connect(&node).await;
+    assert!(list_transactions(&mut client, &[]).await.is_empty());
+
+    let (code, producer, epoch) = init(&mut client, "billing", 60_000).await;
+    assert_eq!(code, error::NONE);
+    assert_eq!(
+        list_transactions(&mut client, &[]).await,
+        [("billing".to_owned(), producer, "Empty".to_owned())]
+    );
+    let mut w = Writer::new();
+    w.string("billing", false).i64(producer).i16(epoch);
+    w.array_len(1, false).string("orders", false);
+    w.array_len(1, false).i32(1);
+    client.call(api::ADD_PARTITIONS_TO_TXN, 0, &w.buf).await;
+
+    assert_eq!(
+        list_transactions(&mut client, &["Ongoing"]).await,
+        [("billing".to_owned(), producer, "Ongoing".to_owned())]
+    );
+    let list: Value = node.client_get("/transactions").await.json().await.unwrap();
+    let open = &list["items"][0];
+    assert_eq!(open["id"], "billing");
+    assert_eq!(
+        (&open["origin"], &open["status"]),
+        (&json!("kafka"), &json!("open"))
+    );
+    assert_eq!(open["topics"], json!(["orders"]));
+    assert!(open["expiresAt"].as_str() > open["startedAt"].as_str());
+    assert!(
+        list_transactions(&mut client, &["CompleteCommit"])
+            .await
+            .is_empty()
+    );
+
+    let mut w = Writer::new();
+    w.tags_if(true).array_len(2, true);
+    w.string("billing", true).string("nobody", true);
+    w.tags_if(true);
+    let body = client.call(api::DESCRIBE_TRANSACTIONS, 0, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.tags_if(true).unwrap();
+    r.i32().unwrap();
+    assert_eq!(r.array_len(true).unwrap(), Some(2));
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    assert_eq!(r.string(true).unwrap(), "billing");
+    assert_eq!(r.string(true).unwrap(), "Ongoing");
+    assert_eq!(r.i32().unwrap(), 60_000);
+    assert!(r.i64().unwrap() > 0, "when it began");
+    assert_eq!((r.i64().unwrap(), r.i16().unwrap()), (producer, epoch));
+    let topics = r
+        .array(true, |r| {
+            let name = r.string(true)?;
+            let partitions = r.array(true, Reader::i32)?;
+            r.tags_if(true)?;
+            Ok((name, partitions))
+        })
+        .unwrap();
+    assert_eq!(topics, [("orders".to_owned(), vec![1])]);
+    r.tags_if(true).unwrap();
+    assert_eq!(r.i16().unwrap(), error::TRANSACTIONAL_ID_NOT_FOUND);
+}
+
+/// The transactions `ListTransactions` answers: the id, the producer and the state.
+async fn list_transactions(client: &mut Client, states: &[&str]) -> Vec<(String, i64, String)> {
+    let mut w = Writer::new();
+    w.tags_if(true);
+    w.array(states, true, |w, state| {
+        w.string(state, true);
+    });
+    w.array_len(0, true).tags_if(true);
+    let body = client.call(api::LIST_TRANSACTIONS, 0, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.tags_if(true).unwrap();
+    r.i32().unwrap();
+    assert_eq!(r.i16().unwrap(), error::NONE);
+    assert!(r.array(true, |r| r.string(true)).unwrap().is_empty());
+    r.array(true, |r| {
+        let one = (r.string(true)?, r.i64()?, r.string(true)?);
+        r.tags_if(true)?;
+        Ok(one)
+    })
+    .unwrap()
+}
+
+/// UC: UC-GTW-065
+#[tokio::test]
+async fn the_producers_of_a_partition_are_described_with_where_they_are() {
+    let node = kafka_node().await;
+    create_stream(&node, "orders", 1).await;
+    let mut client = Client::connect(&node).await;
+    let records = idempotent(batch(&["a", "b"]), 77, 0);
+    assert_eq!(
+        produce(&mut client, "orders", 0, &records).await.0,
+        error::NONE
+    );
+    let mut w = Writer::new();
+    w.tags_if(true).array_len(1, true).string("orders", true);
+    w.array_len(2, true).i32(0).i32(9);
+    w.tags_if(true).tags_if(true);
+    let body = client.call(api::DESCRIBE_PRODUCERS, 0, &w.buf).await;
+    let mut r = Reader::new(&body);
+    r.tags_if(true).unwrap();
+    r.i32().unwrap();
+    assert_eq!(r.array_len(true).unwrap(), Some(1));
+    assert_eq!(r.string(true).unwrap(), "orders");
+    assert_eq!(r.array_len(true).unwrap(), Some(2));
+    assert_eq!((r.i32().unwrap(), r.i16().unwrap()), (0, error::NONE));
+    assert_eq!(r.nullable_string(true).unwrap(), None);
+    let producers = r
+        .array(true, |r| {
+            let one = (r.i64()?, r.i32()?, r.i32()?);
+            let (_at, _coordinator, open) = (r.i64()?, r.i32()?, r.i64()?);
+            r.tags_if(true)?;
+            Ok((one, open))
+        })
+        .unwrap();
+    assert_eq!(producers, [((77, 0, 1), -1)]);
+    r.tags_if(true).unwrap();
+    assert_eq!(
+        (r.i32().unwrap(), r.i16().unwrap()),
+        (9, error::UNKNOWN_TOPIC_OR_PARTITION)
     );
 }

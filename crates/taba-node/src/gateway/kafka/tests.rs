@@ -1,4 +1,4 @@
-use super::groups::{TopicRef, assignment, generation, subscription_topics};
+use super::groups::{TopicRef, assignment, subscription_topics, view};
 use super::*;
 use crate::engine::log::groups::share;
 use codec::{Reader, Writer};
@@ -111,17 +111,17 @@ fn the_generation_follows_the_members_and_the_partitions() {
     let a = vec![(topic("orders", 3), vec!["m1".to_owned()])];
     let b = vec![(topic("orders", 3), vec!["m1".to_owned(), "m2".to_owned()])];
     let c = vec![(topic("orders", 6), vec!["m1".to_owned()])];
-    assert_ne!(generation(&a), generation(&b));
-    assert_ne!(generation(&a), generation(&c));
-    assert_eq!(generation(&a), generation(&a.clone()));
+    assert_ne!(view(&a), view(&b));
+    assert_ne!(view(&a), view(&c));
+    assert_eq!(view(&a), view(&a.clone()));
     // The order of the topics does not matter: every member computes the same.
     let two = vec![
         (topic("a", 1), vec!["m1".to_owned()]),
         (topic("b", 2), vec!["m1".to_owned()]),
     ];
     let reversed: Vec<_> = two.iter().rev().cloned().collect();
-    assert_eq!(generation(&two), generation(&reversed));
-    assert!(generation(&[]) > 0);
+    assert_eq!(view(&two), view(&reversed));
+    assert!(view(&[]) > 0);
 }
 
 /// UC: UC-GTW-045
@@ -163,6 +163,7 @@ fn the_members_known_here_are_kept_per_group() {
     let members = groups::Members::default();
     let member = groups::Member {
         topics: vec![topic("orders", 2)],
+        view: 1,
         generation: 7,
         protocol: "range".into(),
     };

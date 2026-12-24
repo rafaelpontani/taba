@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
+ ◆ Transaction open  T review  held 120s  1 to ack · 1 to return · 1 to publish
+Topics › orders · Messages
+Queue: — visible · — invisible · depth — · oldest —
+┌ Received by this session (4) ────────────────────────────────────────────────┐
+│Time       Id          Group      Del  State              Bytes  Body         │
+│  12:00:01 01a1-m1     customer-1    1 ◆ ack 120s             24 {"order":1,"t│
+│▶ 12:00:01 01a1-m2     customer-2    1 ◆ return 120s          24 {"order":2,"t│
+│  12:00:01 01a1-m3     customer-3    1 invisible 120s         24 {"order":3,"t│
+│  12:00:01 01a1-m4     customer-4    1 invisible 120s         24 {"order":4,"t│
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌ Message ─────────────────────────────────────────────────────────────────────┐
+│Id 01a1-m2  State ◆ return 120s                                               │
+│application/json · 24 bytes · 1 deliveries                                    │
+│{"order":2,"total":19.9}                                                      │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ ✔ In the transaction: return 01a1-m2. The same key takes it out; T reviews and
+ Esc back  Enter actions  p publish  r read  l language  h help  ⟳ 5s · L en-US

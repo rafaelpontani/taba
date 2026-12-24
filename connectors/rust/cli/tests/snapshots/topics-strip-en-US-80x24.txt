@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ healthy                         12:00:22 UTC
- 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
 3 topics  sorted by name (s)  dead-letter hidden: 1 (v)
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │Name                  Type         Depth    Pub/s  Cons/s Age     State       │
@@ -11,7 +11,7 @@
 │                                                                              │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
-┌ Messages  ● 1,800 ◆ 40──┐┌ Flow per second  ● 14.0┐┌ Oldest message  ● 4m 00s┐
+┌ Messages  ● 1,800 ◆ 40──┐┌ Flow per seco  ● 14.0/s┐┌ Oldest message  ● 4m 00s┐
 │1,978 │                 ⢠││14.8/s│                ⢠││4m 21s│                 ⢠│
 │      │                 ⡇││      │                ⡇││      │                 ⢠│
 │      │                ⢰⠁││      │               ⢸ ││      │                ⢰⡇│

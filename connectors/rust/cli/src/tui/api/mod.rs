@@ -6,6 +6,13 @@ use taba_client::json::{self, Fields};
 
 use taba_client::Call;
 
+mod transactions;
+
+pub use transactions::{
+    parse_transaction, parse_transactions, Reason, TxnInfo, TxnItems, TxnOutcome, TxnResult,
+    TxnSettle, TxnStatus,
+};
+
 /// How long a flush or a stop may take before the call gives up.
 const LONG_ACTION: Duration = Duration::from_secs(180);
 
@@ -67,6 +74,12 @@ pub enum ApiCall {
     Prune(String),
     /// `PUT /topics/{name}/offsets` (`manage`): moves a consumer group of a stream and ends its leases (D347).
     ResetOffsets(String, String, ResetTarget),
+    /// `POST /transactions` (doc 55): the `id` and the body. Safe to repeat, since the `id` is in it.
+    TransactionCommit(String, String),
+    /// `GET /transactions/{id}`: what became of one.
+    Transaction(String),
+    /// `GET /transactions` (`admin`): the ones in progress and the last ones that ended.
+    Transactions,
 }
 
 /// Where a consumer group is moved to.
@@ -275,6 +288,15 @@ impl ApiCall {
             )
             .query("receiptToken", receipt)
             .json_body(format!("{{\"visibilityTimeout\":{secs}}}")),
+            ApiCall::TransactionCommit(_, body) => {
+                let mut call = Call::new("POST", "/transactions").json_body(body.clone());
+                call.retry_gateway = true;
+                call
+            }
+            ApiCall::Transaction(id) => {
+                Call::new("GET", format!("/transactions/{}", encode_segment(id)))
+            }
+            ApiCall::Transactions => Call::new("GET", "/transactions"),
             ApiCall::Prune(name) => Call::new(
                 "DELETE",
                 format!("/topics/{}/messages", encode_segment(name)),
@@ -305,12 +327,13 @@ impl ApiCall {
                 | ApiCall::Visibility(..)
                 | ApiCall::Prune(_)
                 | ApiCall::ResetOffsets(..)
+                | ApiCall::TransactionCommit(..)
         )
     }
 }
 
 /// The headers of a record as a JSON object, in their order.
-fn headers_json(headers: &[(String, String)]) -> String {
+pub fn headers_json(headers: &[(String, String)]) -> String {
     let pairs: Vec<String> = headers
         .iter()
         .map(|(name, value)| format!("{}:{}", json::quote(name), json::quote(value)))

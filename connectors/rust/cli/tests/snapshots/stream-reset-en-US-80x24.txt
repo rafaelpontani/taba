@@ -1,5 +1,5 @@
  prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
- 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
 Topics › events · Messages
 p0: offsets 0–100 · showing 9–99, newest on top · group billing: committed 93, 7
 ┌ Lag of billing ──┐┌ Records (11) · only user-9 of 100 read · Esc: clear ─────┐

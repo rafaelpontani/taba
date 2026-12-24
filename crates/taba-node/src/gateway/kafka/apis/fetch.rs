@@ -6,6 +6,9 @@
 //! partition is read at the same time without waiting; when that brings less than `min_bytes`, they are read again
 //! with `max_wait_ms` and the first one that has records ends the wait. Fetch sessions (KIP-227) are not kept: the
 //! answer has session `0` and the client sends full fetches.
+//!
+//! A `read_committed` client is given up to where the first open transaction begins and the list of the aborted ones,
+//! which it leaves out by itself; `read_uncommitted` gets everything the quorum has.
 
 use axum::http::{HeaderMap, Method};
 use futures_util::StreamExt;
@@ -14,9 +17,12 @@ use futures_util::stream::FuturesUnordered;
 use super::{Ctx, segment};
 use crate::core::time;
 use crate::engine::log::BATCH_MEDIA_TYPE;
-use crate::gateway::backend::Call;
+use crate::engine::log::Isolation;
+use crate::gateway::backend::{Call, GatewayCall};
 use crate::gateway::kafka::codec::{Reader, Result, Writer};
 use crate::gateway::kafka::{code_of, error};
+use crate::http::streams::{ABORTED_HEADER, STABLE_HEADER};
+use crate::storage::log::producers::Aborted;
 
 /// The most `max_wait_ms` honoured (the client API waits at most 20 s).
 const MAX_WAIT_MS: u64 = 20_000;
@@ -37,7 +43,31 @@ pub struct PartitionRead {
     pub error: i16,
     pub high_watermark: i64,
     pub log_start: i64,
+    /// Where the first open transaction begins.
+    pub stable: i64,
+    pub aborted: Vec<Aborted>,
     pub records: Vec<u8>,
+}
+
+impl PartitionRead {
+    fn failed(error: i16) -> Self {
+        Self {
+            error,
+            high_watermark: -1,
+            log_start: -1,
+            stable: -1,
+            ..Self::default()
+        }
+    }
+}
+
+/// The isolation level of a request.
+fn isolation_of(level: i8) -> Isolation {
+    if level == 1 {
+        Isolation::Committed
+    } else {
+        Isolation::Uncommitted
+    }
 }
 
 fn header_i64(headers: &HeaderMap, name: &str) -> i64 {
@@ -55,13 +85,9 @@ pub async fn read_partition(
     partition: i32,
     start: &str,
     wait_ms: u64,
+    isolation: Isolation,
 ) -> PartitionRead {
-    let fail = |error| PartitionRead {
-        error,
-        high_watermark: -1,
-        log_start: -1,
-        records: Vec::new(),
-    };
+    let fail = PartitionRead::failed;
     if partition < 0 {
         return fail(error::UNKNOWN_TOPIC_OR_PARTITION);
     }
@@ -80,7 +106,11 @@ pub async fn read_partition(
                 content_type: None,
                 accept: Some(BATCH_MEDIA_TYPE),
                 body: Vec::new(),
-                wait_ms: Some(wait_ms.min(MAX_WAIT_MS)),
+                gateway: Some(GatewayCall {
+                    wait_ms: Some(wait_ms.min(MAX_WAIT_MS)),
+                    raw: Some(isolation),
+                    ..GatewayCall::default()
+                }),
             },
         )
         .await;
@@ -89,6 +119,12 @@ pub async fn read_partition(
             error: error::NONE,
             high_watermark: header_i64(&reply.headers, "taba-end-offset"),
             log_start: header_i64(&reply.headers, "taba-start-offset"),
+            stable: header_i64(&reply.headers, STABLE_HEADER),
+            aborted: reply
+                .headers
+                .get(ABORTED_HEADER)
+                .and_then(|v| serde_json::from_slice(v.as_bytes()).ok())
+                .unwrap_or_default(),
             records: reply.body,
         },
         Ok(reply) => {
@@ -109,7 +145,7 @@ pub async fn fetch(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
     let max_wait_ms = r.i32()?;
     let min_bytes = r.i32()?;
     let max_bytes = r.i32()?;
-    let _isolation = r.i8()?;
+    let isolation = isolation_of(r.i8()?);
     if v >= 7 {
         let _session_id = r.i32()?;
         let _session_epoch = r.i32()?;
@@ -143,14 +179,9 @@ pub async fn fetch(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
             .map(move |(i, t, p)| async move {
                 let start = format!("offset={}", p.offset.max(0));
                 let read = if p.offset < 0 {
-                    PartitionRead {
-                        error: error::OFFSET_OUT_OF_RANGE,
-                        high_watermark: -1,
-                        log_start: -1,
-                        records: Vec::new(),
-                    }
+                    PartitionRead::failed(error::OFFSET_OUT_OF_RANGE)
                 } else {
-                    read_partition(ctx, &t.name, p.partition, &start, wait).await
+                    read_partition(ctx, &t.name, p.partition, &start, wait, isolation).await
                 };
                 (*i, read)
             })
@@ -200,11 +231,18 @@ pub async fn fetch(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
             w.i32(p.partition)
                 .i16(read.error)
                 .i64(read.high_watermark)
-                .i64(read.high_watermark);
+                .i64(read.stable);
             if v >= 5 {
                 w.i64(read.log_start);
             }
-            w.null_array(false);
+            if isolation == Isolation::Committed {
+                w.array(&read.aborted, false, |w, a| {
+                    w.i64(a.producer_id)
+                        .i64(i64::try_from(a.first).unwrap_or(i64::MAX));
+                });
+            } else {
+                w.null_array(false);
+            }
             if v >= 11 {
                 w.i32(-1);
             }
@@ -223,9 +261,8 @@ pub async fn list_offsets(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
     let v = ctx.version();
     let mut r = Reader::new(body);
     let _replica = r.i32()?;
-    if v >= 2 {
-        let _isolation = r.i8()?;
-    }
+    // A request without it (v1) is of a client that knows no transactions.
+    let isolation = isolation_of(if v >= 2 { r.i8()? } else { 0 });
     let topics = r.array(false, |r| {
         let name = r.string(false)?;
         let partitions = r.array(false, |r| {
@@ -242,7 +279,7 @@ pub async fn list_offsets(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
             (
                 *partition,
                 *timestamp,
-                offset_for(ctx, name, *partition, *timestamp).await,
+                offset_for(ctx, name, *partition, *timestamp, isolation).await,
             )
         });
         (name, futures_util::future::join_all(offsets).await)
@@ -276,7 +313,13 @@ pub async fn list_offsets(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
 
 /// The offset of a `ListOffsets` timestamp: the end, the start, or the first record at or after the instant (`-1`
 /// when there is none).
-async fn offset_for(ctx: &Ctx<'_>, topic: &str, partition: i32, timestamp: i64) -> (i16, i64) {
+async fn offset_for(
+    ctx: &Ctx<'_>,
+    topic: &str,
+    partition: i32,
+    timestamp: i64,
+    isolation: Isolation,
+) -> (i16, i64) {
     let start = match timestamp {
         LATEST => "from=latest".to_owned(),
         EARLIEST => "from=earliest".to_owned(),
@@ -286,11 +329,12 @@ async fn offset_for(ctx: &Ctx<'_>, topic: &str, partition: i32, timestamp: i64) 
         ),
         _ => return (error::INVALID_REQUEST, -1),
     };
-    let read = read_partition(ctx, topic, partition, &start, 0).await;
+    let read = read_partition(ctx, topic, partition, &start, 0, isolation).await;
     if read.error != error::NONE {
         return (read.error, -1);
     }
     match timestamp {
+        LATEST if isolation == Isolation::Committed => (error::NONE, read.stable),
         LATEST => (error::NONE, read.high_watermark),
         EARLIEST => (error::NONE, read.log_start),
         _ => (error::NONE, first_offset_at(&read.records, timestamp)),
@@ -338,7 +382,10 @@ pub async fn offset_for_leader_epoch(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u
     })?;
     let calls = topics.iter().map(|(name, partitions)| async move {
         let ends = partitions.iter().map(|partition| async move {
-            (*partition, offset_for(ctx, name, *partition, LATEST).await)
+            (
+                *partition,
+                offset_for(ctx, name, *partition, LATEST, Isolation::Uncommitted).await,
+            )
         });
         (name, futures_util::future::join_all(ends).await)
     });

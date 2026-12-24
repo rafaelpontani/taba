@@ -11,6 +11,7 @@ use crate::tui::api::{FlushReport, ResetTarget, Severity, StopReport};
 use crate::tui::i18n::{self, LANGS};
 use crate::tui::keymap;
 use crate::tui::model::{Confirm, Fail, Input, InputPurpose, Modal, Model, Pending, Report};
+use crate::tui::screens::transactions;
 use crate::tui::update::{palette_matches, scope_of};
 use crate::tui::view::widgets::{centered, denied_text, popup, scrolling, short};
 
@@ -22,6 +23,8 @@ pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
         Modal::Menu(menu) => draw_menu(f, area, m, menu),
         Modal::TopicSummary => draw_topic_summary(f, area, m),
         Modal::Message => crate::tui::screens::topics::messages::view::draw_dialog(f, area, m),
+        Modal::Transaction => transactions::view::draw_review(f, area, m),
+        Modal::TransactionDetail(detail) => transactions::view::draw_detail(f, area, m, detail),
         Modal::Help { scroll } => draw_help(f, area, m, *scroll),
         Modal::Palette { query, selected } => draw_palette(f, area, m, query, *selected),
         Modal::Language { selected } => draw_language(f, area, m, *selected),
@@ -231,6 +234,10 @@ fn pending_keys(pending: &Pending) -> (&'static str, &'static str) {
         ),
         Pending::DeleteTopic(_) => ("confirm.delete-topic.title", "confirm.delete-topic.body"),
         Pending::Prune(_) => ("confirm.prune.title", "confirm.prune.body"),
+        Pending::DiscardTransaction => (
+            "confirm.discard-transaction.title",
+            "confirm.discard-transaction.body",
+        ),
         Pending::ResetOffsets(..) => ("confirm.reset.title", "confirm.reset.body"),
     }
 }
@@ -318,10 +325,15 @@ fn draw_confirm(f: &mut Frame, area: Rect, m: &Model, confirm: &Confirm) {
         .as_ref()
         .is_some_and(|t| t.input == t.expected);
     let confirm_focus = confirm.ok_focused || typed_ready;
+    // "Confirm" is what is done to a transaction: this button says the other thing.
+    let ok_key = match confirm.pending {
+        Pending::DiscardTransaction => "transaction.discard",
+        _ => "confirm.ok",
+    };
     f.render_widget(
         Paragraph::new(Line::from(vec![
             button(tx.t("confirm.cancel"), !confirm_focus, Style::default()),
-            button(tx.t("confirm.ok"), confirm_focus, th.critical()),
+            button(tx.t(ok_key), confirm_focus, th.critical()),
         ]))
         .alignment(ratatui::layout::Alignment::Center),
         buttons,
@@ -531,6 +543,11 @@ fn draw_input(f: &mut Frame, area: Rect, m: &Model, input: &Input) {
         InputPurpose::ExportCsv { .. } => ("export.title", "export.prompt", "export.hint"),
         InputPurpose::TokenFilter => ("filter.title", "filter.prompt", "filter.hint"),
         InputPurpose::TopicFilter => ("topic-filter.title", "topic-filter.prompt", "filter.hint"),
+        InputPurpose::TransactionFind => (
+            "transaction-find.title",
+            "transaction-find.prompt",
+            "transaction-find.hint",
+        ),
         InputPurpose::MessageFind => ("find.title", "find.prompt", "find.hint"),
     };
     let rect = centered(area, 64, 7);

@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:16 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
+ Transactions 2,360 committed and 50 aborted since the nodes started
+┌ Transactions per second  ● committed 31.37/s  ◆ aborted 1.96/s ──────────────┐
+│31.37/s│                                                                     ⡸│
+┌ Transaction payments-1 ──────────────────────────────────────────────────────┐
+│▲ open                                                                        │
+│A Kafka producer is still writing. Its records are not seen by who reads only │
+│committed ones, and after the limit below it is aborted by itself.            │
+│                                                                              │
+│From: Kafka                                                                   │
+│Started (UTC): 2026-10-15 11:59:50                                            │
+│Aborted if not ended by (UTC): 2026-10-15 12:00:50                            │
+│Topics: events                                                                │
+│                                                                              │
+│Kafka does not say which records are in a transaction: only the topics.       │
+│                                                                              │
+│Enter or Esc closes                                                           │
+└──────────────────────────────────────────────────────────────────────────────┘
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+ T transaction  Enter detail  l language  h help  q quit         ⟳ 5s · L en-US

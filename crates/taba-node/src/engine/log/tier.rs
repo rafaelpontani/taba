@@ -7,9 +7,18 @@ use std::sync::atomic::Ordering;
 
 use futures_util::future::BoxFuture;
 
-use super::{Committed, Partition, PartitionKey, Streams, out_of_range};
+use super::{Committed, Isolation, Partition, PartitionKey, Streams, out_of_range};
 use crate::core::error::TabaError;
 use crate::storage::log::{LogError, LogRead};
+
+/// How the batches of a partition go to who reads them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum View {
+    /// As they are on disk.
+    Raw,
+    /// As plain records, without the markers.
+    Settled(Isolation),
+}
 
 pub trait Tier: Send + Sync + 'static {
     /// Called on the node that is about to lead the partition: looks at what the bucket has of it and brings back
@@ -136,14 +145,15 @@ impl Streams {
         partition.uploaded.load(Ordering::Acquire)
     }
 
-    /// Whole batches from `offset` and before `committed`: from the disk or, before the disk's first offset, from the
-    /// bucket.
+    /// Whole batches from `offset` and before `upto`: from the disk or, before the disk's first offset, from the bucket
+    /// (which has only what was committed, as plain records).
     pub(super) async fn read_batches(
         &self,
         partition: &Partition,
         offset: u64,
         max_bytes: usize,
-        committed: u64,
+        upto: u64,
+        view: View,
     ) -> Result<LogRead, TabaError> {
         let local = partition.log.start_offset();
         if offset < local
@@ -156,15 +166,21 @@ impl Streams {
             }
             return Ok(read);
         }
-        partition
-            .log
-            .read(offset, max_bytes, committed)
-            .map_err(|e| match e {
-                LogError::OutOfRange { offset, start, end } => {
-                    out_of_range(offset, start, end.min(committed))
-                }
-                other => self.io_failed(&other),
-            })
+        match view {
+            View::Raw => partition.log.read(offset, max_bytes, upto),
+            View::Settled(isolation) => {
+                let with_aborted = isolation == Isolation::Uncommitted;
+                partition
+                    .log
+                    .read_settled(offset, max_bytes, upto, with_aborted)
+            }
+        }
+        .map_err(|e| match e {
+            LogError::OutOfRange { offset, start, end } => {
+                out_of_range(offset, start, end.min(upto))
+            }
+            other => self.io_failed(&other),
+        })
     }
 
     /// The offset of the first record at or after `timestamp`, in the bucket or on the disk; the confirmed end when

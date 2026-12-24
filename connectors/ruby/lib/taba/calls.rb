@@ -107,13 +107,25 @@ module Taba
         unless m.is_a?(BatchMessage)
           raise Error.client('client.invalid-request', 'publish_batch expects Taba::BatchMessage objects')
         end
-        item = { 'body' => [bytes(m.body)].pack('m0'), 'bodyEncoding' => 'base64' }
-        item['contentType'] = m.content_type unless m.content_type.nil?
-        item['groupId'] = m.group_id unless m.group_id.nil?
-        item['deduplicationId'] = m.deduplication_id unless m.deduplication_id.nil?
-        item
+        message_item(m)
       end
       ApiCall.new('POST', "/topics/#{segment(topic)}/messages/batch").with_json(encode('messages' => items))
+    end
+
+    # A message to publish: the bytes in base64, and the other fields only when given.
+    def message_item(m)
+      item = { 'body' => [bytes(m.body)].pack('m0'), 'bodyEncoding' => 'base64' }
+      item['contentType'] = m.content_type unless m.content_type.nil?
+      item['groupId'] = m.group_id unless m.group_id.nil?
+      item['deduplicationId'] = m.deduplication_id unless m.deduplication_id.nil?
+      item
+    end
+
+    # +POST /transactions+: the same content with the same id is applied once, so also a 502/504 is repeated.
+    def commit_transaction(id, settle, publish)
+      call = ApiCall.new('POST', '/transactions').with_json(encode('id' => id, 'settle' => settle, 'publish' => publish))
+      call.retry_gateway = true
+      call
     end
 
     # The ack (+route+ +ack+) or the change of invisibility (+visibility+) of many messages in one request.

@@ -54,8 +54,10 @@ pub enum BatchError {
     },
     /// A compressed batch (D307): the codec in the attributes.
     Compressed(i16),
-    /// Transactions and control batches are out of scope (D295).
+    /// A batch of a transaction, where there is none.
     Transactional,
+    /// A control batch: only the node writes them.
+    Control,
     /// The records do not match the header (count, deltas, lengths).
     BadRecords(&'static str),
     /// The records of a compressed batch do not decompress with its codec (D349).
@@ -82,7 +84,8 @@ impl fmt::Display for BatchError {
             Self::Compressed(codec) => {
                 write!(f, "compressed batches are not supported (codec {codec})")
             }
-            Self::Transactional => write!(f, "transactional and control batches are not supported"),
+            Self::Transactional => write!(f, "a transactional batch needs its transaction"),
+            Self::Control => write!(f, "a control batch is written only by the node"),
             Self::BadRecords(why) => write!(f, "invalid records: {why}"),
             Self::BadCompression(why) => write!(f, "invalid compressed records: {why}"),
             Self::TooLarge => write!(f, "the batch is larger than the limit once decompressed"),
@@ -119,6 +122,15 @@ impl BatchHeader {
     /// the limit.
     pub fn record_timestamp(&self, delta: i64) -> i64 {
         self.base_timestamp.saturating_add(delta)
+    }
+
+    pub fn is_transactional(&self) -> bool {
+        self.attributes & TRANSACTIONAL != 0
+    }
+
+    /// The marker of the end of a transaction.
+    pub fn is_control(&self) -> bool {
+        self.attributes & CONTROL != 0
     }
 
     /// Records in the batch, as the offsets count them.
@@ -197,8 +209,8 @@ pub fn check_crc(buf: &[u8], header: &BatchHeader) -> Result<(), BatchError> {
     Ok(())
 }
 
-/// Full check of one batch that a client or a replica sent: exactly `buf`, magic, CRC, no compression, no
-/// transaction, and every record well formed with the deltas `0..n`. `max_size` bounds `batchLength`.
+/// Full check of one batch that a client sent: exactly `buf`, magic, CRC, no compression, not a control batch, and
+/// every record well formed with the deltas `0..n`. `max_size` bounds `batchLength`.
 pub fn validate(buf: &[u8], max_size: usize) -> Result<BatchHeader, BatchError> {
     let header = parse_header(buf)?;
     if header.size > max_size {
@@ -215,7 +227,10 @@ pub fn validate(buf: &[u8], max_size: usize) -> Result<BatchHeader, BatchError> 
     if header.attributes & COMPRESSION_MASK != 0 {
         return Err(BatchError::Compressed(header.attributes & COMPRESSION_MASK));
     }
-    if header.attributes & (TRANSACTIONAL | CONTROL) != 0 {
+    if header.is_control() {
+        return Err(BatchError::Control);
+    }
+    if header.is_transactional() && header.producer_id < 0 {
         return Err(BatchError::Transactional);
     }
     let count = usize::try_from(header.record_count)
@@ -279,12 +294,100 @@ pub fn retain(
     if removed == 0 {
         return Ok(None);
     }
+    close(&mut out, kept, header.attributes);
+    Ok(Some((out, removed)))
+}
+
+/// Writes the length, the record count, the attributes and the CRC of a batch whose records changed.
+fn close(out: &mut [u8], records: i32, attributes: i16) {
     let length = (out.len() - LENGTH_PREFIX) as i32;
     out[8..12].copy_from_slice(&length.to_be_bytes());
-    out[RECORD_COUNT_AT..HEADER_LEN].copy_from_slice(&kept.to_be_bytes());
+    out[ATTRIBUTES_AT..LAST_OFFSET_DELTA_AT].copy_from_slice(&attributes.to_be_bytes());
+    out[RECORD_COUNT_AT..HEADER_LEN].copy_from_slice(&records.to_be_bytes());
     let crc = crc32c(&out[ATTRIBUTES_AT..]);
     out[CRC_AT..ATTRIBUTES_AT].copy_from_slice(&crc.to_be_bytes());
-    Ok(Some((out, removed)))
+}
+
+/// The batch as if its transaction had never been one: with `keep`, a plain batch of the same records; without, a bare
+/// header, so the offsets do not move and the log keeps no hole.
+pub fn settled(batch: &[u8], header: &BatchHeader, keep: bool) -> Vec<u8> {
+    let (size, records) = if keep {
+        (header.size, header.record_count)
+    } else {
+        (HEADER_LEN, 0)
+    };
+    let mut out = batch[..size].to_vec();
+    close(
+        &mut out,
+        records,
+        header.attributes & !(TRANSACTIONAL | CONTROL),
+    );
+    out
+}
+
+/// Whole batches whose transactions all ended, for a reader that knows nothing about them: without the markers and the
+/// batches `aborted` says, and the others as plain ones.
+pub fn settle(
+    bytes: Vec<u8>,
+    aborted: impl Fn(&BatchHeader) -> bool,
+) -> Result<Vec<u8>, BatchError> {
+    let touched = |h: &BatchHeader| h.is_transactional() || h.is_control();
+    let mut any = false;
+    for item in Batches::new(&bytes) {
+        any |= touched(&item?.0);
+    }
+    if !any {
+        return Ok(bytes);
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    for item in Batches::new(&bytes) {
+        let (header, batch) = item?;
+        if touched(&header) {
+            let keep = !header.is_control() && !aborted(&header);
+            out.extend_from_slice(&settled(batch, &header, keep));
+        } else {
+            out.extend_from_slice(batch);
+        }
+    }
+    Ok(out)
+}
+
+/// The marker of the end of a transaction, as Kafka writes it: a control batch with one record, whose key is the version
+/// and the type and whose value is the version and the epoch of the coordinator.
+pub fn marker(producer_id: i64, epoch: i16, commit: bool, timestamp: i64) -> Vec<u8> {
+    let mut key = [0u8; 4];
+    key[2..].copy_from_slice(&i16::from(commit).to_be_bytes());
+    let record = NewRecord {
+        timestamp,
+        key: Some(&key),
+        value: Some(&[0u8; 6]),
+        headers: Vec::new(),
+    };
+    let producer = Producer {
+        id: producer_id,
+        epoch,
+        base_sequence: -1,
+    };
+    let mut out = encode(&[record], Some(producer));
+    close(&mut out, 1, TRANSACTIONAL | CONTROL);
+    out
+}
+
+/// Whether the marker is of a commit; `None` when it is not a marker this version knows.
+pub fn marker_commits(batch: &[u8]) -> Option<bool> {
+    let record = Records::of_batch(batch).next()?.ok()?;
+    match record.key? {
+        [_, _, 0, 0, ..] => Some(false),
+        [_, _, 0, 1, ..] => Some(true),
+        _ => None,
+    }
+}
+
+/// Marks a batch that was just encoded as part of a transaction.
+pub fn make_transactional(batch: &mut [u8]) {
+    let records = i32_at(batch, RECORD_COUNT_AT);
+    let attributes = i16_at(batch, ATTRIBUTES_AT) | TRANSACTIONAL;
+    close(batch, records, attributes);
 }
 
 /// Writes the base offset into the header (outside the CRC).

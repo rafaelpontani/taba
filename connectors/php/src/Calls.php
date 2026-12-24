@@ -148,16 +148,30 @@ final class Calls
             if (!($m instanceof BatchMessage)) {
                 throw TabaException::client('client.invalid-request', 'publishBatch expects BatchMessage objects');
             }
-            $item = array('body' => base64_encode(self::text($m->body)), 'bodyEncoding' => 'base64');
-            foreach (array('contentType', 'groupId', 'deduplicationId') as $name) {
-                if ($m->$name !== null) {
-                    $item[$name] = $m->$name;
-                }
-            }
-            $items[] = $item;
+            $items[] = self::messageItem($m);
         }
         $call = new ApiCall('POST', '/topics/' . Transport::segment($topic) . '/messages/batch');
         return $call->withJson(self::encode(array('messages' => $items)));
+    }
+
+    /** A message to publish: the bytes in base64, and the other fields only when given. */
+    public static function messageItem(BatchMessage $m)
+    {
+        $item = array('body' => base64_encode(self::text($m->body)), 'bodyEncoding' => 'base64');
+        foreach (array('contentType', 'groupId', 'deduplicationId') as $name) {
+            if ($m->$name !== null) {
+                $item[$name] = $m->$name;
+            }
+        }
+        return $item;
+    }
+
+    /** `POST /transactions`: the same content with the same id is applied once, so also a 502/504 is repeated. */
+    public static function commitTransaction($id, array $settle, array $publish)
+    {
+        $call = new ApiCall('POST', '/transactions');
+        $call->retryGateway = true;
+        return $call->withJson(self::encode(array('id' => $id, 'settle' => $settle, 'publish' => $publish)));
     }
 
     /** The ack (`$route` `ack`) or the change of invisibility (`visibility`) of many messages in one request. */

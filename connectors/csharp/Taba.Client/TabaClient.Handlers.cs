@@ -73,6 +73,7 @@ namespace Taba
                     body,
                     options.VisibilityTimeout.Value,
                     (seconds, token) => ChangeVisibilityAsync(topic, message, seconds, token),
+                    CreateTransaction,
                     cancellationToken);
                 await HandleAsync(topic, context, () => handler(context), cancellationToken).ConfigureAwait(false);
                 handled++;
@@ -92,6 +93,7 @@ namespace Taba
                 message,
                 options.VisibilityTimeout.Value,
                 (seconds, token) => ChangeVisibilityAsync(topic, message, seconds, token),
+                CreateTransaction,
                 cancellationToken);
         }
 
@@ -116,6 +118,20 @@ namespace Taba
                     stop.Cancel();
                     await renewal.ConfigureAwait(false);
                 }
+            }
+            ITabaTransaction transaction = context.StartedTransaction;
+            if (transaction != null)
+            {
+                if (context.Delete)
+                {
+                    transaction.Ack(topic, message);
+                }
+                if (!transaction.IsEmpty)
+                {
+                    // Without the token, as the ack: the message was already handled.
+                    await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                return;
             }
             if (context.Delete)
             {

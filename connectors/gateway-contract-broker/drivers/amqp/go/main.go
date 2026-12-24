@@ -745,6 +745,25 @@ var ops = map[string]op{
 	"txSelect": func(p, raw map[string]string, v map[string]result) (result, error) {
 		return withChannel(func(ch *Channel) (result, error) { return result{}, ch.Tx() })
 	},
+	"txCommit": func(p, raw map[string]string, v map[string]result) (result, error) {
+		return withChannel(func(ch *Channel) (result, error) {
+			for len(st.returns) > 0 {
+				<-st.returns
+			}
+			if err := ch.TxCommit(); err != nil {
+				return nil, err
+			}
+			select {
+			case ret := <-st.returns:
+				return result{"returned": "true", "replyCode": ret.ReplyCode}, nil
+			default:
+				return result{"returned": "false"}, nil
+			}
+		})
+	},
+	"txRollback": func(p, raw map[string]string, v map[string]result) (result, error) {
+		return withChannel(func(ch *Channel) (result, error) { return result{}, ch.TxRollback() })
+	},
 	"qos": func(p, raw map[string]string, v map[string]result) (result, error) {
 		n, _ := strconv.Atoi(p["prefetch"])
 		return withChannel(func(ch *Channel) (result, error) { return result{}, ch.Qos(n, 0, flag(p, "global")) })

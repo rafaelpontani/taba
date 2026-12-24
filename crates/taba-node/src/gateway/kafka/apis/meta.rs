@@ -213,20 +213,17 @@ fn write_metadata(ctx: &Ctx<'_>, v: i16, topics: &[TopicMeta]) -> Vec<u8> {
     w.buf
 }
 
-/// `FindCoordinator` v0 to v2: the one broker coordinates every group. Transactions are not supported (D295).
+/// `FindCoordinator` v0 to v2: the one broker coordinates every group and every `transactional.id`.
 pub fn find_coordinator(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
     let v = ctx.version();
     let mut r = Reader::new(body);
     let _key = r.string(false)?;
     let key_type = if v >= 1 { r.i8()? } else { 0 };
     let settings = &ctx.kafka.settings;
-    let (code, message) = if key_type == 0 {
+    let (code, message) = if (0..=1).contains(&key_type) {
         (error::NONE, None)
     } else {
-        (
-            error::COORDINATOR_NOT_AVAILABLE,
-            Some("Taba does not support Kafka transactions."),
-        )
+        (error::INVALID_REQUEST, Some("Unknown coordinator type."))
     };
     let mut w = Writer::new();
     if v >= 1 {
@@ -239,25 +236,6 @@ pub fn find_coordinator(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
     w.i32(BROKER_ID)
         .string(&settings.advertised_host, false)
         .i32(i32::from(settings.advertised_port));
-    Ok(w.buf)
-}
-
-/// `InitProducerId` v0 and v1: a new idempotent producer (D298). A transactional id is refused (D295).
-pub fn init_producer_id(ctx: &Ctx<'_>, body: &[u8]) -> Result<Vec<u8>> {
-    let mut r = Reader::new(body);
-    let transactional = r.nullable_string(false)?;
-    let _timeout = r.i32()?;
-    let mut w = Writer::new();
-    w.i32(0);
-    if transactional.is_some() {
-        w.i16(error::TRANSACTIONAL_ID_AUTHORIZATION_FAILED)
-            .i64(-1)
-            .i16(-1);
-    } else {
-        w.i16(error::NONE)
-            .i64(ctx.kafka.streams.new_producer_id())
-            .i16(0);
-    }
     Ok(w.buf)
 }
 

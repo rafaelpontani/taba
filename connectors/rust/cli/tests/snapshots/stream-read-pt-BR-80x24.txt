@@ -1,8 +1,8 @@
  prod https://taba.example:8080  ✔ saudável                        12:00:01 UTC
- 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways
+ 1 Cluster │ 2 Tópicos │ 3 Tokens │ 4 Perfis │ 5 Gateways │ 6 Transações
 Tópicos › events · Mensagens
 p0: offsets — · mostrando 40–42, mais novo no topo · ← → partição · / ir a · f b
-┌ Partições ───────┐┌ Registros (3) · pausado · Espaço: ao vivo ───────────────┐
+┌ Partições ───────┐┌ Registros (3) · parado · Espaço: ao vivo ────────────────┐
 │▶ p0             —││Hora       Posição    Chave      Cab  Estado       Bytes  │
 │  p1             —││  10:00:00 0:42       user-42       2 guardado         12 │
 │  p2             —││  10:00:00 0:41       user-41       2 guardado         12 │

@@ -6,6 +6,7 @@ require 'taba/config'
 require 'taba/error'
 require 'taba/models'
 require 'taba/options'
+require 'taba/transaction'
 require 'taba/transport'
 
 module Taba
@@ -19,7 +20,9 @@ module Taba
     # +consume_json+ only: the parsed body.
     attr_accessor :body
 
-    def initialize(message, lease_seconds, change)
+    def initialize(message, lease_seconds, change, start)
+      @start = start
+      @transaction = nil
       @message = message
       @delete = true
       @body = nil
@@ -44,6 +47,18 @@ module Taba
       @change.call(seconds)
       @mutex.synchronize { @lease_seconds = seconds }
       nil
+    end
+
+    # What the handler publishes with it goes out with the acknowledgement of the message, all or none, once it returns
+    # without raising; if it raises, nothing of it is sent. With +delete = false+ it goes out without the
+    # acknowledgement. A handler that never calls it is acknowledged as always.
+    def transaction
+      @transaction ||= @start.call
+    end
+
+    # :nodoc:
+    def started_transaction
+      @transaction
     end
 
     # :nodoc:
@@ -188,6 +203,24 @@ module Taba
       Parser.batch_results(utf8(send_call(Calls.publish_batch(topic, messages), cancel).body))
     end
 
+    # -- transactions ---------------------------------------------------------------------------------------
+
+    # A Transaction to put together in memory and commit (doc 55); nothing reaches the server before the commit. With
+    # a block, it is committed at the end of it (if it raises, nothing was sent) and the result is returned:
+    #
+    #   client.transaction { |tx| tx.ack('orders', message).publish_text('invoices', 'x') }
+    def transaction
+      tx = Transaction.new(method(:commit))
+      return tx unless block_given?
+      yield tx
+      tx.commit
+    end
+
+    # +GET /transactions/{id}+: what became of a transaction this token sent.
+    def get_transaction(id, cancel: nil)
+      Parser.transaction(utf8(send_call(ApiCall.new('GET', "/transactions/#{Transport.segment(id)}"), cancel).body))
+    end
+
     # -- consuming ------------------------------------------------------------------------------------------
 
     # +GET /topics/{topic}/messages+. The read time is +wait_time + 10+ seconds, not the +request_timeout+. A
@@ -274,6 +307,21 @@ module Taba
       @transport.send_call(call, cancel)
     end
 
+    # The answer of a commit may be lost after the request went out: the same id makes sending it again safe.
+    def commit(call, cancel)
+      cancel ||= CancelToken.new
+      attempt = 1
+      begin
+        Parser.transaction(utf8(send_call(call, cancel).body))
+      rescue Error => e
+        lost = %w(client.network client.timeout).include?(e.code)
+        raise if !lost || attempt >= @transport.config.max_attempts
+        @transport.sleeper.call((1 << [attempt - 1, 6].min).to_f, cancel)
+        attempt += 1
+        retry
+      end
+    end
+
     def utf8(body)
       body.dup.force_encoding(Encoding::UTF_8)
     end
@@ -299,6 +347,17 @@ module Taba
       raise unless lost_or_gone?(e)
     end
 
+    # The handler returned: the ack, in its transaction if it used one. Without the token either way.
+    def finish(topic, context)
+      tx = context.started_transaction
+      if tx.nil?
+        settle(topic, context.message) if context.delete
+      else
+        tx.ack(topic, context.message) if context.delete
+        tx.commit unless tx.empty?
+      end
+    end
+
     def handle_all(topic, options, cancel, parse, handler)
       raise ArgumentError, 'a block is required' if handler.nil?
       opts = Calls.handler_defaults(ConsumeOptions.new(options))
@@ -313,10 +372,11 @@ module Taba
           end
         end
         context = MessageContext.new(message, opts.visibility_timeout,
-                                     lambda { |seconds| change_visibility(topic, message, seconds, cancel: cancel) })
+                                     lambda { |seconds| change_visibility(topic, message, seconds, cancel: cancel) },
+                                     lambda { transaction })
         context.body = body
         run_with_renewal(topic, context) { handler.call(context) }
-        settle(topic, message) if context.delete
+        finish(topic, context)
         handled += 1
       end
       handled

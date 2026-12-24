@@ -70,6 +70,7 @@ pub(super) async fn consume(
         Some(_) => return Err(query_error("autoCommit", "Use `true` or `false`.").into()),
     };
     let reset = reset_of(params)?;
+    let isolation = super::isolation_of(params)?;
     let (max, wait_ms) = read_limits(params)?;
     let (topic, topic_id) = (view.definition.name.clone(), view.definition.id.clone());
     let partitions = partitions_of(&view);
@@ -99,6 +100,7 @@ pub(super) async fn consume(
                 auto_commit,
                 reset,
                 wait_ms: wait_here,
+                isolation,
             })
         });
         let mut messages = Vec::new();

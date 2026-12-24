@@ -4,8 +4,8 @@ package io.github.rafaelpontani.taba;
 public final class TypedMessageContext<T> extends MessageContext {
     private final T body;
 
-    TypedMessageContext(Message message, T body, int leaseSeconds, Change change) {
-        super(message, leaseSeconds, change);
+    TypedMessageContext(Message message, T body, int leaseSeconds, Change change, java.util.function.Supplier<Transaction> begin) {
+        super(message, leaseSeconds, change, begin);
         this.body = body;
     }
 

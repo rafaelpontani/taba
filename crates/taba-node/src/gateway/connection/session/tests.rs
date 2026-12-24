@@ -28,7 +28,13 @@ fn deliveries_are_numbered_and_taken_one_up_to_or_all() {
     assert_eq!(d.len(), 1);
     assert_eq!(d.next_number(), 5);
     assert_eq!(d.add(delivery("q", "e")), 6);
-    assert_eq!(d.take_all().len(), 2);
+    let taken = d.take_numbered(u64::MAX);
+    assert!(d.is_empty());
+    for (number, delivery) in taken {
+        d.put_back(number, delivery);
+    }
+    assert_eq!(d.take(6).unwrap().id, "e", "with the number it had");
+    assert_eq!(d.take_all().len(), 1);
     assert!(d.is_empty());
 }
 

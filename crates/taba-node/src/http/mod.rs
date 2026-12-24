@@ -23,6 +23,7 @@ pub mod streams;
 pub mod tokens;
 pub mod topic_stats;
 pub mod topics;
+pub mod transactions;
 
 use std::sync::Arc;
 
@@ -79,6 +80,8 @@ pub struct AppShared {
     pub messages: Arc<Messages>,
     /// The engine of the `stream` topics (doc 53).
     pub streams: Arc<crate::engine::log::Streams>,
+    /// The coordinator of the transactions and of the groups' generations.
+    pub transactions: Arc<crate::engine::txn::Transactions>,
     pub drain: Arc<DrainController>,
     /// The node in the cluster; only exists in `mode=production`.
     pub cluster: Option<Arc<ClusterService>>,
@@ -214,7 +217,8 @@ fn client_core(auth_enabled: bool) -> OpenApiRouter<AppState> {
     let mut routes = OpenApiRouter::new()
         .merge(topics::routes())
         .merge(messages::routes())
-        .merge(streams::routes());
+        .merge(streams::routes())
+        .merge(transactions::routes());
     if auth_enabled {
         routes = routes.merge(tokens::routes());
     }

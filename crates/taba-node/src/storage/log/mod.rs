@@ -15,24 +15,28 @@
 //! - **Retention** removes whole closed segments past the `ttl` or above `maxBytes`
 //!   ([`PartitionLog::enforce_retention`]); a tiered stream also removes what is already in the bucket
 //!   ([`PartitionLog::drop_oldest`]).
+//! - **Producers** (`producers.rs`): the sequences, the open transactions and the aborted ones, all of them read from the
+//!   batches; [`PartitionLog::stable_end`] is where the records of an open transaction begin.
 //! - **Compaction** rewrites the closed segments of a compacted stream, keeping the newest record of each key
 //!   ([`PartitionLog::compact`], `compact.rs`).
 
 pub mod batch;
 mod compact;
 pub mod compression;
+pub mod producers;
 mod segment;
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use serde::{Deserialize, Serialize};
 
 use self::batch::{BatchError, BatchHeader, Batches};
 pub use self::compact::{CompactRules, Compaction};
+use self::producers::{Aborted, ProducerCheck, ProducerTable, ProducerView};
 use self::segment::{Scan, ScanOptions, Segment, SegmentIndex, SegmentWriter};
 
 /// The metadata file of a partition folder.
@@ -41,6 +45,8 @@ pub const META_FILE: &str = "partition.meta";
 pub const FORMAT_VERSION: u32 = 1;
 /// Largest segment: the index keeps byte positions in 32 bits.
 pub const MAX_SEGMENT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// How much of the log is read at a time to find its producers, and in all when nothing says who they are.
+const PRODUCERS_BYTES: usize = 8 * 1024 * 1024;
 
 /// How a partition log behaves (the `stream.*` keys).
 #[derive(Debug, Clone)]
@@ -97,6 +103,9 @@ pub struct PartitionMeta {
     /// A compacted stream: the records before this offset already went through a compaction pass.
     #[serde(default)]
     pub compacted: u64,
+    /// The log has (or had) records of transactions.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub transactions: bool,
 }
 
 impl PartitionMeta {
@@ -152,6 +161,7 @@ struct Writer {
     active: Arc<Segment>,
     files: SegmentWriter,
     meta: PartitionMeta,
+    producers: ProducerTable,
 }
 
 /// The log of one partition.
@@ -168,6 +178,8 @@ pub struct PartitionLog {
     bytes: AtomicU64,
     /// One compaction pass at a time.
     compacting: Mutex<()>,
+    /// There may be records of transactions that did not end ([`PartitionLog::stable_end`]).
+    undecided: AtomicBool,
 }
 
 impl PartitionLog {
@@ -204,6 +216,7 @@ impl PartitionLog {
                     epochs: Vec::new(),
                     recovery_point: 0,
                     compacted: 0,
+                    transactions: false,
                 };
                 meta.write(dir)?;
                 meta
@@ -320,12 +333,15 @@ impl PartitionLog {
                 active,
                 files,
                 meta,
+                producers: ProducerTable::default(),
             }),
             segments: RwLock::new(Arc::new(segments)),
             end: AtomicU64::new(end),
             bytes: AtomicU64::new(bytes),
             compacting: Mutex::new(()),
+            undecided: AtomicBool::new(false),
         };
+        log.read_producers(&mut log.lock())?;
         Ok(log)
     }
 
@@ -430,6 +446,26 @@ impl PartitionLog {
         Ok(out)
     }
 
+    /// Appends the marker of the end of a producer's transaction and returns its offset.
+    pub fn append_marker(
+        &self,
+        producer_id: i64,
+        producer_epoch: i16,
+        commit: bool,
+        epoch: u32,
+        now_ms: u64,
+    ) -> Result<u64, LogError> {
+        let timestamp = i64::try_from(now_ms).unwrap_or(i64::MAX);
+        let mut bytes = batch::marker(producer_id, producer_epoch, commit, timestamp);
+        let mut writer = self.lock();
+        let offset = self.end_offset();
+        batch::set_base_offset(&mut bytes, offset as i64);
+        batch::set_leader_epoch(&mut bytes, epoch as i32);
+        let header = batch::parse_header(&bytes)?;
+        self.write_batches(&mut writer, &[&bytes], &[header], now_ms)?;
+        Ok(offset)
+    }
+
     /// Appends bytes fetched from the primary: whole batches with offsets already set, starting at this log's end.
     /// Returns the new end.
     pub fn append_replicated(&self, bytes: &[u8], now_ms: u64) -> Result<u64, LogError> {
@@ -481,6 +517,11 @@ impl PartitionLog {
         headers: &[BatchHeader],
         now_ms: u64,
     ) -> Result<(), LogError> {
+        let transactional = headers.iter().any(|h| h.is_transactional());
+        if transactional && !writer.meta.transactions {
+            writer.meta.transactions = true;
+            writer.meta.write(&self.dir)?;
+        }
         let mut start = 0;
         while start < slices.len() {
             if self.should_roll(writer, slices[start].len() as u64, now_ms) {
@@ -527,6 +568,14 @@ impl PartitionLog {
                 writer.files.since_index += header.size as u64;
                 position += header.size as u64;
             }
+            for (header, bytes) in headers[start..stop].iter().zip(&slices[start..stop]) {
+                writer.producers.record(header, bytes, now_ms);
+            }
+            // Before the end moves: a reader that sees the records also sees that they are not decided.
+            if transactional {
+                self.undecided
+                    .store(writer.producers.has_undecided(), Ordering::Release);
+            }
             writer.files.first_append_ms.get_or_insert(now_ms);
             let last = headers[stop - 1].last_offset() as u64 + 1;
             writer
@@ -554,6 +603,8 @@ impl PartitionLog {
     /// Closes the active segment (`fsync`) and opens a new one at `base`.
     fn roll(&self, writer: &mut Writer, base: u64) -> Result<(), LogError> {
         writer.files.sync()?;
+        writer.producers.forget_aborted_before(self.start_offset());
+        writer.producers.save(&self.dir, base)?;
         let files = SegmentWriter::open(&self.dir, base, 0, &SegmentIndex::default(), i64::MIN)?;
         let segment = Arc::new(Segment::open(
             &self.dir,
@@ -584,6 +635,140 @@ impl PartitionLog {
             writer.meta.write(&self.dir)?;
         }
         Ok(())
+    }
+
+    /// [`Self::flush`] and the table of the producers: a log closed like this opens without being read.
+    pub fn checkpoint(&self) -> io::Result<()> {
+        self.flush()?;
+        self.lock().producers.save(&self.dir, self.end_offset())
+    }
+
+    /// Builds the table of the producers: the last one on disk and what the log has after it. The caller changed the log
+    /// and has its lock.
+    fn read_producers(&self, writer: &mut Writer) -> Result<(), LogError> {
+        let (start, end) = (self.start_offset(), self.end_offset());
+        let (mut offset, mut table) = match ProducerTable::load(&self.dir, end)? {
+            Some((offset, table)) => (offset.max(start), table),
+            None if writer.meta.transactions => (start, ProducerTable::default()),
+            // A log of an earlier release: only the last batches of the producers matter.
+            None => (self.near_end(PRODUCERS_BYTES), ProducerTable::default()),
+        };
+        while offset < end {
+            let read = self.read(offset, PRODUCERS_BYTES, end)?;
+            if read.bytes.is_empty() {
+                break;
+            }
+            for item in read.batches() {
+                let (header, bytes) = item?;
+                if header.base_offset as u64 >= offset {
+                    let at = u64::try_from(header.max_timestamp).unwrap_or(0);
+                    table.record(&header, bytes, at);
+                }
+            }
+            offset = read.next_offset;
+        }
+        self.undecided
+            .store(table.has_undecided(), Ordering::Release);
+        writer.producers = table;
+        Ok(())
+    }
+
+    /// An offset about `bytes` before the end, by the average size of a record.
+    fn near_end(&self, bytes: usize) -> u64 {
+        let (start, end) = (self.start_offset(), self.end_offset());
+        let size = self.size_bytes();
+        if size <= bytes as u64 {
+            return start;
+        }
+        let kept = bytes as f64 / size as f64;
+        start + ((end - start) as f64 * (1.0 - kept)) as u64
+    }
+
+    /// Checks the batches of a producer ([`ProducerTable::check`]).
+    pub fn check_producer(&self, headers: &[BatchHeader]) -> ProducerCheck {
+        self.lock().producers.check(headers)
+    }
+
+    pub fn producer(&self, producer_id: i64) -> Option<ProducerView> {
+        self.lock().producers.view(producer_id)
+    }
+
+    pub fn producers(&self) -> Vec<(i64, ProducerView)> {
+        self.lock().producers.views()
+    }
+
+    pub fn expire_producers(&self, now_ms: u64, after_ms: u64) {
+        self.lock().producers.expire(now_ms, after_ms);
+    }
+
+    /// Where the batch of a producer that writes only one is, looked for from `from_ms` on, and remembered.
+    pub fn find_once(
+        &self,
+        producer_id: i64,
+        from_ms: i64,
+    ) -> Result<Option<(u64, u64)>, LogError> {
+        let Some(mut offset) = self.offset_for_time(from_ms)? else {
+            return Ok(None);
+        };
+        let end = self.end_offset();
+        while offset < end {
+            let read = self.read(offset, PRODUCERS_BYTES, end)?;
+            if read.bytes.is_empty() {
+                break;
+            }
+            for item in read.batches() {
+                let (header, _) = item?;
+                if header.producer_id == producer_id {
+                    let at = (header.base_offset as u64, header.last_offset() as u64);
+                    self.lock().producers.remember_once(producer_id, at);
+                    return Ok(Some(at));
+                }
+            }
+            offset = read.next_offset;
+        }
+        Ok(None)
+    }
+
+    /// The end of the records whose transactions all ended, of the ones before `committed` (Kafka's *last stable
+    /// offset*); `committed` when no transaction is open.
+    pub fn stable_end(&self, committed: u64) -> u64 {
+        if !self.undecided.load(Ordering::Acquire) {
+            return committed;
+        }
+        let mut writer = self.lock();
+        let stable = writer.producers.stable_end(committed);
+        self.undecided
+            .store(writer.producers.has_undecided(), Ordering::Release);
+        stable
+    }
+
+    /// The aborted transactions with records between the offsets.
+    pub fn aborted_between(&self, from: u64, upto: u64) -> Vec<Aborted> {
+        self.lock().producers.aborted_between(from, upto)
+    }
+
+    /// [`Self::read`] for who knows nothing about transactions: no markers, and no aborted records unless
+    /// `with_aborted`. The batches left without records are bare headers.
+    pub fn read_settled(
+        &self,
+        offset: u64,
+        max_bytes: usize,
+        upto: u64,
+        with_aborted: bool,
+    ) -> Result<LogRead, LogError> {
+        // Before the bytes: a compaction may forget them once their records are gone.
+        let aborted = if with_aborted {
+            Vec::new()
+        } else {
+            self.aborted_between(offset, upto)
+        };
+        let mut read = self.read(offset, max_bytes, upto)?;
+        read.bytes = batch::settle(read.bytes, |h| {
+            aborted
+                .iter()
+                .any(|a| a.covers(h.producer_id, h.base_offset as u64))
+        })?;
+        Ok(read)
     }
 
     /// Reads whole batches from the one that holds `offset`, up to about `max_bytes` (at least one batch) and never a
@@ -708,6 +893,26 @@ impl PartitionLog {
         Ok(None)
     }
 
+    /// Cuts what the primary says this log does not share with it: `to` is where, there, the last epoch both may have
+    /// ends. When that is not before the end of this log, the primary never had the latest epoch here, so all of it
+    /// goes, even with no records: otherwise the replica would ask with the same epoch, and get the same answer, forever.
+    pub fn cut_diverged(&self, to: u64) -> Result<(), LogError> {
+        if to < self.end_offset() {
+            return self.truncate(to);
+        }
+        let Some((epoch, first)) = self.latest_epoch() else {
+            return Ok(());
+        };
+        self.truncate(first)?;
+        let mut writer = self.lock();
+        let before = writer.meta.epochs.len();
+        writer.meta.epochs.retain(|(e, _)| *e < epoch);
+        if writer.meta.epochs.len() != before {
+            writer.meta.write(&self.dir)?;
+        }
+        Ok(())
+    }
+
     /// Cuts the log so it ends at `offset` (a batch boundary at or before it: the batch that holds `offset` goes too).
     /// The epochs that start at or after the new end are forgotten. Used by a replica that comes back and by a primary
     /// that lost its place.
@@ -760,6 +965,7 @@ impl PartitionLog {
         *self.segments.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(kept);
         self.bytes.store(bytes, Ordering::Release);
         self.end.store(new_end, Ordering::Release);
+        self.read_producers(&mut writer)?;
         tracing::info!(
             event.name = "stream.log.truncated",
             dir = %self.dir.display(),
@@ -788,7 +994,11 @@ impl PartitionLog {
         )?);
         writer.files = files;
         writer.active = Arc::clone(&active);
+        ProducerTable::remove_all(&self.dir)?;
+        writer.producers = ProducerTable::default();
+        self.undecided.store(false, Ordering::Release);
         writer.meta.epochs.clear();
+        writer.meta.transactions = false;
         writer.meta.recovery_point = start;
         writer.meta.compacted = start;
         writer.meta.write(&self.dir)?;

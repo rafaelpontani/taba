@@ -2798,6 +2798,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "isolation",
+            "in": "query",
+            "description": "Streams only: `committed` (default), the records of the transactions that were committed, or `uncommitted`, also of the open and the aborted ones.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4481,6 +4490,314 @@
           }
         }
       }
+    },
+    "/transactions": {
+      "get": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "The transactions in progress and the last ones that ended, of every client of the cluster: the ones of this API, of\nthe AMQP gateway and of the Kafka producers (one per `transactional.id`). An `open` one that is old holds the readers\nof the streams it wrote to.",
+        "description": "Permission: `admin`.",
+        "operationId": "listTransactions",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many transactions at most, from 1 to 200.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The transactions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation.out-of-range`: the `limit`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`auth.unauthorized`: the token is missing, malformed, unknown, revoked or expired. Only with authentication on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`auth.forbidden` (the token lacks the permission; `required` says which) or `auth.out-of-scope` (the topic is\noutside the token's prefixes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The rate limit of the route's category was exceeded. `Retry-After` says in how many seconds to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`cluster.quorum-unavailable`, `cluster.registration-failed`, `cluster.commit-timeout`, `cluster.node-syncing`,\n`cluster.node-draining` or `node.failed`: nothing was accepted (or, on `cluster.commit-timeout`, the change\ncompletes in the background).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Settles messages that were received and publishes others, **all or nothing**, in one call: consuming from one queue\nand publishing to another without losing or repeating a message when something fails in between.",
+        "description": "Each `settle` is what the ack of the message would be (or its return to the queue, or its move to the dead-letter);\neach `publish` is what the publication on that topic would be: a queue, a FIFO queue, a distributor or a stream; each\nof the `offsets` moves a consumer group on in a partition of a stream, while the lease its records were read in lasts. A\nrefusal of any item refuses everything and nothing happens.\n\nRepeat a call that failed with a `5xx`, or that got no answer, with the **same `id` and the same content**: the\nanswer is the outcome of the first one, and nothing is published twice. The outcome is remembered for\n`transactions.retention`.\n\nPermission: `publish` for the `publish` items and `consume` for the `settle` and `offsets` ones, on every topic.",
+        "operationId": "commitTransaction",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Committed and applied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Committed; the application is taking longer than `write.commit.timeout` and goes on by itself. Not an error: do not send the content again with another `id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`transaction.expired` (the `id` is older than `transactions.retention`), `validation.out-of-range` (no items, or more than `transactions.max-operations`) or the error of an item, whose place is in `details`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`auth.unauthorized`: the token is missing, malformed, unknown, revoked or expired. Only with authentication on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`auth.forbidden` (the token lacks the permission; `required` says which) or `auth.out-of-scope` (the topic is\noutside the token's prefixes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`topic.not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`transaction.aborted` (a message was no longer this consumer's; `details` says which and nothing was applied), `transaction.id-conflict` (the `id` belongs to another content), `topic.wrong-type`, or `cluster.conflict` while a node of a version without transactions is in the cluster.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`message.too-large`: a body above its topic's limit, or all of them above `transactions.max-bytes`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`media.unsupported`: the request is not `application/json`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`distributor.too-many-targets`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The rate limit of the route's category was exceeded. `Retry-After` says in how many seconds to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`cluster.quorum-unavailable`, `cluster.registration-failed`, `cluster.commit-timeout`, `cluster.node-syncing`,\n`cluster.node-draining` or `node.failed`: nothing was accepted (or, on `cluster.commit-timeout`, the change\ncompletes in the background).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transactions/{id}": {
+      "get": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "What a transaction became and what is in it, for `transactions.retention` after it ended. For the token that sent it, or one with the\n`admin` permission.",
+        "operationId": "getTransaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The transaction `id`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`auth.unauthorized`: the token is missing, malformed, unknown, revoked or expired. Only with authentication on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`auth.forbidden` (the token lacks the permission; `required` says which) or `auth.out-of-scope` (the topic is\noutside the token's prefixes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`transaction.not-found`: never sent, not decided, sent by another token or already forgotten.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The rate limit of the route's category was exceeded. `Retry-After` says in how many seconds to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`cluster.quorum-unavailable`, `cluster.registration-failed`, `cluster.commit-timeout`, `cluster.node-syncing`,\n`cluster.node-draining` or `node.failed`: nothing was accepted (or, on `cluster.commit-timeout`, the change\ncompletes in the background).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4519,6 +4836,18 @@
           }
         },
         "additionalProperties": false
+      },
+      "AskedPublication": {
+        "type": "object",
+        "description": "A publication that was asked for.",
+        "required": [
+          "topic"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string"
+          }
+        }
       },
       "BatchResponse": {
         "type": "object",
@@ -5349,6 +5678,35 @@
           }
         }
       },
+      "MovedOffset": {
+        "type": "object",
+        "description": "Where the transaction takes a consumer group in a partition of a stream.",
+        "required": [
+          "topic",
+          "partition",
+          "consumerGroup",
+          "offset"
+        ],
+        "properties": {
+          "consumerGroup": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The next record to read.",
+            "minimum": 0
+          },
+          "partition": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "topic": {
+            "type": "string"
+          }
+        }
+      },
       "Node": {
         "type": "object",
         "description": "One member of the cluster. There are no addresses.",
@@ -5993,6 +6351,36 @@
           },
           "wasRestoring": {
             "type": "boolean"
+          }
+        }
+      },
+      "SettleAction": {
+        "type": "string",
+        "description": "What to do with a received message.",
+        "enum": [
+          "ack",
+          "release",
+          "deadLetter"
+        ]
+      },
+      "SettledItem": {
+        "type": "object",
+        "description": "A message the transaction received.",
+        "required": [
+          "topic",
+          "id",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SettleAction"
+          },
+          "id": {
+            "type": "string",
+            "description": "The message `id`."
+          },
+          "topic": {
+            "type": "string"
           }
         }
       },
@@ -7414,6 +7802,424 @@
           }
         }
       },
+      "TransactionDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TransactionResponse"
+          },
+          {
+            "type": "object",
+            "required": [
+              "settle",
+              "offsets"
+            ],
+            "properties": {
+              "offsets": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MovedOffset"
+                },
+                "description": "The offsets it moved, in the order of the request."
+              },
+              "publish": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AskedPublication"
+                },
+                "description": "Aborted only: the publications that did not happen, in the order of the request. The others are in `results`."
+              },
+              "settle": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SettledItem"
+                },
+                "description": "The messages it received, in the order of the request; on an aborted one, what it would have done to them."
+              }
+            }
+          }
+        ],
+        "description": "What became of a transaction, and what is in it. The contents of the messages are not here."
+      },
+      "TransactionList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransactionSummary"
+            },
+            "description": "The ones in progress, the oldest first, and then the ones that ended, the newest first."
+          }
+        }
+      },
+      "TransactionOffset": {
+        "type": "object",
+        "description": "Where a consumer group goes on in a partition of a stream.",
+        "required": [
+          "topic",
+          "partition",
+          "consumerGroup",
+          "receiptToken",
+          "offset"
+        ],
+        "properties": {
+          "consumerGroup": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The next record to read: the `offset` of the last one processed, plus one.",
+            "minimum": 0
+          },
+          "partition": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "receiptToken": {
+            "type": "string",
+            "description": "The `receiptToken` of the last record read from the partition."
+          },
+          "topic": {
+            "type": "string",
+            "description": "A stream."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransactionPublish": {
+        "type": "object",
+        "description": "A message to publish, as an item of `POST /topics/{topic}/messages/batch` with the `topic`.",
+        "required": [
+          "topic"
+        ],
+        "properties": {
+          "body": {
+            "description": "Native JSON for a JSON `contentType`, a string for `text/*`, and base64 with `bodyEncoding` `base64`."
+          },
+          "bodyEncoding": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`base64`, when the body is the bytes in base64."
+          },
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`application/json` when it is not given."
+          },
+          "deduplicationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "FIFO queues only. Without it, two equal bodies in one transaction are two messages."
+          },
+          "delaySeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "groupId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "description": "Streams only: the record's headers.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "partition": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Streams only.",
+            "minimum": 0
+          },
+          "routingHeaders": {
+            "type": "object",
+            "description": "Distributors only: what its targets of `match: headers` read.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "routingKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Distributors only: what its exact targets read."
+          },
+          "tombstone": {
+            "type": "boolean",
+            "description": "Compacted streams only: a record with no value."
+          },
+          "topic": {
+            "type": "string",
+            "description": "A queue, a distributor or a stream."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransactionReason": {
+        "type": "object",
+        "description": "Why a transaction was aborted.",
+        "required": [
+          "item",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "message.stale-receipt"
+          },
+          "item": {
+            "type": "string",
+            "description": "The item of the request (`settle[0]`)."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "TransactionRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "GUID v7 of the transaction. Send one: only a call with the same `id` can be repeated safely."
+          },
+          "offsets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransactionOffset"
+            }
+          },
+          "publish": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransactionPublish"
+            }
+          },
+          "settle": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransactionSettle"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransactionResponse": {
+        "type": "object",
+        "description": "What became of a transaction.",
+        "required": [
+          "id",
+          "status",
+          "results"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransactionReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransactionResult"
+            },
+            "description": "One per publication, in the order of the request."
+          },
+          "status": {
+            "type": "string",
+            "description": "`committed` (applied), `committing` (decided, being applied) or `aborted`.",
+            "example": "committed"
+          }
+        }
+      },
+      "TransactionResult": {
+        "type": "object",
+        "description": "Where a publication went.",
+        "required": [
+          "topic"
+        ],
+        "properties": {
+          "deliveries": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object"
+            },
+            "description": "Distributors only: one per queue and stream the message reached."
+          },
+          "duplicate": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "FIFO queues only."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The message `id`. It comes when the publication was already applied, or on a queue that is not FIFO."
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Streams only.",
+            "minimum": 0
+          },
+          "partition": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Streams only.",
+            "minimum": 0
+          },
+          "topic": {
+            "type": "string"
+          }
+        }
+      },
+      "TransactionSettle": {
+        "type": "object",
+        "description": "A message this consumer received, as in its ack.",
+        "required": [
+          "topic",
+          "id",
+          "receiptToken"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SettleAction",
+            "description": "`ack` when it is not given."
+          },
+          "id": {
+            "type": "string",
+            "description": "The message `id`."
+          },
+          "receiptToken": {
+            "type": "string",
+            "description": "The `receiptToken` of the last delivery."
+          },
+          "topic": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransactionSummary": {
+        "type": "object",
+        "description": "One transaction of the list.",
+        "required": [
+          "id",
+          "origin",
+          "status",
+          "startedAt",
+          "topics"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "While it is `open`: when it is aborted if nobody ends it."
+          },
+          "id": {
+            "type": "string",
+            "description": "The `id` of the transaction; of a Kafka producer, its `transactional.id`."
+          },
+          "origin": {
+            "type": "string",
+            "description": "`native` (this API and the connectors), `amqp` or `kafka`.",
+            "example": "native"
+          },
+          "published": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many publications it has, applied or not. Not on `kafka`.",
+            "minimum": 0
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On an aborted one that is not `kafka`: the code of the error of the item that did not pass.",
+            "example": "message.stale-receipt"
+          },
+          "settled": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many messages it received (would have settled, if it was aborted). Not on `kafka`.",
+            "minimum": 0
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "`open` (Kafka only), `committing`, `aborting`, `committed` or `aborted`.",
+            "example": "committed"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "VisibilityBatch": {
         "type": "object",
         "required": [
@@ -7516,6 +8322,10 @@
     {
       "name": "Streams",
       "description": "The partitions, offsets and producers of the `stream` topics."
+    },
+    {
+      "name": "Transactions",
+      "description": "Settle and publish messages all or nothing."
     },
     {
       "name": "Tokens",

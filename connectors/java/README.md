@@ -69,6 +69,24 @@ config.jsonSerializer(new TabaJsonSerializer() {
 
 Many messages in one request, next to the single calls (optional): `publishBatch(topic, List<BatchMessage>)`, `ackBatch(topic, messages)` and `changeVisibilityBatch(topic, messages, seconds)` (and the `...Async` forms) return one `BatchResult` per item (`isOk()`, `getStatus()`, `getId()`, `getErrorCode()`). Each item is answered as its single call, in order, and an item that failed comes back with its `status` and error code instead of throwing. The bodies go in base64, so any type fits. Details: [Messages in batch](https://github.com/rafaelpontani/taba/blob/main/doc/en-US/16-client-api.md#messages-in-batch-post-messagesbatch-ack-and-visibility).
 
+## Transactions
+
+Acknowledge a message and publish what its processing produced, **all or none**. In a handler, what goes in the transaction of the context goes out with the acknowledgement of the message; if the handler fails, nothing is published and the message comes back.
+
+```java
+client.consume("orders", new ConsumeOptions().waitTime(20), context -> {
+    context.getTransaction().publishText("invoices", invoice(context.getMessage()));
+});
+
+// Outside a handler
+TransactionResult result = client.transaction()
+    .ack("orders", message)
+    .publishText("invoices", "...")
+    .commit();
+```
+
+A transaction is an object in memory until the commit, which is one request and is repeated by itself with the same `id` when the answer is lost: committing again is safe. The status `committing` is not an error: it is committed and still being applied. It needs a server with transactions (every node updated). Details: [Transactions](https://github.com/rafaelpontani/taba/blob/main/doc/en-US/55-transactions.md).
+
 ## Configuration
 
 One object (the client does not read environment variables: `TABA_*` belongs to the server).

@@ -347,6 +347,51 @@ func opSettleBatch(c *taba.Client, p map[string]string) (result, error) {
 	return statuses(results), nil
 }
 
+// opTransaction settles what it consumes from `topic` and publishes `texts` in `to`, all or none. stale=true makes the
+// receipt of the first message old before the commit; twice=true commits it again, with the same id.
+func opTransaction(c *taba.Client, p map[string]string) (result, error) {
+	tx := c.Transaction()
+	if p["topic"] != "" {
+		messages, err := c.Consume(ctx, p["topic"], consumeOptions(p))
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range messages {
+			switch p["action"] {
+			case "ack":
+				tx.Ack(p["topic"], m)
+			case "release":
+				tx.Release(p["topic"], m)
+			case "deadLetter":
+				tx.DeadLetter(p["topic"], m)
+			}
+		}
+		if f := flag(p, "stale"); f != nil && *f && len(messages) > 0 {
+			if _, err := c.ChangeVisibility(ctx, p["topic"], messages[0], 0); err != nil {
+				return nil, err
+			}
+			if _, err := c.Consume(ctx, p["topic"], &taba.ConsumeOptions{MaxMessages: taba.Int(1), WaitTime: taba.Int(2), VisibilityTimeout: num(p, "visibility")}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, t := range list(p, "texts") {
+		tx.PublishText(p["to"], t)
+	}
+	r, err := tx.Commit(ctx)
+	if f := flag(p, "twice"); err == nil && f != nil && *f {
+		r, err = tx.Commit(ctx)
+	}
+	if err != nil {
+		return nil, err
+	}
+	known, err := c.GetTransaction(ctx, tx.ID())
+	if err != nil {
+		return nil, err
+	}
+	return result{"id": r.ID, "status": string(r.Status), "count": strconv.Itoa(len(r.Results)), "known": string(known.Status)}, nil
+}
+
 func opChangeVisibility(c *taba.Client, p map[string]string) (result, error) {
 	seconds, _ := strconv.Atoi(p["seconds"])
 	r, err := c.ChangeVisibilityByID(ctx, p["topic"], p["id"], p["receipt"], seconds)
@@ -363,6 +408,9 @@ func opHandle(c *taba.Client, p map[string]string) (result, error) {
 	lost := false
 	handled, err := c.ConsumeWith(ctx, p["topic"], consumeOptions(p), func(mc *taba.MessageContext) error {
 		seen = append(seen, render(mc.Message))
+		if p["publishTo"] != "" {
+			mc.Transaction().PublishText(p["publishTo"], render(mc.Message))
+		}
 		switch p["mode"] {
 		case "fail":
 			return fmt.Errorf("the handler failed")
@@ -481,6 +529,7 @@ var operations = map[string]operation{
 	"publishBytes": opPublishBytes,
 	"publishBatch": opPublishBatch,
 	"settleBatch":  opSettleBatch,
+	"transaction":  opTransaction,
 	"consume": func(c *taba.Client, p map[string]string) (result, error) {
 		messages, err := c.Consume(ctx, p["topic"], consumeOptions(p))
 		if err != nil {

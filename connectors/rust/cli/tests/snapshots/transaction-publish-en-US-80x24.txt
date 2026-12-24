@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
+ 1┌ Publish a message ───────────────────────────────────────────────────────┐
+ ◆│▶ Body               (1 lines)                                            │h
+To│    1 │▏                                                                  │
+Qu│      │                                                                   │
+┌ │      │                                                                   │─┐
+│T│      │                                                                   │ │
+│ │      │                                                                   │t│
+│▶│      │                                                                   │t│
+│ │      │                                                                   │t│
+│ │  Content type       application/json                                     │t│
+│ │  Body is base64     [ ]                                                  │ │
+│ │  Group id                                                                │ │
+└─│  Deduplication id                                                        │─┘
+┌ │  In the transaction [x]                                                  │─┐
+│I│                                                                          │ │
+│a│                                                                          │ │
+│{│The body goes as typed and can have several lines. Tick base64 to type the│ │
+│ │bytes in base64 (sent decoded). Group and deduplication id are optional   │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+└─│Tab next field · Enter new line in the body · Ctrl+s send · Esc cancel    │─┘
+ ✔└──────────────────────────────────────────────────────────────────────────┘d
+ Esc back  Enter actions  p publish  r read  l language  h help  ⟳ 5s · L en-US

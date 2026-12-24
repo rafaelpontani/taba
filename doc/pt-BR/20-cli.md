@@ -3,7 +3,7 @@ título: Linhas de comando (`taba` e `taba-cli`)
 resumo: As duas CLIs do projeto — o `taba` (sobe o nó e cria segredos) e o `taba-cli` (cliente — tópicos, mensagens, tokens, saúde, drain; perfis, saída, códigos de saída, TUI, imagem e build).
 tipo: referência
 status: estável
-verificado-em: 2026-12-07
+verificado-em: 2026-12-23
 fontes: [crates/taba-node/src/cli/mod.rs, crates/taba-node/src/main.rs, crates/taba-node/src/secrets, connectors/rust/cli/src, connectors/rust/cli/Dockerfile, connectors/rust/cli/scripts]
 ---
 
@@ -97,6 +97,13 @@ Não existem `--url` nem `--token` nos comandos: a conexão se escolhe pelo **pe
 | `visibility <tópico> <id>` | `PUT …/visibility` | `--receipt` e `--seconds` (obrigatórios; `0` devolve na hora) |
 
 O `receiptToken` muda a cada entrega e vem no `Message`: por isso `consume` **sem `--ack`** imprime a mensagem **inteira**.
+
+**Transações** ([55](55-transacoes.md)):
+
+| Comando | Rota | Opções |
+|---|---|---|
+| `transaction commit` | `POST /transactions` | `--ack`, `--release` e `--dead-letter` `<tópico>:<id>:<receiptToken>`, `--publish <tópico>=<corpo>` (todos repetíveis). Tudo tem efeito ou nada tem. Quando o resultado não é conhecido, o erro diz como perguntar |
+| `transaction get <id>` | `GET /transactions/{id}` | O que foi feito de uma transação |
 
 **Tokens** (só o token raiz, e só com autenticação ligada):
 
@@ -254,5 +261,5 @@ taba-cli drain status --node 01a1…
 
 - **`taba`:** `crates/taba-node/src/cli/mod.rs` (`USAGE` e `parse`), `main.rs`, `secrets/`.
 - **`taba-cli`:** `connectors/rust/cli/src/{args,commands,profile,settings,output,tui,yaml}` (a interface em tela cheia está em `tui/`, com os catálogos de idioma em `connectors/rust/cli/locales/`); a lista de comandos e as opções foram conferidas contra `taba-cli --help` e `taba-cli <comando> --help` do binário compilado.
-- Casos de uso: UC-CLI (38 casos, nível `K`), UC-SEG; veja [26a](26a-casos-de-uso-implementados.md). Testes: `connectors/rust/cli/src/**/tests.rs`, `connectors/rust/cli/tests/commands.rs` e `packaging.rs`.
+- Casos de uso: UC-CLI (39 casos, nível `K`), UC-SEG; veja [26a](26a-casos-de-uso-implementados.md). Testes: `connectors/rust/cli/src/**/tests.rs`, `connectors/rust/cli/tests/commands.rs` e `packaging.rs`.
 - Histórico: `19b-cli.md`.

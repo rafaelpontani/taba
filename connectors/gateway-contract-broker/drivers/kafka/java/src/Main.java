@@ -163,8 +163,11 @@ public class Main {
         }
     }
 
-    static KafkaConsumer<byte[], byte[]> consumer(String group) {
+    static KafkaConsumer<byte[], byte[]> consumer(String group) { return consumer(group, null); }
+
+    static KafkaConsumer<byte[], byte[]> consumer(String group, String isolation) {
         Properties p = common();
+        if (isolation != null) p.put("isolation.level", isolation);
         p.put("enable.auto.commit", "false");
         p.put("auto.offset.reset", "earliest");
         if (group != null) p.put("group.id", group);
@@ -185,10 +188,10 @@ public class Main {
     static Map<String, String> fetch(Map<String, String> f) throws Exception {
         TopicPartition tp = new TopicPartition(f.get("topic"), Integer.parseInt(f.get("partition")));
         List<ConsumerRecord<byte[], byte[]>> records;
-        try (KafkaConsumer<byte[], byte[]> c = consumer(null)) {
+        try (KafkaConsumer<byte[], byte[]> c = consumer(null, f.get("isolation"))) {
             c.assign(List.of(tp));
             c.seek(tp, Long.parseLong(f.get("offset")));
-            records = poll(c, Integer.parseInt(f.get("count")), TIMEOUT_MS);
+            records = poll(c, Integer.parseInt(f.get("count")), Long.parseLong(f.getOrDefault("wait", String.valueOf(TIMEOUT_MS))));
         } catch (Exception e) {
             throw kafkaError(e);
         }
@@ -240,6 +243,90 @@ public class Main {
         }
     }
 
+    static final Map<String, KafkaProducer<byte[], byte[]>> TXN_PRODUCERS = new HashMap<>();
+
+    /** A producer that lost its transactional.id: the clients name it in more than one way. */
+    static Exception txnError(Throwable e) {
+        for (Throwable cur = e; cur != null; cur = cur.getCause()) {
+            if (cur instanceof org.apache.kafka.common.errors.ProducerFencedException
+                || cur instanceof org.apache.kafka.common.errors.InvalidProducerEpochException) return new OpError("FENCED");
+        }
+        return kafkaError(e);
+    }
+
+    static KafkaProducer<byte[], byte[]> txnProducer(String id, String timeout) {
+        Properties p = common();
+        p.put("transactional.id", id);
+        p.put("transaction.timeout.ms", timeout == null ? "60000" : timeout);
+        p.put("linger.ms", "0");
+        p.put("delivery.timeout.ms", String.valueOf(TIMEOUT_MS));
+        p.put("max.block.ms", String.valueOf(TIMEOUT_MS));
+        KafkaProducer<byte[], byte[]> producer = new KafkaProducer<>(p, new ByteArraySerializer(), new ByteArraySerializer());
+        producer.initTransactions();
+        return producer;
+    }
+
+    static Map<String, String> txnBegin(Map<String, String> f) throws Exception {
+        try {
+            if (!TXN_PRODUCERS.containsKey(f.get("name"))) TXN_PRODUCERS.put(f.get("name"), txnProducer(f.get("id"), f.get("timeout")));
+            TXN_PRODUCERS.get(f.get("name")).beginTransaction();
+            return Map.of();
+        } catch (Exception e) {
+            throw txnError(e);
+        }
+    }
+
+    static Map<String, String> txnProduce(Map<String, String> f) throws Exception {
+        ProducerRecord<byte[], byte[]> record = new ProducerRecord<>(f.get("topic"), Integer.parseInt(f.get("partition")), null,
+            decode(f.get("value")).getBytes(StandardCharsets.UTF_8));
+        try {
+            RecordMetadata meta = TXN_PRODUCERS.get(f.get("name")).send(record).get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            return Map.of("offset", String.valueOf(meta.offset()));
+        } catch (Exception e) {
+            throw txnError(e);
+        }
+    }
+
+    static Map<String, String> txnCommit(Map<String, String> f) throws Exception {
+        try {
+            TXN_PRODUCERS.get(f.get("name")).commitTransaction();
+            return Map.of();
+        } catch (Exception e) {
+            throw txnError(e);
+        }
+    }
+
+    static Map<String, String> txnAbort(Map<String, String> f) throws Exception {
+        try {
+            TXN_PRODUCERS.get(f.get("name")).abortTransaction();
+            return Map.of();
+        } catch (Exception e) {
+            throw txnError(e);
+        }
+    }
+
+    static Map<String, String> txnTransform(Map<String, String> f) throws Exception {
+        List<String> values = new ArrayList<>();
+        try (KafkaProducer<byte[], byte[]> out = txnProducer(f.get("id"), null);
+             KafkaConsumer<byte[], byte[]> in = consumer(f.get("group"), "read_committed")) {
+            in.subscribe(List.of(f.get("from")));
+            Map<TopicPartition, OffsetAndMetadata> next = new HashMap<>();
+            List<ConsumerRecord<byte[], byte[]>> records = poll(in, Integer.parseInt(f.get("count")), 2L * TIMEOUT_MS);
+            out.beginTransaction();
+            for (ConsumerRecord<byte[], byte[]> r : records) {
+                values.add(text(r.value()));
+                out.send(new ProducerRecord<>(f.get("to"), 0, null, ("t-" + text(r.value())).getBytes(StandardCharsets.UTF_8)));
+                next.put(new TopicPartition(r.topic(), r.partition()), new OffsetAndMetadata(r.offset() + 1));
+            }
+            out.sendOffsetsToTransaction(next, in.groupMetadata());
+            if ("commit".equals(f.get("end"))) out.commitTransaction();
+            else out.abortTransaction();
+        } catch (Exception e) {
+            throw txnError(e);
+        }
+        return Map.of("values", String.join(",", values));
+    }
+
     static Map<String, String> describeConfig(Map<String, String> f) throws Exception {
         ConfigResource resource = new ConfigResource(ConfigResource.Type.TOPIC, f.get("topic"));
         Config config = get(admin.describeConfigs(List.of(resource)).all()).get(resource);
@@ -272,6 +359,9 @@ public class Main {
         Map.entry("produce", Main::produce), Map.entry("fetch", Main::fetch), Map.entry("listOffset", Main::listOffset),
         Map.entry("groupConsume", Main::groupConsume), Map.entry("committed", Main::committed),
         Map.entry("describeConfig", Main::describeConfig), Map.entry("alterConfig", Main::alterConfig),
+        Map.entry("txnBegin", Main::txnBegin), Map.entry("txnProduce", Main::txnProduce),
+        Map.entry("txnCommit", Main::txnCommit), Map.entry("txnAbort", Main::txnAbort),
+        Map.entry("txnTransform", Main::txnTransform),
         Map.entry("listGroups", Main::listGroups), Map.entry("describeGroup", Main::describeGroup));
     // Metadata travels to the other parts of a cluster: a describe after a create or a delete may see the old state for a moment.
     static final Set<String> EVENTUAL = Set.of("describeTopic", "describeConfig", "listGroups", "describeGroup");
@@ -307,7 +397,7 @@ public class Main {
 
     static String[] runLine(String op, Map<String, String> f, Map<String, String> expected) throws Exception {
         String wantError = expected.remove("error");
-        long deadline = System.currentTimeMillis() + (EVENTUAL.contains(op) ? 60000 : 0);
+        long deadline = System.currentTimeMillis() + (EVENTUAL.contains(op) || "yes".equals(f.get("stable")) ? 60000 : 0);
         while (true) {
             String detail;
             try {

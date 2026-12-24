@@ -11,8 +11,7 @@
 use std::io::Read;
 
 use super::batch::{
-    self, ATTRIBUTES_AT, BatchError, COMPRESSION_MASK, CONTROL, CRC_AT, HEADER_LEN, LENGTH_PREFIX,
-    TRANSACTIONAL,
+    self, ATTRIBUTES_AT, BatchError, COMPRESSION_MASK, CRC_AT, HEADER_LEN, LENGTH_PREFIX,
 };
 
 /// The codecs of the `attributes` of a batch.
@@ -37,7 +36,7 @@ pub fn decompress(buf: &[u8], max_size: usize) -> Result<Option<Vec<u8>>, BatchE
         return Ok(None);
     }
     let codec = header.attributes & COMPRESSION_MASK;
-    if codec == 0 || header.attributes & (TRANSACTIONAL | CONTROL) != 0 {
+    if codec == 0 || header.is_control() {
         return Ok(None);
     }
     batch::check_crc(buf, &header)?;

@@ -11,7 +11,7 @@ use crate::tui::model::{short_id, Menu, Modal, Model, Pane, Tab};
 use crate::tui::screens::cluster as cluster_screen;
 use crate::tui::screens::topics::messages::no_receive;
 use crate::tui::screens::topics::monitor::{no_charts, no_partitions};
-use crate::tui::screens::{gateways, profiles, tokens, topics};
+use crate::tui::screens::{gateways, profiles, tokens, topics, transactions};
 use crate::tui::update::dispatch;
 
 #[cfg(test)]
@@ -92,6 +92,7 @@ fn scope_of_tab(tab: Tab) -> Scope {
         Tab::Tokens => Scope::Tokens,
         Tab::Profiles => Scope::Profiles,
         Tab::Gateways => Scope::Gateways,
+        Tab::Transactions => Scope::Transactions,
     }
 }
 
@@ -133,6 +134,8 @@ pub fn open(m: &mut Model) -> Vec<Effect> {
         },
         // A gateway is not managed from the client API: the only thing to open is what the row shows in full.
         Tab::Gateways => return gateways::open_detail(m),
+        // Nor a transaction of the list: `Enter` shows what became of it.
+        Tab::Transactions => return transactions::on_action(m, Action::Enter),
     };
     m.modal = Some(Modal::Menu(Menu {
         title,
@@ -155,7 +158,7 @@ pub fn gate(m: &Model, action: Action) -> Option<&'static str> {
         Tab::Tokens => tokens::gate(m, action),
         Tab::Profiles => None,
         Tab::Cluster => cluster_screen::gate(m, action).map(|g| g.key()),
-        Tab::Gateways => None,
+        Tab::Gateways | Tab::Transactions => None,
     }
 }
 

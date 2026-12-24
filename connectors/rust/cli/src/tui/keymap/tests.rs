@@ -19,6 +19,8 @@ fn no_key_is_bound_twice_in_the_same_scope() {
         Scope::Topics,
         Scope::Profiles,
         Scope::Gateways,
+        Scope::Messages,
+        Scope::Transactions,
     ] {
         let mut seen: Vec<(Key, Action)> = Vec::new();
         for b in BINDINGS.iter().filter(|b| b.scope == scope) {
@@ -51,6 +53,8 @@ fn a_screen_may_shadow_only_the_global_keys_listed_here() {
         (Key::Char('r'), Scope::Messages),
         // The messages are not filtered: in a stream `/` goes to an offset.
         (Key::Char('/'), Scope::Messages),
+        // Nor the transactions: it opens one by its id.
+        (Key::Char('/'), Scope::Transactions),
     ];
     for b in BINDINGS.iter().filter(|b| b.scope != Scope::Global) {
         for key in b.keys {

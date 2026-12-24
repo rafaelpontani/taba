@@ -958,7 +958,7 @@ fn positions(sim: &Sim) -> Vec<(u32, u64)> {
         .collect()
 }
 
-/// `x` on a stream: the partitions are read first, then the last page of partition 0, shown newest first and live.
+/// `x` on a stream: the partitions are read first, then the last page of partition 0, shown newest first and still.
 fn on_browsed_stream() -> Sim {
     let mut sim = Sim::on_stream_messages(Lang::EnUs);
     let opened = sim.log.clone();
@@ -974,13 +974,13 @@ fn on_browsed_stream() -> Sim {
 
 /// UC: UC-CLI-047
 #[test]
-fn a_stream_opens_on_the_newest_records_of_a_partition_newest_first_and_live() {
+fn a_stream_opens_on_the_newest_records_of_a_partition_newest_first_and_does_not_follow_them() {
     let mut sim = on_browsed_stream();
     let rows = positions(&sim);
     assert_eq!(rows.len(), 100);
     assert_eq!((rows[0], rows[99]), ((0, 99), (0, 0)));
     assert_eq!(mon(&sim).messages.selected, 0);
-    assert!(mon(&sim).messages.live);
+    assert!(!mon(&sim).messages.live, "only when it is asked for");
     // The menu's "Read messages" does not ask for the form: the stream is already being read.
     assert!(sim.m.modal.is_none());
     // → goes to partition 1 (offsets 10 to 200): its last page is 100 to 199.
@@ -1048,6 +1048,10 @@ fn going_down_reads_the_older_records_until_the_first_the_partition_keeps() {
 #[test]
 fn live_the_appended_records_come_in_on_top_and_space_pauses_and_resumes() {
     let mut sim = on_browsed_stream();
+    // Space follows the end, from the newest records on.
+    let (effect, _) = page_of(&sim.press(' '));
+    sim.answer(&effect, ok(&stream_page_json(0, 0, 100)));
+    assert!(mon(&sim).messages.live);
     // The next reading: partition 0 ends at 150, so the 50 appended come in on top and the cursor follows them.
     let ticked = sim.tick(7_000);
     let asked = answer_partitions(&mut sim, &ticked, &grown_partitions_json(None, 50));
@@ -1132,13 +1136,12 @@ fn r_in_a_stream_reads_the_partition_again_from_the_newest_and_slash_goes_to_an_
     for _ in 0..3 {
         sim.press('j');
     }
-    sim.press(' ');
-    // `r` asks for no form: the partition is read again from its newest records, live.
+    // `r` asks for no form: the partition is read again from its newest records, and still not followed.
     let (_, read) = page_of(&sim.press('r'));
     assert!(sim.m.modal.is_none());
     assert_eq!(read.partition, Some(0));
     assert_eq!(read.start, crate::tui::api::StreamStart::Offset(0));
-    assert!(mon(&sim).messages.live);
+    assert!(!mon(&sim).messages.live);
     // `/` opens the form to go to an offset.
     sim.press('/');
     assert!(matches!(form(&sim).purpose, Purpose::StreamRead { .. }));
@@ -1261,12 +1264,12 @@ fn f_filters_a_stream_to_the_records_with_the_text_and_reads_the_older_ones() {
         last_line(&sim),
         "Filter user-17: 11 found in 190 records read, down to the first one kept. Esc clears the filter."
     );
-    // An empty text clears the filter: every record again, from the newest, live.
+    // An empty text clears the filter: every record again, from the newest.
     sim.press('f');
     clear_input(&mut sim);
     let (effect, _) = page_of(&sim.code(KeyCode::Enter));
     assert_eq!(mon(&sim).messages.find, None);
-    assert!(mon(&sim).messages.live);
+    assert!(!mon(&sim).messages.live);
     sim.answer(&effect, ok(&stream_page_json(1, 100, 100)));
     assert_eq!(positions(&sim).len(), 100);
     // Esc clears a filter and keeps the dialog open; the next Esc closes it.
@@ -1282,7 +1285,7 @@ fn f_filters_a_stream_to_the_records_with_the_text_and_reads_the_older_ones() {
     type_text(&mut sim, "user-17");
     let (effect, _) = page_of(&sim.code(KeyCode::Enter));
     sim.answer(&effect, ok(&stream_page_json(1, 100, 100)));
-    // Space ends the filter too: every record again, from the newest, live.
+    // Space ends the filter too, and follows the newest records.
     let (effect, _) = page_of(&sim.code(KeyCode::Char(' ')));
     assert_eq!(mon(&sim).messages.find, None);
     assert!(mon(&sim).messages.live);

@@ -27,18 +27,40 @@ use crate::core::error::{ErrorCode, ErrorResponse, TabaError};
 use crate::core::time;
 use crate::core::validation;
 use crate::engine::log::{
-    Acks, BATCH_MEDIA_TYPE, JsonRecord, Position, ProduceRequest, Produced, RESERVED_HEADER_PREFIX,
-    ReadRequest, StreamRecord, encode_json_records,
+    Acks, BATCH_MEDIA_TYPE, Isolation, JsonRecord, Position, ProduceRequest, Produced, ReadRequest,
+    StreamRecord, check_header_names, check_record, encode_json_records,
 };
 use crate::engine::messages::PublishRequest;
 use crate::engine::topics::TopicView;
+use crate::engine::txn::summary::Origin;
 
 pub use groups::{ack, ack_batch};
 
-/// How long a plain read of a stream may wait, in milliseconds, instead of `waitTime` (at most 20 s). Only the gateways
-/// in the process set it (a request extension, which no client can send): the Kafka protocol waits in milliseconds.
-#[derive(Debug, Clone, Copy)]
-pub struct WaitMillis(pub u64);
+/// What only a gateway in the process says of a call (a request extension, which no client can send; a forward to
+/// another node takes it along).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GatewayCall {
+    /// How long a plain read may wait, in milliseconds, instead of `waitTime` (at most 20 s): the Kafka protocol waits in
+    /// milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<u64>,
+    /// The batches of the read go as they are on disk, with the markers of the transactions, up to the end of this
+    /// isolation; the headers `taba-stable-offset` and `taba-aborted` say what the client has to know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<Isolation>,
+    /// The transaction of the batches published.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactional_id: Option<String>,
+    /// The gateway of the client that sent the transaction (`POST /transactions`).
+    #[serde(default, skip_serializing_if = "Origin::is_native")]
+    pub origin: Origin,
+}
+
+/// The first open transaction of a raw read begins here.
+pub const STABLE_HEADER: &str = "taba-stable-offset";
+/// The aborted transactions among the batches of a raw read, in JSON.
+pub const ABORTED_HEADER: &str = "taba-aborted";
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -107,47 +129,9 @@ fn record_headers(value: Option<&str>) -> Result<Vec<(String, String)>, TabaErro
     Ok(map.into_iter().collect())
 }
 
-fn check_header_names<'a>(names: impl IntoIterator<Item = &'a String>) -> Result<(), TabaError> {
-    for name in names {
-        if name.is_empty() || name.starts_with(RESERVED_HEADER_PREFIX) {
-            return Err(TabaError::new(
-                ErrorCode::ValidationFailed,
-                format!("A header name may not be empty or start with `{RESERVED_HEADER_PREFIX}`."),
-            )
-            .with_detail(
-                "headers",
-                ErrorCode::ValidationFailed,
-                "Reserved or empty header name.",
-            ));
-        }
-    }
-    Ok(())
-}
-
 fn limit_of(view: &TopicView, state: &AppState) -> u64 {
     view.max_message_bytes()
         .unwrap_or(state.streams.rules().max_message_bytes_default)
-}
-
-/// The record's checks shared with a queue message: the body against its `contentType`, the `groupId` and the size.
-fn check_record(record: &JsonRecord, limit: u64) -> Result<(), TabaError> {
-    let content_type = ContentType::parse(
-        record
-            .content_type
-            .as_deref()
-            .unwrap_or(content::DEFAULT_CONTENT_TYPE),
-    )?;
-    content_type.validate_body(&record.body)?;
-    if let Some(group) = &record.group_id {
-        validation::message_key("groupId", group)?;
-    }
-    if record.body.len() as u64 > limit {
-        return Err(TabaError::new(
-            ErrorCode::MessageTooLarge,
-            format!("The body exceeds the topic's limit of {limit} bytes."),
-        ));
-    }
-    Ok(())
 }
 
 /// The `Content-Type` is the binary batch format.
@@ -189,6 +173,7 @@ pub async fn publish(
     params: &HashMap<String, String>,
     headers: &HeaderMap,
     body: Body,
+    gateway: Option<GatewayCall>,
 ) -> Result<Response, ApiError> {
     for field in ["deduplicationId", "delaySeconds"] {
         if params.contains_key(field) {
@@ -204,7 +189,16 @@ pub async fn publish(
         let partition = state
             .streams
             .choose_partition(partitions, explicit, key.as_deref())?;
-        let produced = produce(state, &view, partition, bytes.to_vec(), acks).await?;
+        let transactional_id = gateway.and_then(|g| g.transactional_id);
+        let produced = produce(
+            state,
+            &view,
+            partition,
+            bytes.to_vec(),
+            acks,
+            transactional_id,
+        )
+        .await?;
         return Ok(produced_response(&produced, acks, None));
     }
     let limit = limit_of(&view, state);
@@ -245,6 +239,7 @@ pub async fn publish(
         partition,
         encode_json_records(&[record], now),
         acks,
+        None,
     )
     .await?;
     Ok(produced_response(&produced, acks, Some(now)))
@@ -283,6 +278,7 @@ async fn produce(
     partition: u32,
     batches: Vec<u8>,
     acks: Acks,
+    transactional_id: Option<String>,
 ) -> Result<Produced, TabaError> {
     state
         .streams
@@ -293,6 +289,8 @@ async fn produce(
             batches,
             acks,
             require_key: compacts(view),
+            transactional_id,
+            find_from_ms: None,
         })
         .await
 }
@@ -404,7 +402,7 @@ pub async fn publish_batch(
         async move {
             (
                 positions,
-                produce(state, &view, partition, batch, acks).await,
+                produce(state, &view, partition, batch, acks, None).await,
             )
         }
     });
@@ -548,6 +546,18 @@ fn position(params: &HashMap<String, String>) -> Result<Position, TabaError> {
     }
 }
 
+/// `isolation`: only what was committed (the default) or everything the quorum has.
+fn isolation_of(params: &HashMap<String, String>) -> Result<Isolation, TabaError> {
+    match params.get("isolation").map(String::as_str) {
+        None | Some("committed") => Ok(Isolation::Committed),
+        Some("uncommitted") => Ok(Isolation::Uncommitted),
+        Some(_) => Err(query_error(
+            "isolation",
+            "Use `committed` or `uncommitted`.",
+        )),
+    }
+}
+
 /// `maxMessages` (1 to 10000, default 10) and `waitTime` (0 to 20 s).
 fn read_limits(params: &HashMap<String, String>) -> Result<(usize, u64), TabaError> {
     let max = number::<u64>(params, "maxMessages")?.unwrap_or(10);
@@ -576,7 +586,7 @@ pub async fn consume(
     view: TopicView,
     params: &HashMap<String, String>,
     headers: &HeaderMap,
-    wait: Option<WaitMillis>,
+    gateway: Option<GatewayCall>,
 ) -> Result<Response, ApiError> {
     for field in ["visibilityTimeout", "autoCreate"] {
         if params.contains_key(field) {
@@ -601,7 +611,12 @@ pub async fn consume(
         }
     };
     let (max, wait_ms) = read_limits(params)?;
-    let wait_ms = wait.map_or(wait_ms, |w| w.0.min(20_000));
+    let gateway = gateway.unwrap_or_default();
+    let wait_ms = gateway.wait_ms.map_or(wait_ms, |ms| ms.min(20_000));
+    let isolation = match gateway.raw {
+        Some(isolation) => isolation,
+        None => isolation_of(params)?,
+    };
     let reply = state
         .streams
         .read(ReadRequest {
@@ -612,6 +627,8 @@ pub async fn consume(
             max_records: max,
             max_bytes: state.streams.rules().fetch_max_bytes,
             wait_ms,
+            isolation,
+            raw: gateway.raw.is_some(),
         })
         .await?;
     let headers_out = |response: &mut Response, next: u64| {
@@ -623,6 +640,16 @@ pub async fn consume(
             ("taba-end-offset", reply.end_offset),
         ] {
             h.insert(name, HeaderValue::from(value));
+        }
+        if let Some(stable) = reply.stable_offset {
+            h.insert(STABLE_HEADER, HeaderValue::from(stable));
+        }
+        if let Some(aborted) = (!reply.aborted.is_empty())
+            .then(|| serde_json::to_string(&reply.aborted).ok())
+            .flatten()
+            .and_then(|text| HeaderValue::from_str(&text).ok())
+        {
+            h.insert(ABORTED_HEADER, aborted);
         }
     };
     if wants_batches(headers) {
@@ -727,7 +754,7 @@ pub async fn distribute_many(
         .into_iter()
         .map(|((name, partition), lane)| async move {
             let batch = encode_json_records(&lane.records, now);
-            let outcome = produce(state, &lane.view, partition, batch, Acks::Quorum).await;
+            let outcome = produce(state, &lane.view, partition, batch, Acks::Quorum, None).await;
             (name, partition, lane.places, outcome)
         });
     for (name, partition, places, outcome) in futures_util::future::join_all(calls).await {

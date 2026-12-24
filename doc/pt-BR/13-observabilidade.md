@@ -3,7 +3,7 @@ título: Observabilidade
 resumo: Como monitorar o Taba — OpenTelemetry (OTLP) e Prometheus, métricas de nó e de tópico, condições do cluster e do tópico, health checks, traces, logs e eventos.
 tipo: referência
 status: estável
-verificado-em: 2026-12-10
+verificado-em: 2026-12-23
 fontes: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -230,6 +230,7 @@ Os gateways do nó ([39-gateway.md](39-gateway.md)), com o rótulo `protocol` (`
 | Métrica | Tipo | Unidade | Descrição |
 |---|---|---|---|
 | `taba.write.coordinated` | counter | `{message}` | Operações sobre mensagens coordenadas por este nó (publicação, invisibilidade, ack, dead-letter), também as que ele aplica sozinho como único nó responsável ([D191](30-decisoes.md)). |
+| `taba.transactions` | counter | `{transaction}` | Transações que este nó decidiu como coordenador delas, por `taba.outcome` ([55-transacoes.md](55-transacoes.md)). |
 | `taba.write.retries` | counter | `{retry}` | Retries por fase e por nó de destino. |
 | `taba.write.rollbacks` | counter | `{rollback}` | Rollbacks enviados por falha em fechar o quórum (fase 1). |
 | `taba.write.commit_timeouts` | counter | `{timeout}` | Vezes que write.commit.timeout esgotou sem commit confirmado numa réplica. |
@@ -543,6 +544,16 @@ Um evento entra na tabela abaixo junto com o teste que espera por ele; nenhum é
 | `taba.sync.cleanup` | A limpeza das cópias dos blocos que deixaram de ser do nó: `wait` enquanto um membro não está ativo ou há mudança de membros pendente (diz isso a cada verificação), `cleaned` uma vez por versão da tabela | `node`, `version` (da tabela de membros), `outcome`, `removed` |
 | `taba.sync.prune_applied` | Ao fim da sincronização, o nó aplicou de novo um prune que chegou enquanto ele sincronizava, ao que é de antes dele (PRB-058) | `node`, `messaging.destination.name`, `prune_id`, `removed` |
 | `taba.tls.reloaded` | A releitura periódica da pasta de certificados do cluster (`cluster.tls.reload-interval`) terminou: `applied` (o novo conjunto vale) ou `refused` (a pasta não está toda válida e o conjunto anterior continua) | `node`, `outcome`; `pairs` (pares completos do novo conjunto) quando aplicada |
+| `taba.transaction.abandoned` | O primário de uma partição encerrou uma transação que ficou aberta ali e que nenhum coordenador conhecia | `node`, `topic`, `partition`, `producer`, `offset`, `done` |
+| `taba.transaction.aborted` | Uma transação foi abortada, e por quê | `node`, `transaction` ou `producer`, `reason` |
+| `taba.transaction.applied` | Tudo o que uma transação decidida tinha a fazer está feito | `node`, `transaction` ou `producer` |
+| `taba.transaction.decided` | A decisão de uma transação está no quórum: ela está confirmada (ou, de um produtor Kafka, termina como `commit` diz) | `node`, `transaction` ou `producer`, `commit`, `settle`, `writes`, `partitions`, `offsets` |
+| `taba.transaction.enabled` | O stream interno dos coordenadores foi ligado, no primeiro uso | `node` |
+| `taba.transaction.message_resolved` | O dono de uma mensagem presa cujo prazo venceu soube o resultado da transação dela | `node`, `transaction` |
+| `taba.transaction.recovered` | Um coordenador novo encontrou uma transação decidida e segue aplicando-a | `node`, `transaction` |
+| `taba.transaction.state_read` | O primário novo de uma partição de coordenador leu todo o seu estado | `node`, `partition`, `keys` |
+| `taba.transaction.takeover_waits` | Um nó que vai liderar uma partição de coordenador espera um membro que não respondeu onde está o seu log | `node`, `partition`, `member` |
+| `taba.transaction.timed_out` | Uma transação ficou aberta por mais tempo que o seu prazo | `node`, `producer` |
 | `taba.upgrade.decided` | Uma rodada da atualização de versão decidiu: `idle` (nada a aposentar), `wait` (`detail` diz por quê: `not-ready`, `syncing`, `unknown-version`, `not-actor`, `draining`, `min-active`), `drain` ou `stalled` (`detail` é o membro) | `node`, `outcome`, `detail` |
 | `taba.volatile.swept` | Uma rodada do gestor das filas voláteis terminou, junto com as verificações que ela iniciou: o que vencia em `now` já foi excluído ou mantido | `node`, `now` (milissegundos desde a época), `checked` (quantas verificações a rodada iniciou) |
 

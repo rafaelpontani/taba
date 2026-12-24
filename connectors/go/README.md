@@ -47,6 +47,24 @@ Go reads the module straight from the repository, so there is nothing else to do
 
 Many messages in one request, next to the single calls (optional): `PublishBatch(ctx, topic, []taba.BatchMessage{...})`, `AckBatch(ctx, topic, messages)` and `ChangeVisibilityBatch(ctx, topic, messages, seconds)` return one `BatchResult` per item (`OK()`, `Status`, `ID`, `ErrorCode`). Each item is answered as its single call, in order, and an item that failed comes back with its `Status` and error code instead of an `error`. The bodies go in base64, so any type fits. Details: [Messages in batch](https://github.com/rafaelpontani/taba/blob/main/doc/en-US/16-client-api.md#messages-in-batch-post-messagesbatch-ack-and-visibility).
 
+## Transactions
+
+Acknowledge a message and publish what its processing produced, **all or none**. In a handler, what goes in the transaction of the context goes out with the acknowledgement of the message; if the handler fails, nothing is published and the message comes back.
+
+```go
+client.ConsumeWith(ctx, "orders", nil, func(c *taba.MessageContext) error {
+	return c.Transaction().PublishJSON("invoices", invoice(c.Message))
+})
+
+// Outside a handler
+result, err := client.Transaction().
+	Ack("orders", message).
+	PublishText("invoices", "...").
+	Commit(ctx)
+```
+
+A transaction is an object in memory until the commit, which is one request and is repeated by itself with the same `id` when the answer is lost: committing again is safe. The status `committing` is not an error: it is committed and still being applied. It needs a server with transactions (every node updated). Details: [Transactions](https://github.com/rafaelpontani/taba/blob/main/doc/en-US/55-transactions.md).
+
 ## Tokens
 
 With authentication on, the root token and the `admin` tokens administer the access tokens (only Go has this so far; the Terraform provider uses it): `CreateToken(ctx, &taba.TokenRequest{Name, Permissions, TopicPrefixes, ExpiresAt})` returns a `TokenCreated` whose `Secret` (`tb_<id>.<secret>`) the server shows **only here**; `GetToken`, `ListTokens`/`ListAllTokens(ctx, name)` (the name contains the text), `UpdateToken(ctx, id, &taba.TokenUpdate{Name, ExpiresAt})` (only the name and the deadline change; `taba.ClearString()` removes the deadline) and `RevokeToken`. An expired token is `404 token.not-found`, like a revoked one. A `503 cluster.quorum-unavailable` on `CreateToken` comes back without a new attempt: the owner of the definition may have created the token and the answer was lost, so look for it by name and revoke it before trying again. Details: [Tokens](https://github.com/rafaelpontani/taba/blob/main/doc/en-US/16-client-api.md#tokens).

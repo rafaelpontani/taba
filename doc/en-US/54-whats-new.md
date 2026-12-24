@@ -3,7 +3,7 @@ title: What's new
 summary: "What each version of Taba brought, newest first: the main features of every release in a few lines each, with links to the documents that describe them. The section of a version is also the top of its GitHub Release."
 type: reference
 status: stable
-verified-on: 2026-12-22
+verified-on: 2026-12-23
 sources: [.github/scripts/release-notes.sh, .github/workflows/release.yml, .github/workflows/ci.yml, AGENTS.md]
 ---
 
@@ -16,6 +16,20 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 ## Next version
 
 _Nothing yet._
+
+## v0.3.34 (2026-12-23)
+
+### Transactions: all or nothing, from your code, from Kafka and from RabbitMQ
+
+- **Acknowledge and publish in one step.** A program that reads an order, publishes the invoice and acknowledges the order can stop at any point without losing or repeating the invoice: `POST /transactions` applies everything or nothing, over queues, FIFO queues, distributors and streams, whatever node goes down ([55-transactions.md](55-transactions.md)).
+- **Nothing to learn in the handler.** In the eight connectors, what a handler publishes with the transaction of its context goes out with the acknowledgement of the message; if it fails, nothing goes out. In `taba-cli`, `transaction commit` and `transaction get` ([21-connectors.md](21-connectors.md#transactions)).
+- **Kafka transactions.** The transactional producer, the offsets in the transaction and `read_committed` work with the native clients, changing only the address and the credentials ([39-gateway.md](39-gateway.md#kafka-transactions)).
+- **RabbitMQ transactions.** `tx.select`, `tx.commit` and `tx.rollback` work with the native clients, and the commit is atomic across queues, which RabbitMQ does not promise ([39-gateway.md](39-gateway.md#amqp-transactions)).
+- **See it and try it on a screen.** In the full-screen interface of `taba-cli`, `T` begins a transaction and the usual keys fill it: nothing happens until you commit, and then everything does. A tab shows the last transactions of the cluster, native, RabbitMQ and Kafka, with how each one ended, and opens each one to show its messages and, if it was aborted, which one did not pass ([20b-cli-ui.md](20b-cli-ui.md#transactions)).
+- **Streams charted like queues.** In the list of topics of `taba-cli`, a stream now has its charts under the table too: the lag of the groups, what comes in and what each group processes per second, and the ends of the partitions ([20b-cli-ui.md](20b-cli-ui.md#charts-of-a-stream)).
+- **Offsets that do not go back.** The committed offset of a consumer group is confirmed by the quorum: a node that goes down no longer makes a group read again what it had committed ([53-streams.md](53-streams.md#consumer-groups)).
+- **An ack that is never stuck.** An acknowledgement interrupted by the loss of a node halfway through no longer keeps the message from being acknowledged again ([12-delivery.md](12-delivery.md)).
+- **Updating:** transactions turn on by themselves once every node runs this version. Until then `POST /transactions` answers `409` with `Retry-After`.
 
 ## v0.3.33 (2026-12-22)
 
@@ -39,7 +53,7 @@ Milestone 8 brings the features that kept real broker applications from moving t
 
 - **Delayed messages for RabbitMQ applications.** The `x-delayed-message` exchange of the delayed-message plugin works as it is: `x-delay` holds each publication, stored and replicated by Taba, not kept in memory ([39-gateway.md](39-gateway.md#exchanges-and-bindings)).
 - **RPC with direct reply-to.** `amq.rabbitmq.reply-to` works: the answer reaches the channel that asked, from any node of the cluster ([39-gateway.md](39-gateway.md#direct-reply-to)).
-- **Kafka Connect and Schema Registry.** A distributed Kafka Connect worker and the Confluent Schema Registry run against the Kafka gateway with no change: connectors start, keep their state and survive a restart ([39-gateway.md](39-gateway.md#kafka-connect-and-schema-registry)).
+- **Kafka Connect and Schema Registry.** A distributed Kafka Connect worker and the Confluent Schema Registry run against the Kafka gateway with no change: connectors start, keep their state and survive a restart ([39-gateway.md](39-gateway.md#kafka-connect-schema-registry-and-kafka-streams)).
 - **Compressed Kafka batches.** Producers can keep gzip, snappy, lz4 or zstd turned on; Taba stores the records uncompressed, so any reader gets them.
 - **Kafka admin APIs.** `ListGroups`, `DescribeGroups`, `DescribeConfigs`, `AlterConfigs`, `IncrementalAlterConfigs` and `OffsetForLeaderEpoch`: the admin tools and the Kafka UIs see the groups and change the topic configurations.
 

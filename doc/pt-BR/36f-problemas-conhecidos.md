@@ -15,6 +15,8 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 
 | Código | Problema | Status | Achado em | Corrigido em |
 |---|---|---|---|---|
+| KI-053 | [Testes de transação que falhavam sob carga, e um ack que nunca fechava o quórum](#ki-053-testes-de-transação-que-falhavam-sob-carga-e-um-ack-que-nunca-fechava-o-quórum) | Corrigido | 2026-12-23 | 2026-12-23 |
+| KI-052 | [Testes de stream que falhavam quando a máquina parava por meio segundo](#ki-052-testes-de-stream-que-falhavam-quando-a-máquina-parava-por-meio-segundo) | Corrigido | 2026-12-23 | 2026-12-23 |
 | KI-051 | [Uma criação de tópico do driver Node que falha antes de o broker ter o metadado](#ki-051-uma-criação-de-tópico-do-driver-node-que-falha-antes-de-o-broker-ter-o-metadado) | Corrigido | 2026-12-22 | 2026-12-22 |
 | KI-049 | [Um teste que contava com o anel dando uma fila ao nó novo](#ki-049-um-teste-que-contava-com-o-anel-dando-uma-fila-ao-nó-novo) | Corrigido | 2026-12-08 | 2026-12-09 |
 | KI-046 | [Testes que ainda dependiam de tempo](#ki-046-testes-que-ainda-dependiam-de-tempo) | Corrigido | 2026-12-05 | 2026-12-05 |
@@ -59,6 +61,38 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | KI-003 | [Reingresso depois de uma partição simétrica](#ki-003-reingresso-depois-de-uma-partição-simétrica) | Corrigido | 2026-10-19 | 2026-10-20 |
 | KI-002 | [Canal saudável que não volta](#ki-002-canal-saudável-que-não-volta) | Corrigido | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Inversão de ordem de travas ao escolher réplicas](#ki-001-inversão-de-ordem-de-travas-ao-escolher-réplicas) | Corrigido | 2026-10-18 | 2026-10-18 |
+
+## KI-053: Testes de transação que falhavam sob carga, e um ack que nunca fechava o quórum
+
+**Status:** Corrigido · **Achado em:** 2026-12-23 · **Corrigido em:** 2026-12-23
+
+- **Teste:** `transactions_cluster.rs` › `a_decided_transaction_is_applied_by_the_next_coordinator` (UC-TRX-012), `an_open_transaction_survives_the_loss_of_its_coordinator_and_of_the_partitions_it_led` (UC-TRX-020).
+- **Sintoma:** cinco: `503 cluster.quorum-unavailable` onde o teste esperava `202`; `waited 60 s for the event taba.transaction.applied`; `the node also leads partitions of the stream`; `ClusterNotMember` numa publicação; e um teste que nunca acabava, com um núcleo ocupado e sem que nem o limite de 60 s disparasse.
+- **Causa:** (1) a mesma do [KI-052](#ki-052-testes-de-stream-que-falhavam-quando-a-máquina-parava-por-meio-segundo): `write.commit.timeout` em 400 ms, e uma chamada enviada uma vez só. (2) **Um defeito do servidor:** o commit do ack chegou a uma cópia e se perdeu com o coordenador antes de chegar ao dono; daí em diante essa cópia respondia `message.not-found` a todo ack, e só com dois nós de pé o quórum nunca fechava. (3) O teste dava como certo que o coordenador também liderava uma partição do stream, o que depende dos ids dos nós. (4) Um nó que acabara de ser excluído repassava ao seu cliente o `403 cluster.not-member` de outro nó. (5) O teste procurava um id coordenado por um nó escolhido numa busca sem fim e sem `await`: qual nó lidera o quê vem dos ids dos nós, e em cerca de 0,3% das execuções esse nó não lidera nenhuma das 16 partições internas.
+- **Correção (2026-12-23):** (1) o arquivo sobe o cluster com 5 s, e as chamadas que podem ser repetidas se repetem com o mesmo `id`; (2) uma cópia que já consumiu a mensagem concorda com o ack (D390); (3) o teste escolhe um coordenador que lidera uma partição; (4) o cliente recebe `503 stream.primary-unavailable`, que ele repete; (5) o teste escolhe o id e o coordenador juntos, numa busca com limite.
+- **Verificação:** `an_ack_that_reached_one_copy_before_its_coordinator_was_lost_does_not_hold_the_message_forever` retém os commits do ack para o dono, perde o coordenador e manda o ack de novo: falha sem a correção. 48 execuções do arquivo inteiro, 6 por vez: nenhuma falha e nenhum travamento.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-23 | Falhou no job `Server (build and tests, arm64)` da candidata da v0.3.34, que não foi publicada; a caça que se seguiu, com os logs ligados, mostrou as outras. A busca sem fim travou 1 de 328 execuções do seu teste; o anel refeito com os ids dos nós daquele log dava 9, 7 e 0 partições aos três nós. Corrigido e verificado como acima. |
+
+## KI-052: Testes de stream que falhavam quando a máquina parava por meio segundo
+
+**Status:** Corrigido · **Achado em:** 2026-12-23 · **Corrigido em:** 2026-12-23
+
+- **Teste:** `stream_cluster.rs` › `when_a_primary_is_excluded_a_replica_takes_over_with_every_confirmed_record` (UC-LOG-034) e `a_publication_on_any_node_reaches_the_primary_and_every_replica`.
+- **Sintoma:** uma publicação respondeu `503 cluster.quorum-unavailable` ("The replicas of the partition did not confirm the records in time.") onde o teste espera `201`.
+- **Causa:** os testes rodam com `write.commit.timeout` em 400 ms, e uma pausa da máquina maior que isso encerra a espera. Em 24 execuções, 4 por vez, as 3 que falharam eram 3 processos separados cujas respostas têm um `requestId` do **mesmo milissegundo**: a máquina inteira tinha parado. A resposta está certa, e uma publicação não pode ser repetida nesses testes, porque as leituras contam os registros.
+- **Correção (2026-12-23):** nenhum teste deste arquivo é sobre um commit cujo tempo acaba, então todos sobem o cluster com 5 s.
+- **Verificação:** 48 execuções do binário, 6 por vez, com o disco da máquina ocupado: nenhuma falha.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-23 | Falhou uma vez numa execução completa no Windows com o disco quase cheio, e em 3 de 24 execuções seguidas; corrigido e verificado como acima. |
 
 ## KI-051: Uma criação de tópico do driver Node que falha antes de o broker ter o metadado
 
