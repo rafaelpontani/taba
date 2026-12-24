@@ -4,7 +4,7 @@ summary: How the repository is validated and published — the GitHub Actions wo
 type: reference
 status: stable
 verified-on: 2026-12-24
-sources: [.github/workflows, .github/actions/node-binary, .github/scripts/set-version.sh, .github/scripts/package-connectors.sh, .github/scripts/pinned-deps.sh, .github/scripts/release-notes.sh, .github/dependabot.yml, .releaserc.json, .github/actions/registry-login, .github/actions/provenance, Dockerfile, Dockerfile.ci, connectors/csharp/Directory.Build.props, connectors/rust/Cargo.toml, SECURITY.md, .clusterfuzzlite, crates/taba-node/fuzz, site/package.json, connectors/examples/run.sh, docker/hub]
+sources: [.github/workflows, .github/actions/node-binary, .github/actions/rust, .github/rust-toolchain.toml, .github/scripts/set-version.sh, .github/scripts/package-connectors.sh, .github/scripts/pinned-deps.sh, .github/scripts/release-notes.sh, .github/dependabot.yml, .releaserc.json, .github/actions/registry-login, .github/actions/provenance, Dockerfile, Dockerfile.ci, connectors/csharp/Directory.Build.props, connectors/rust/Cargo.toml, SECURITY.md, .clusterfuzzlite, crates/taba-node/fuzz, site/package.json, connectors/examples/run.sh, docker/hub]
 ---
 
 # CI/CD and releases
@@ -105,6 +105,8 @@ If the branch moves between `plan` and `tag`, semantic-release refuses ("local b
 
 **Keeping versions current without editing a SHA by hand:** GitHub does not accept a variable in `uses:`, so each action is pinned by SHA where it is used. The repeated ones (registry login, attestation and signature) live in the local actions `.github/actions/registry-login` and `.github/actions/provenance`, and Dependabot updates every occurrence in one grouped PR. The base digest only exists in `Dockerfile.ci`; its update comes as `fix` and produces a new version (`rc` on `release`), so the published image gets the base's security fixes without waiting for a feature. The `apk` packages are always the latest at build time. Dependabot waits 7 days (`cooldown`) before proposing a freshly published version.
 
+**The Rust version of the workflows** is written only in `.github/rust-toolchain.toml`, an exact version that the local action `.github/actions/rust` installs in every job that compiles. Dependabot proposes the new ones (`ci`, no version published): a lint that a new Rust adds to clippy fails that pull request, and not a release that had already passed (D394). The file is not at the root, so a local build keeps the toolchain of the developer; to repeat what CI does, `rustup toolchain install <version> -c clippy,rustfmt` and `cargo +<version> clippy …`. The Rust of the images built locally is the one of the base image of each `Dockerfile`, and the nightly of the fuzzing is in `.clusterfuzzlite/Dockerfile`.
+
 The final image: **Alpine**, with only the binary and the CA certificates, **unprivileged user** (`taba`, uid 10001), `VOLUME /var/lib/taba`, `EXPOSE 8080 8081 9090`, `ENTRYPOINT ["taba"]`.
 
 ## Versioning (semantic-release)
@@ -196,7 +198,7 @@ gh attestation verify taba-0.1.0-x86_64-unknown-linux-musl -R rafaelpontani/taba
 
 What backs this trust:
 
-- **Actions pinned by SHA** (with the version comment) and updated by Dependabot (`.github/dependabot.yml`: actions, cargo in both workspaces, nuget and the Docker bases; the PRs go to `release` with a `ci`/`chore` prefix, which produces no version).
+- **Actions pinned by SHA** (with the version comment) and updated by Dependabot (`.github/dependabot.yml`: actions, the Rust of the workflows, cargo in both workspaces, nuget and the Docker bases; the PRs go to `release` with a `ci`/`chore` prefix, which produces no version).
 - **Minimal permissions:** `permissions: {}` at the top and each job asks only for what it uses; `checkout` with `persist-credentials: false`.
 - **No long-lived secrets** for crates.io and nuget.org (OIDC); keyless signatures in Sigstore's public log (Rekor).
 - **Workflow lint** (`actionlint`, `zizmor`), **dependency audit** (`cargo audit`), **pinned dependencies** ([below](#pinned-dependencies)) and **CodeQL** on every PR, and the public **OpenSSF Scorecard**.
@@ -336,6 +338,6 @@ The script currently checks the `doc/pt-BR` folder (the Portuguese keys `resumo`
 
 ## Sources and evidence
 
-- `.github/workflows/{ci,build-server,build-connector-rust,build-connector-csharp,contract-connectors,contract-gateway,contract-gateway-broker,release,scorecard,codeql,vulnerabilities,fuzzing,docs-site,registry-descriptions}.yml`, `.github/codeql/codeql-config.yml`, `.clusterfuzzlite/`, `crates/taba-node/fuzz/`, `.github/actions/node-binary/action.yml`, `.github/scripts/set-version.sh`, `.github/scripts/package-connectors.sh`, `docker/hub/`, `.github/dependabot.yml`, `.releaserc.json`, `.github/actions/{registry-login,provenance}/action.yml`, `Dockerfile`, `Dockerfile.ci`, `docker-compose.dev.yml`, `docker/validate.sh`, `docker/cluster.sh`, `connectors/csharp/Directory.Build.props`, `connectors/rust/{Cargo.toml,client/Cargo.toml,cli/Cargo.toml}`, `SECURITY.md`.
+- `.github/workflows/{ci,build-server,build-connector-rust,build-connector-csharp,contract-connectors,contract-gateway,contract-gateway-broker,release,scorecard,codeql,vulnerabilities,fuzzing,docs-site,registry-descriptions}.yml`, `.github/codeql/codeql-config.yml`, `.clusterfuzzlite/`, `crates/taba-node/fuzz/`, `.github/actions/node-binary/action.yml`, `.github/actions/rust/action.yml`, `.github/rust-toolchain.toml`, `.github/scripts/set-version.sh`, `.github/scripts/package-connectors.sh`, `docker/hub/`, `.github/dependabot.yml`, `.releaserc.json`, `.github/actions/{registry-login,provenance}/action.yml`, `Dockerfile`, `Dockerfile.ci`, `docker-compose.dev.yml`, `docker/validate.sh`, `docker/cluster.sh`, `connectors/csharp/Directory.Build.props`, `connectors/rust/{Cargo.toml,client/Cargo.toml,cli/Cargo.toml}`, `SECURITY.md`.
 - Decisions: D159 to D163, D226 to D228, D269, D348, D365 ([30-decisions.md](30-decisions.md)).
 - Use cases: there are no pipeline `UC-` cases; validation is `docker/validate.sh` ([25-testing.md](25-testing.md)), run by the `validate` job.
