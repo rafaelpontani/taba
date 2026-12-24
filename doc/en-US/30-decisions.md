@@ -560,6 +560,14 @@ Native transactions, the transactional producers of Kafka and the `tx` mode of A
 | D389 | **An ended transaction says what is in it, never the contents**: `GET /transactions/{id}` has the messages received, the offsets moved and, of an aborted one, the publications that did not happen, so the item of a `reason` can be found. In the TUI, the list of transactions and the records of a stream **open still**, and follow the cluster only when it is asked for (`Space`): rows that move get in the way of scrolling. It replaces the live default of D343 | [55](55-transactions.md#one-call), [20b](20b-cli-ui.md#the-tab) |
 | D390 | **A copy that already consumed a message agrees with its ack**, and with a transaction that holds it: an ack whose commit reached one copy and was lost with its coordinator no longer keeps the next one from closing the quorum. Only the owner says that a message does not exist | [12](12-delivery.md) |
 
+## Installing and updating taba-cli (D391 to D393)
+
+| Code | Decision | Where |
+|---|---|---|
+| D391 | **The Release has `taba-cli` for Windows and macOS, and `taba-cli upgrade` replaces the program with the one of the latest final Release.** The version comes from the redirect of `/releases/latest` (no GitHub API, so no rate limit), the binary is checked against `SHA256SUMS` and runs once before taking the place of the old one; only HTTPS redirects are followed. What a `.deb` or `.rpm` installed is updated by the package of the Release; what cargo or Docker installed is left to them. The Windows binaries link the C runtime statically. Discarded: an automatic notice of a new version (the CLI would call GitHub without being asked) | [20-cli.md](20-cli.md#install-and-upgrade) |
+| D392 | **The `.deb` and `.rpm` of `taba-cli` are built and tested in CI and go to the Release.** One static binary per architecture serves every distribution; nfpm builds both from one file. There is no apt or yum repository yet, so `taba-cli upgrade` is what updates them (PRB-182). The installer uses them by default on the distributions of each family and falls back to the binary in the user's folder; it calls `dpkg` and `rpm` directly, because the packages need nothing else | [27-ci-cd.md](27-ci-cd.md) |
+| D393 | **The scripts install in the usual way of each system: the `.deb` or `.rpm` on Linux and a `.msi` on Windows**, and the program alone where that is not possible. The `.msi` is per user (no administrator, no UAC), built by WiX 5, and its `UpgradeCode` never changes; `upgrade` puts the running program aside before calling it and turns the Restart Manager off, which would close the program that asked. macOS stays with the program alone until there is a Homebrew tap (PRB-183) | [20-cli.md](20-cli.md#install-and-upgrade) |
+
 ## Forced exclusion and the cluster's topic metrics (D363, D364)
 
 | Code | Decision | Where |

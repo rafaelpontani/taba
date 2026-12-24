@@ -3,7 +3,7 @@ título: Novidades
 resumo: "O que cada versão do Taba trouxe, da mais nova para a mais antiga: as principais funcionalidades de cada lançamento em poucas linhas, com links para os documentos que as descrevem. A seção de uma versão também é o topo da sua Release no GitHub."
 tipo: referência
 status: estável
-verificado-em: 2026-12-23
+verificado-em: 2026-12-24
 fontes: [.github/scripts/release-notes.sh, .github/workflows/release.yml, .github/workflows/ci.yml, AGENTS.md]
 ---
 
@@ -15,7 +15,12 @@ Como esta página é mantida e como chega à Release: [27-ci-cd.md](27-ci-cd.md#
 
 ## Próxima versão
 
-_Nada ainda._
+### taba-cli no Windows e no macOS, sem Docker e sem Rust
+
+- **Um binário para cada sistema.** Toda versão agora tem o `taba-cli` para Windows e macOS, x64 e arm64, ao lado dos de Linux. Os instaladores o baixam e conferem o SHA256; no Windows um `.msi` o instala para o seu usuário, sem administrador, o põe no PATH e o lista em "Aplicativos instalados" ([20-cli.md](20-cli.md#instalar-e-atualizar)).
+- **Pacotes para Linux.** Cada versão tem um `.deb` e um `.rpm` do `taba-cli`, para amd64 e arm64, e o instalador os usa onde a distribuição tem um dos dois.
+- **`taba-cli upgrade`.** Um comando traz a última versão para o sistema em que você está, a confere e a executa uma vez antes de trocar a atual; se algo falhar, fica o que você tinha. `--check` só diz se há uma mais nova.
+- **`subscribe --exec` no Windows aceita aspas.** Um comando com um caminho ou argumento entre aspas agora chega ao `cmd` como você o digitou.
 
 ## v0.3.34 (2026-12-23)
 

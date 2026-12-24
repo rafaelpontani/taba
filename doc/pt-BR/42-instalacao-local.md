@@ -3,8 +3,8 @@ título: Instalar localmente (desenvolvedores)
 resumo: Rodar o Taba na sua máquina para desenvolver contra ele - um nó com Docker, o cluster de três nós com Docker Compose ou compilado do código -, mais o taba-cli, e como conferir e limpar.
 tipo: guia
 status: estável
-verificado-em: 2026-12-03 @ a5d95b8
-fontes: [docker-compose.yml, docker-compose.dev.yml, Dockerfile, scripts/install-cli.sh, connectors/examples/run.sh]
+verificado-em: 2026-12-24
+fontes: [docker-compose.yml, docker-compose.dev.yml, Dockerfile, scripts/install-cli.sh, scripts/install-cli.ps1, connectors/examples/run.sh]
 ---
 
 # Instalar localmente (desenvolvedores)
@@ -70,8 +70,10 @@ TABA_REPLICATION_FACTOR=1 TABA_STORAGE_DIR=/tmp/taba-dev/taba ./target/release/t
 O `taba-cli` gerencia tópicos, publica, consome e mostra o cluster, com uma interface de terminal em tela cheia ([20-cli.md](20-cli.md), [20b-cli-ui.md](20b-cli-ui.md)).
 
 ```bash
-# Linux, macOS, Git Bash (PowerShell: scripts/install-cli.ps1). Confere o SHA256 do binário da Release.
+# Linux, macOS, Git Bash. Confere o SHA256 do binário da Release.
 curl -fsSL https://raw.githubusercontent.com/rafaelpontani/taba/main/scripts/install-cli.sh | sh
+# Windows (PowerShell): powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/rafaelpontani/taba/main/scripts/install-cli.ps1 | iex"
+# depois, para atualizar: taba-cli upgrade
 # ou, com Rust: cargo install taba-cli
 # ou, sem instalar nada: docker run --rm -e TABA_CLI_URL=http://host.docker.internal:8080 rafaelpontani/taba-cli topic list
 
@@ -96,6 +98,6 @@ rm -rf /tmp/taba-dev                       # C
 
 ## Fontes e provas
 
-- `docker-compose.yml`, `docker-compose.dev.yml` e `Dockerfile` (caminhos A e B); `scripts/install-cli.sh` (`taba-cli`).
+- `docker-compose.yml`, `docker-compose.dev.yml` e `Dockerfile` (caminhos A e B); `scripts/install-cli.sh` e `scripts/install-cli.ps1` (`taba-cli`).
 - O caminho A é o nó que `connectors/examples/run.sh` sobe para rodar os programas dos tutoriais, e o que a seção "Develop on one node" do README usa.
 - O perfil de um nó e seus limites: [07-cluster.md](07-cluster.md#8-tamanho-do-cluster-e-o-perfil-de-um-nó); o passo a passo completo do caminho B: [02-inicio-rapido.md](02-inicio-rapido.md).

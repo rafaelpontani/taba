@@ -1829,6 +1829,7 @@ dependencies = [
 name = "taba-cli"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "ratatui",
  "rust-i18n",
  "sys-locale",

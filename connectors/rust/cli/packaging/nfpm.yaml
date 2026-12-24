@@ -1,0 +1,28 @@
+# The .deb and .rpm of taba-cli, built by scripts/package.sh with nfpm (https://nfpm.goreleaser.com). The binary is
+# static, so one package per architecture serves every distribution.
+name: taba-cli
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+release: 1
+section: utils
+priority: optional
+maintainer: rafaelpontani <rafaelpontani@users.noreply.github.com>
+description: |
+  Command line and terminal UI of Taba, the self-hosted messaging cluster
+  Topics, queues, FIFO, pub/sub and Kafka-style streams, tokens, cluster status and a full-screen interface.
+homepage: https://github.com/rafaelpontani/taba
+license: Apache-2.0
+# Only for HTTPS: the program trusts the CA certificates of the system.
+recommends:
+  - ca-certificates
+contents:
+  - src: ./taba-cli
+    dst: /usr/bin/taba-cli
+    file_info:
+      mode: 0755
+  - src: ./LICENSE
+    dst: /usr/share/doc/taba-cli/copyright
+    file_info:
+      mode: 0644

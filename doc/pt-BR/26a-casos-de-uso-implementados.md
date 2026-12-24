@@ -5050,6 +5050,7 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `connectors/rust/cli/tests/packaging.rs::the_unix_script_covers_the_four_unix_targets_with_checksums_and_a_locked_build`
   - `connectors/rust/cli/tests/packaging.rs::the_windows_script_covers_the_two_windows_targets_with_checksums_and_a_locked_build`
   - `connectors/rust/cli/tests/packaging.rs::the_scripts_do_not_try_to_cross_to_macos_from_another_system`
+  - `connectors/rust/cli/tests/packaging.rs::the_windows_binary_does_not_need_the_visual_c_runtime`
 
 ---
 
@@ -5645,6 +5646,66 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `connectors/rust/cli/src/tui/screens/topics/messages/tests.rs::a_stream_opens_on_the_newest_records_of_a_partition_newest_first_and_does_not_follow_them`
 
 ---
+
+### UC-CLI-074
+
+**Caso:** `subscribe --exec` com aspas no comando, em todo sistema  
+**Então:** o interpretador do sistema (`sh`; `cmd` no Windows) recebe o comando como foi digitado, e o código de saída volta.  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/tests/system.rs::exec_gives_the_command_to_the_shell_with_its_quotes_as_they_were_typed`
+  - `connectors/rust/cli/tests/system.rs::exec_returns_the_exit_code_of_the_command`
+
+### UC-CLI-075
+
+**Caso:** `taba-cli upgrade` ([20](20-cli.md#instalar-e-atualizar))  
+**Então:** o programa é trocado pelo binário da última versão final, ou da versão dada, para o seu sistema e arquitetura; `--check` só diz se há uma mais nova, e nada é baixado quando está em dia.  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/tests/upgrade.rs::it_replaces_the_program_with_the_latest_release_of_each_system`
+  - `connectors/rust/cli/tests/upgrade.rs::check_only_says_that_there_is_a_newer_one`
+  - `connectors/rust/cli/tests/upgrade.rs::nothing_is_downloaded_when_it_is_up_to_date_or_newer`
+  - `connectors/rust/cli/tests/upgrade.rs::a_version_can_be_chosen_and_must_exist`
+  - `connectors/rust/cli/src/commands/upgrade/tests.rs::versions_compare_as_the_releases_do`
+  - `connectors/rust/cli/src/commands/upgrade/tests.rs::each_system_gets_its_own_file`
+  - `connectors/rust/cli/src/commands/upgrade/tests.rs::the_checksum_is_the_one_of_the_exact_name`
+  - `connectors/rust/cli/tests/packaging.rs::the_release_has_the_files_that_upgrade_and_the_installers_ask_for`
+
+### UC-CLI-076
+
+**Caso:** `upgrade` com SHA256 errado, um binário que não executa, uma versão sem binário para o sistema, um redirecionamento que não é HTTPS ou sem rede  
+**Então:** termina com um erro que diz por quê, e o programa atual fica como estava, sem nada deixado na pasta.  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/tests/upgrade.rs::a_binary_that_is_not_the_published_one_or_does_not_run_changes_nothing`
+  - `connectors/rust/cli/tests/upgrade.rs::a_release_without_this_system_no_network_and_a_plain_http_redirect_are_errors`
+
+### UC-CLI-077
+
+**Caso:** `upgrade` de um programa instalado por um pacote do sistema, pelo cargo ou pelo Docker  
+**Então:** o `.deb`, `.rpm` ou `.msi` da versão é conferido e instalado pelo sistema, nunca o binário solto; para o cargo e o Docker não muda nada, diz como atualizá-lo por lá e sai com `2`, e `--check` ainda responde.  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/tests/upgrade.rs::a_program_from_a_system_package_is_updated_by_the_package_of_the_release`
+  - `connectors/rust/cli/tests/upgrade.rs::a_program_from_the_windows_installer_is_updated_by_the_msi_and_comes_back_if_it_fails`
+  - `connectors/rust/cli/tests/upgrade.rs::a_program_that_cargo_or_docker_takes_care_of_is_left_to_them`
+  - `connectors/rust/cli/tests/packaging.rs::both_images_say_that_docker_takes_care_of_the_program`
+
+### UC-CLI-078
+
+**Caso:** Os pacotes `.deb` e `.rpm`  
+**Então:** instalam o binário estático em `/usr/bin`, são conferidos no Debian e no Fedora pelo `package.sh --check` no CI, e vão para a Release.  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/tests/packaging.rs::the_linux_packages_install_the_static_binary_in_usr_bin_and_go_to_the_release`
+
+### UC-CLI-079
+
+**Caso:** O instalador do Windows (`.msi`)  
+**Então:** instala para o usuário atual sem administrador, inclui a pasta no PATH, leva tudo embora quando removido (`package.ps1 -Check` no CI) e vai para a Release.  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/tests/packaging.rs::the_windows_installer_needs_no_administrator_and_goes_to_the_release`
 
 ## ESC: Escrita: registro + commit, quórum, rollback, teto de commit
 

@@ -38,78 +38,81 @@ Every undated item, from the highest value to the lowest; on a tie, the easier o
 | 14 | D362 | MQTT 3.1.1 and 5.0 gateway | Gateways | 6 | 8 |  |
 | 15 | PRB-162 | Messages in the gateways status | Observability and API | 5 | 3 |  |
 | 16 | PRB-079 | PHP connector on Packagist | Connectors and API contract | 5 | 3 |  |
-| 17 | PRB-138 | Stream statistics of their own | Streams | 5 | 4 |  |
-| 18 | D360 | Several virtual hosts (AMQP) | Gateways | 5 | 5 |  |
-| 19 | D359 | Queue length limit (AMQP) | Gateways | 5 | 5 |  |
-| 20 | PRB-152 | Do not lead below the end of the bucket | Streams | 5 | 5 |  |
-| 21 | PRB-053 | Periodic snapshot of the journal | S3 backup | 5 | 5 |  |
-| 22 | PRB-055 | Parallel restore per topic | S3 backup | 5 | 5 |  |
-| 23 | PRB-168 | `async` form of the Rust connector | Connectors and API contract | 5 | 5 |  |
-| 24 | PRB-173 | Regression benchmark in CI | Tests, CI and security | 5 | 5 |  |
-| 25 | PRB-178 | Strict takeover for the data streams | Streams | 5 | 5 |  |
-| 26 | PRB-143 | Flexible versions and fetch sessions (Kafka) | Gateways | 5 | 6 |  |
-| 27 | PRB-180 | Transactions v2 of Kafka (KIP-890) | Gateways | 5 | 6 | PRB-143 |
-| 28 | D353 | Share groups, KIP-932 (Kafka) | Gateways | 5 | 8 | PRB-143 |
-| 29 | PRB-145 | `DescribeCluster` and `DeleteRecords` (Kafka) | Gateways | 5 | 5 | PRB-143 |
-| 30 | PRB-144 | Kafka heartbeat through any node | Gateways | 5 | 6 |  |
-| 31 | PRB-063 | FIFO deduplication on release | Cluster and delivery | 5 | 6 |  |
-| 32 | PRB-064 | Safer cold start | Cluster and delivery | 5 | 6 |  |
-| 33 | D358 | Single active consumer (AMQP) | Gateways | 5 | 7 |  |
-| 34 | PRB-083 | Calls between nodes in protobuf | Performance | 5 | 7 |  |
-| 35 | PRB-136 | A new primary leading while it copies | Streams | 5 | 7 |  |
-| 36 | PRB-112 | Volume capacity on Kubernetes | Operations and infrastructure as code | 4 | 2 |  |
-| 37 | PRB-117 | Replace the AMQPS certificate without a restart | Gateways | 4 | 3 |  |
-| 38 | PRB-121 | Calibrate the AMQP gateway ceilings | Gateways | 4 | 3 |  |
-| 39 | PRB-025 | `diskBytes` without a query per read | Performance | 4 | 3 |  |
-| 40 | PRB-066 | Separate groups that join on their own | Cluster and delivery | 4 | 3 |  |
-| 41 | PRB-050 | More `OTEL_*` variables | Observability and API | 4 | 3 |  |
-| 42 | PRB-109 | Token administration in every connector | Connectors and API contract | 4 | 3 |  |
-| 43 | PRB-167 | Conformance suite fixtures | Connectors and API contract | 4 | 3 |  |
-| 44 | PRB-081 | Safe retries on `ECONNRESET` | Connectors and API contract | 4 | 3 |  |
-| 45 | PRB-175 | Documentation checks per language in CI | Documentation | 4 | 3 |  |
-| 46 | PRB-181 | `atomic=true` on a distributor | Connectors and API contract | 4 | 3 |  |
-| 47 | PRB-155 | Stream mode in the OMB driver | Streams | 4 | 4 |  |
-| 48 | PRB-131 | Bandwidth limit for a joining node's copy | Streams | 4 | 4 |  |
-| 49 | D352 | SASL/SCRAM, OAUTHBEARER and mTLS (Kafka) | Gateways | 4 | 5 |  |
-| 50 | D349.1 | Keep the Kafka batch compressed | Gateways | 4 | 5 |  |
-| 51 | PRB-137 | Binary fetch between nodes | Streams | 4 | 5 |  |
-| 52 | PRB-151 | Reading the bucket by `Range` | Streams | 4 | 5 |  |
-| 53 | PRB-057, PRB-065 | Index of ids per segment | S3 backup | 4 | 5 |  |
-| 54 | PRB-147 | Produce to a distributor through Kafka | Gateways | 4 | 6 |  |
-| 55 | PRB-148 | Stream session for AMQP consumers | Gateways | 4 | 6 |  |
-| 56 | PRB-179 | Consistent backup of the transactions | S3 backup | 4 | 7 |  |
-| 57 | PRB-120 | AMQP deliveries as use of a volatile queue | Gateways | 3 | 2 |  |
-| 58 | PRB-071 | Each route's permission in OpenAPI | Observability and API | 3 | 2 |  |
-| 59 | D224 | Provider on the Pulumi Registry | Operations and infrastructure as code | 3 | 2 |  |
-| 60 | PRB-115 | AMQP deliveries in the rate limit | Gateways | 3 | 3 |  |
-| 61 | PRB-039 | List the ids of a block without scanning the topic | Performance | 3 | 3 |  |
-| 62 | PRB-091 | Benchmark without saturating the host | Performance | 3 | 3 |  |
-| 63 | PRB-130 | Measure a node coming back with an empty disk | Streams | 3 | 3 |  |
-| 64 | PRB-139 | Clean up streams deleted while the node was down | Streams | 3 | 3 |  |
-| 65 | PRB-101 | Invisibility renewal in PHP | Connectors and API contract | 3 | 3 |  |
-| 66 | D223 | Java SDK of the Pulumi provider | Operations and infrastructure as code | 3 | 3 |  |
-| 67 | PRB-176 | C# connector integration in CI | Tests, CI and security | 3 | 3 |  |
-| 68 | PRB-146 | Kafka commit without ending native leases | Gateways | 3 | 4 |  |
-| 69 | PRB-093 | Delayed messages counted apart | Performance | 3 | 4 |  |
-| 70 | PRB-135 | Balance of primaries with few partitions | Streams | 3 | 4 |  |
-| 71 | PRB-024 | Rates per group | Cluster and delivery | 3 | 4 |  |
-| 72 | PRB-102 | Whole-call timeout in Ruby | Connectors and API contract | 3 | 4 |  |
-| 73 | PRB-110 | Proofs of the Pulumi provider | Operations and infrastructure as code | 3 | 4 |  |
-| 74 | PRB-019 | Demote and recheck without scanning the topic | Performance | 3 | 5 |  |
-| 75 | PRB-149 | Compact in the bucket too | Streams | 3 | 5 |  |
-| 76 | PRB-054 | Recover a former primary's segments earlier | S3 backup | 3 | 5 |  |
-| 77 | PRB-080 | Python `asyncio` without threads | Connectors and API contract | 3 | 5 |  |
-| 78 | PRB-174 | Catalogue generator | Documentation | 3 | 5 |  |
-| 79 | D361 | Shovel and federation (AMQP) | Gateways | 3 | 9 |  |
-| 80 | PRB-169 | Examples in the connectors table | Connectors and API contract | 2 | 1 |  |
-| 81 | PRB-073 | Drop the `cargo audit` exception | Tests, CI and security | 2 | 1 |  |
-| 82 | PRB-125 | VitePress without `overrides` | Documentation | 2 | 1 |  |
-| 83 | PRB-157 | Start of the benchmark's measured phase | Streams | 2 | 2 |  |
-| 84 | PRB-072 | Schemas of the backup and `signals` in OpenAPI | Observability and API | 2 | 2 |  |
-| 85 | PRB-154 | Contract drivers without a fixed wait | Tests, CI and security | 2 | 2 |  |
-| 86 | PRB-124 | Use cases of the tutorials | Documentation | 2 | 2 |  |
-| 87 | PRB-061 | Remember the nodes that left by drain | Cluster and delivery | 2 | 3 |  |
-| 88 | PRB-177 | Other languages in the documentation | Documentation | 2 | 6 |  |
+| 17 | PRB-183 | `taba-cli` on winget, Scoop and Homebrew | Operations and infrastructure as code | 5 | 3 |  |
+| 18 | PRB-138 | Stream statistics of their own | Streams | 5 | 4 |  |
+| 19 | PRB-182 | apt and yum repositories of `taba-cli` | Operations and infrastructure as code | 5 | 4 |  |
+| 20 | D360 | Several virtual hosts (AMQP) | Gateways | 5 | 5 |  |
+| 21 | D359 | Queue length limit (AMQP) | Gateways | 5 | 5 |  |
+| 22 | PRB-152 | Do not lead below the end of the bucket | Streams | 5 | 5 |  |
+| 23 | PRB-053 | Periodic snapshot of the journal | S3 backup | 5 | 5 |  |
+| 24 | PRB-055 | Parallel restore per topic | S3 backup | 5 | 5 |  |
+| 25 | PRB-168 | `async` form of the Rust connector | Connectors and API contract | 5 | 5 |  |
+| 26 | PRB-173 | Regression benchmark in CI | Tests, CI and security | 5 | 5 |  |
+| 27 | PRB-178 | Strict takeover for the data streams | Streams | 5 | 5 |  |
+| 28 | PRB-143 | Flexible versions and fetch sessions (Kafka) | Gateways | 5 | 6 |  |
+| 29 | PRB-180 | Transactions v2 of Kafka (KIP-890) | Gateways | 5 | 6 | PRB-143 |
+| 30 | D353 | Share groups, KIP-932 (Kafka) | Gateways | 5 | 8 | PRB-143 |
+| 31 | PRB-145 | `DescribeCluster` and `DeleteRecords` (Kafka) | Gateways | 5 | 5 | PRB-143 |
+| 32 | PRB-144 | Kafka heartbeat through any node | Gateways | 5 | 6 |  |
+| 33 | PRB-063 | FIFO deduplication on release | Cluster and delivery | 5 | 6 |  |
+| 34 | PRB-064 | Safer cold start | Cluster and delivery | 5 | 6 |  |
+| 35 | D358 | Single active consumer (AMQP) | Gateways | 5 | 7 |  |
+| 36 | PRB-083 | Calls between nodes in protobuf | Performance | 5 | 7 |  |
+| 37 | PRB-136 | A new primary leading while it copies | Streams | 5 | 7 |  |
+| 38 | PRB-112 | Volume capacity on Kubernetes | Operations and infrastructure as code | 4 | 2 |  |
+| 39 | PRB-117 | Replace the AMQPS certificate without a restart | Gateways | 4 | 3 |  |
+| 40 | PRB-121 | Calibrate the AMQP gateway ceilings | Gateways | 4 | 3 |  |
+| 41 | PRB-025 | `diskBytes` without a query per read | Performance | 4 | 3 |  |
+| 42 | PRB-066 | Separate groups that join on their own | Cluster and delivery | 4 | 3 |  |
+| 43 | PRB-050 | More `OTEL_*` variables | Observability and API | 4 | 3 |  |
+| 44 | PRB-109 | Token administration in every connector | Connectors and API contract | 4 | 3 |  |
+| 45 | PRB-167 | Conformance suite fixtures | Connectors and API contract | 4 | 3 |  |
+| 46 | PRB-081 | Safe retries on `ECONNRESET` | Connectors and API contract | 4 | 3 |  |
+| 47 | PRB-175 | Documentation checks per language in CI | Documentation | 4 | 3 |  |
+| 48 | PRB-181 | `atomic=true` on a distributor | Connectors and API contract | 4 | 3 |  |
+| 49 | PRB-184 | Signed Windows and macOS binaries | Operations and infrastructure as code | 4 | 3 |  |
+| 50 | PRB-155 | Stream mode in the OMB driver | Streams | 4 | 4 |  |
+| 51 | PRB-131 | Bandwidth limit for a joining node's copy | Streams | 4 | 4 |  |
+| 52 | D352 | SASL/SCRAM, OAUTHBEARER and mTLS (Kafka) | Gateways | 4 | 5 |  |
+| 53 | D349.1 | Keep the Kafka batch compressed | Gateways | 4 | 5 |  |
+| 54 | PRB-137 | Binary fetch between nodes | Streams | 4 | 5 |  |
+| 55 | PRB-151 | Reading the bucket by `Range` | Streams | 4 | 5 |  |
+| 56 | PRB-057, PRB-065 | Index of ids per segment | S3 backup | 4 | 5 |  |
+| 57 | PRB-147 | Produce to a distributor through Kafka | Gateways | 4 | 6 |  |
+| 58 | PRB-148 | Stream session for AMQP consumers | Gateways | 4 | 6 |  |
+| 59 | PRB-179 | Consistent backup of the transactions | S3 backup | 4 | 7 |  |
+| 60 | PRB-120 | AMQP deliveries as use of a volatile queue | Gateways | 3 | 2 |  |
+| 61 | PRB-071 | Each route's permission in OpenAPI | Observability and API | 3 | 2 |  |
+| 62 | D224 | Provider on the Pulumi Registry | Operations and infrastructure as code | 3 | 2 |  |
+| 63 | PRB-115 | AMQP deliveries in the rate limit | Gateways | 3 | 3 |  |
+| 64 | PRB-039 | List the ids of a block without scanning the topic | Performance | 3 | 3 |  |
+| 65 | PRB-091 | Benchmark without saturating the host | Performance | 3 | 3 |  |
+| 66 | PRB-130 | Measure a node coming back with an empty disk | Streams | 3 | 3 |  |
+| 67 | PRB-139 | Clean up streams deleted while the node was down | Streams | 3 | 3 |  |
+| 68 | PRB-101 | Invisibility renewal in PHP | Connectors and API contract | 3 | 3 |  |
+| 69 | D223 | Java SDK of the Pulumi provider | Operations and infrastructure as code | 3 | 3 |  |
+| 70 | PRB-176 | C# connector integration in CI | Tests, CI and security | 3 | 3 |  |
+| 71 | PRB-146 | Kafka commit without ending native leases | Gateways | 3 | 4 |  |
+| 72 | PRB-093 | Delayed messages counted apart | Performance | 3 | 4 |  |
+| 73 | PRB-135 | Balance of primaries with few partitions | Streams | 3 | 4 |  |
+| 74 | PRB-024 | Rates per group | Cluster and delivery | 3 | 4 |  |
+| 75 | PRB-102 | Whole-call timeout in Ruby | Connectors and API contract | 3 | 4 |  |
+| 76 | PRB-110 | Proofs of the Pulumi provider | Operations and infrastructure as code | 3 | 4 |  |
+| 77 | PRB-019 | Demote and recheck without scanning the topic | Performance | 3 | 5 |  |
+| 78 | PRB-149 | Compact in the bucket too | Streams | 3 | 5 |  |
+| 79 | PRB-054 | Recover a former primary's segments earlier | S3 backup | 3 | 5 |  |
+| 80 | PRB-080 | Python `asyncio` without threads | Connectors and API contract | 3 | 5 |  |
+| 81 | PRB-174 | Catalogue generator | Documentation | 3 | 5 |  |
+| 82 | D361 | Shovel and federation (AMQP) | Gateways | 3 | 9 |  |
+| 83 | PRB-169 | Examples in the connectors table | Connectors and API contract | 2 | 1 |  |
+| 84 | PRB-073 | Drop the `cargo audit` exception | Tests, CI and security | 2 | 1 |  |
+| 85 | PRB-125 | VitePress without `overrides` | Documentation | 2 | 1 |  |
+| 86 | PRB-157 | Start of the benchmark's measured phase | Streams | 2 | 2 |  |
+| 87 | PRB-072 | Schemas of the backup and `signals` in OpenAPI | Observability and API | 2 | 2 |  |
+| 88 | PRB-154 | Contract drivers without a fixed wait | Tests, CI and security | 2 | 2 |  |
+| 89 | PRB-124 | Use cases of the tutorials | Documentation | 2 | 2 |  |
+| 90 | PRB-061 | Remember the nodes that left by drain | Cluster and delivery | 2 | 3 |  |
+| 91 | PRB-177 | Other languages in the documentation | Documentation | 2 | 6 |  |
 
 ## With a release date
 
@@ -587,11 +590,29 @@ A link to each language's example in the table of `connectors/README.md`, as C# 
 
 Validate the chart ([34-helm-chart.md](34-helm-chart.md)) on a managed Kubernetes, not only on kind: probes, stop with drain and the internal `Service` of the cluster port.
 
+#### PRB-183 — `taba-cli` on winget, Scoop and Homebrew
+
+**Difficulty:** 3/10 · **Value:** 5/10
+
+A manifest per version for each one, written by the release from `SHA256SUMS`: a pull request to `microsoft/winget-pkgs`, a Scoop bucket and a Homebrew tap. `upgrade` then also leaves to them what they installed.
+
+#### PRB-182 — apt and yum repositories of `taba-cli`
+
+**Difficulty:** 4/10 · **Value:** 5/10
+
+Publish the `.deb` and `.rpm` that each release already has ([D392](30-decisions.md)) in a signed repository, so `apt upgrade` and `dnf upgrade` update the program: a repository of its own on GitHub Pages, a GPG key for the packages, and only final versions.
+
 #### PRB-112 — Volume capacity on Kubernetes
 
 **Difficulty:** 2/10 · **Value:** 4/10
 
 A key with the volume's capacity (for example `storage.capacity`), filled by the chart from `sizeLimit`, because with `emptyDir` the node measures the machine's disk.
+
+#### PRB-184 — Signed Windows and macOS binaries
+
+**Difficulty:** 3/10 · **Value:** 4/10
+
+A publisher certificate for the Windows binary (SmartScreen) and the notarization of the macOS one (Gatekeeper), so a file downloaded by the browser opens without a warning.
 
 #### PRB-110 — Proofs of the Pulumi provider
 

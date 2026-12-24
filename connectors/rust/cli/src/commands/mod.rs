@@ -11,6 +11,7 @@ mod token;
 mod topic;
 mod transaction;
 mod tui;
+mod upgrade;
 
 /// The program's version and that of the API contract it implements.
 /// The commit comes from `TABA_GIT_SHA`, injected by the pipeline build; a local build has none.
@@ -35,6 +36,7 @@ pub fn table() -> Vec<Command> {
     all.extend(ops::commands());
     all.extend(profile::commands());
     all.extend(tui::commands());
+    all.extend(upgrade::commands());
     all
 }
 

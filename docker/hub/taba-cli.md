@@ -14,7 +14,7 @@ docker run --rm -e TABA_CLI_URL=http://host.docker.internal:8080 rafaelpontani/t
 docker run --rm -it -e TABA_CLI_URL=http://host.docker.internal:8080 -e TABA_CLI_TOKEN=<token> rafaelpontani/taba-cli tui
 ```
 
-The same binary is on crates.io (`cargo install taba-cli`) and in the GitHub Releases.
+The same binary is on crates.io (`cargo install taba-cli`) and in the GitHub Releases, for Linux, macOS and Windows ([install](https://github.com/rafaelpontani/taba/blob/main/doc/en-US/20-cli.md#install-and-upgrade)).
 
 - Command line: https://github.com/rafaelpontani/taba/blob/main/doc/en-US/20-cli.md
 - Terminal UI: https://github.com/rafaelpontani/taba/blob/main/doc/en-US/20b-cli-ui.md

@@ -33,4 +33,6 @@ FROM base AS taba-cli
 ARG TARGETARCH
 COPY dist/taba-cli-${TARGETARCH} /usr/local/bin/taba-cli
 USER taba
+# `taba-cli upgrade` answers with `docker pull` here.
+ENV TABA_CLI_INSTALL=docker
 ENTRYPOINT ["taba-cli"]
