@@ -17,6 +17,13 @@ Como esta página é mantida e como chega à Release: [27-ci-cd.md](27-ci-cd.md#
 
 _Nada ainda._
 
+## v0.3.36 (2026-12-24)
+
+### Dependências em dia
+
+- **Imagens no Alpine 3.25.1.** As imagens do nó e do `taba-cli` partem da base atual do Alpine, ainda fixada por digest.
+- **Bibliotecas do nó atualizadas.** O SDK da AWS que grava o backup em S3, o gRPC da exportação de telemetria e as bibliotecas de tracing estão nas versões compatíveis mais recentes. Nada muda nas APIs, na configuração ou no disco: atualizar é só trocar a versão.
+
 ## v0.3.35 (2026-12-24)
 
 ### taba-cli no Windows e no macOS, sem Docker e sem Rust
