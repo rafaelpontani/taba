@@ -1,0 +1,4 @@
+# The Rust version of every workflow, read by the action .github/actions/rust and updated by Dependabot (doc 27, D394).
+# It is here and not at the root so that rustup does not see it: a local build uses the toolchain of the developer.
+[toolchain]
+channel = "1.101.0"

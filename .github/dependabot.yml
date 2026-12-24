@@ -5,6 +5,8 @@
 #   live in the local actions (.github/actions/*). One grouped PR updates every occurrence at once.
 # - Base image: the alpine digest lives only in Dockerfile.ci. Its update comes as `fix`, which produces a new
 #   version (rc on `release`): the published image gets the base's security fixes without waiting for a feature.
+# - Rust of the workflows: .github/rust-toolchain.toml. A new Rust comes in a PR of its own, so a lint it adds fails
+#   there and not in a release.
 # - Dependencies: `chore`, which produces no version by itself.
 # - cooldown: a version is only proposed 7 days after it is published (a compromised release is usually pulled
 #   before that).
@@ -18,6 +20,13 @@ updates:
     commit-message: { prefix: ci }
     groups:
       actions: { patterns: ["*"] }
+
+  - package-ecosystem: rust-toolchain
+    directory: /.github
+    target-branch: release
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: ci }
 
   - package-ecosystem: docker
     directories: ["/", "/connectors/rust/cli"]
