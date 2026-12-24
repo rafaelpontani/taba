@@ -3,8 +3,8 @@ título: Linhas de comando (`taba` e `taba-cli`)
 resumo: As duas CLIs do projeto — o `taba` (sobe o nó e cria segredos) e o `taba-cli` (cliente — tópicos, mensagens, tokens, saúde, drain; perfis, saída, códigos de saída, TUI, imagem e build).
 tipo: referência
 status: estável
-verificado-em: 2026-12-23
-fontes: [crates/taba-node/src/cli/mod.rs, crates/taba-node/src/main.rs, crates/taba-node/src/secrets, connectors/rust/cli/src, connectors/rust/cli/Dockerfile, connectors/rust/cli/scripts]
+verificado-em: 2026-12-24
+fontes: [crates/taba-node/src/cli/mod.rs, crates/taba-node/src/main.rs, crates/taba-node/src/secrets, connectors/rust/cli/src, connectors/rust/cli/Dockerfile, connectors/rust/cli/scripts, connectors/rust/cli/packaging, scripts/install-cli.sh, scripts/install-cli.ps1]
 ---
 
 # Linhas de comando
@@ -92,7 +92,7 @@ Não existem `--url` nem `--token` nos comandos: a conexão se escolhe pelo **pe
 |---|---|---|
 | `publish <tópico> [corpo]` | `POST …/messages` | O corpo vem de **um** destes: o argumento, `--file`, `--stdin`. `--content-type`, atalhos `--json`/`--text`, `--group-id`, `--deduplication-id`, `--id-only`, `--count n` (repete a publicação n vezes: teste leve de carga). **Não valida o corpo** (o servidor responde `validation.invalid-body`). Depois de `502`/`504` fora da FIFO **não repete sozinho**. Num stream, `--group-id` é a chave, e `--partition p`, `--header k=v` (repetível) e `--acks quorum\|leader\|none` vão com o registro (`--deduplication-id` com eles é erro de uso) |
 | `consume <tópico>` | `GET …/messages` | `--max`, `--visibility`, `--wait` (até 20), `--auto-create` (+ `--persistent`, `--idle-timeout`, `--fifo`, `--tag`; só valem com `--auto-create`), `--ack` (confirma cada mensagem logo depois de imprimi-la), `--exit-empty` (código `6` se vazia). Com `-o raw`, só o `body`, um por linha. Num stream: `--partition p` com `--offset o` ou `--from earliest\|latest\|<instante>` lê uma partição e não move nada; `--consumer-group g --consumer-id c` (com `--auto-offset-reset`, `--auto-commit`) lê como membro de um grupo, e `--ack` confirma o último registro de cada partição |
-| `subscribe <tópico>` | `GET` em laço + `DELETE` | Long polling contínuo (`--wait`, padrão 20), uma mensagem por vez (`--max`, padrão 1). `--exec <comando>` roda o comando com o corpo na entrada padrão e **confirma só se sair com `0`**. Ack que chega tarde (`409`/`404`) é ignorado. `--limit n`; `Ctrl+C` encerra |
+| `subscribe <tópico>` | `GET` em laço + `DELETE` | Long polling contínuo (`--wait`, padrão 20), uma mensagem por vez (`--max`, padrão 1). `--exec <comando>` roda o comando (por `sh -c`; no Windows, `cmd /C`) com o corpo na entrada padrão e **confirma só se sair com `0`**. Ack que chega tarde (`409`/`404`) é ignorado. `--limit n`; `Ctrl+C` encerra |
 | `ack <tópico> <id>` | `DELETE` | `--receipt <receiptToken>` (obrigatório) |
 | `visibility <tópico> <id>` | `PUT …/visibility` | `--receipt` e `--seconds` (obrigatórios; `0` devolve na hora) |
 
@@ -122,6 +122,8 @@ O `receiptToken` muda a cada entrega e vem no `Message`: por isso `consume` **se
 > **A CLI nunca chama a API de operação** (`operations.port`, as sondas `/health/*`, `/node/drain`): essa porta é dos coletores e do orquestrador **dentro** da infraestrutura, e o `taba-cli` está sempre fora dela. Não há comandos `health` nem campo `ops-url`; um `config.yml` escrito por uma versão anterior continua carregando (o campo é ignorado e some na próxima gravação). O que muda para a pessoa: `health cluster` virou `cluster status`, `health live|ready` não têm substituto (são sondas), `drain …` agora nomeia o nó com `--node`, e `metrics` e `stats` pedem token.
 
 **Locais** (não chamam o servidor): `version`, `config show` (a configuração efetiva e **de onde veio cada valor**, sem o token), `profile …`, `help [comando]`.
+
+**Atualização** (chama o GitHub, não o servidor): `upgrade [versão] [--check]` ([abaixo](#instalar-e-atualizar)).
 
 **Interface em tela cheia** (o guia de uso está em [20b](20b-cli-ui.md)):
 
@@ -249,10 +251,39 @@ taba-cli cluster status -o table
 taba-cli drain status --node 01a1…
 ```
 
+### Instalar e atualizar
+
+Toda versão tem o binário de cada sistema, x64 e arm64: `taba-cli-<versão>-<alvo>`, em que o alvo é `…-pc-windows-msvc.exe`, `…-apple-darwin` ou `…-unknown-linux-musl`.
+
+| Sistema | Instalador | Para onde vai |
+|---|---|---|
+| Linux, macOS, Git Bash | `curl -fsSL https://raw.githubusercontent.com/rafaelpontani/taba/main/scripts/install-cli.sh \| sh` | `/usr/bin`, pelo `.deb` ou `.rpm`, onde a distribuição tem um deles; senão `~/.local/bin` (ou `TABA_CLI_DIR`) |
+| Windows (PowerShell) | `powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/rafaelpontani/taba/main/scripts/install-cli.ps1 \| iex"` | `%LOCALAPPDATA%\Programs\Taba`, pelo `.msi`, que a inclui no PATH do usuário; com `TABA_CLI_DIR`, só o programa, nessa pasta |
+
+No Windows o instalador é um `.msi` (x64 e arm64) para o usuário atual: não pede administrador, aparece em "Aplicativos instalados" e é removido por lá. Também pode ser baixado da versão e aberto. O Git Bash o usa também.
+
+Os dois scripts conferem o SHA256 contra o `SHA256SUMS` da versão. `TABA_CLI_VERSION` escolhe a versão; uma versão sem binário para o sistema (macOS e Windows até a v0.3.34) recorre ao `cargo install` ou, sem cargo, a um `taba-cli` que executa a imagem Docker.
+
+No Debian, Ubuntu, Fedora, RHEL, openSUSE e nas distribuições derivadas, o instalador usa o `.deb` ou o `.rpm` da versão (amd64 e arm64), que põe o programa em `/usr/bin`. Ele precisa de root ou de `sudo`, que pode pedir a senha. Em qualquer outra distribuição, sem root nem `sudo`, ou se o sistema recusar o pacote, ele põe o binário em `~/.local/bin`; `TABA_CLI_PACKAGE=0` ou `TABA_CLI_DIR` pedem o binário. À mão, o pacote é `sudo dpkg -i taba-cli_<versão>_amd64.deb` ou `sudo rpm -U taba-cli-<versão>-1.x86_64.rpm`. Ainda não há repositório apt nem yum, então `apt upgrade` e `dnf upgrade` não veem uma versão nova: o `taba-cli upgrade` vê.
+
+```bash
+taba-cli upgrade            # the latest final release
+taba-cli upgrade --check    # only says if there is a newer one
+taba-cli upgrade 0.3.35     # that version (also an older one, or a candidate X.Y.Z-rc.N)
+```
+
+O `upgrade` descobre a última versão final no GitHub, baixa o binário deste sistema e arquitetura, confere o SHA256, executa-o uma vez (`--version`) e só então o coloca no lugar do atual. Se algo falhar, o atual fica. Sem versão, ele nunca volta para trás. No Windows o programa em execução não pode ser apagado, então fica de lado como `taba-cli.exe.old-<n>` até a próxima atualização. Códigos de saída: `1` a versão não existe ou não tem binário para o sistema, `2` outra ferramenta cuida do programa, `3` GitHub fora de alcance, `5` SHA256 errado ou sem permissão de gravar na pasta.
+
+Um programa que veio do `.deb` ou do `.rpm` é atualizado pelo pacote da nova versão, instalado com `dpkg` ou `rpm` (por `sudo` quando não é root), e um que veio do `.msi`, pelo novo `.msi`. O que o cargo ou o Docker instalou é atualizado por eles, e o `upgrade` diz como: `cargo install` e `docker pull`.
+
+**Limites:** o `upgrade` não passa por um proxy HTTP (`HTTPS_PROXY`), como o resto do `taba-cli`: atrás de um, use o instalador. O `SHA256SUMS` vem da mesma versão que o binário; para conferir quem o construiu, use `gh attestation verify` ([27](27-ci-cd.md)). Os binários de Windows e macOS não são assinados com um certificado de editor, então um arquivo baixado pelo **navegador** pode ser barrado pelo SmartScreen ou pelo Gatekeeper; os instaladores e o `upgrade` não marcam o arquivo como vindo da internet.
+
 ### Imagem Docker e binários
 
 - **Imagem** (`connectors/rust/cli/Dockerfile`): mínima, **Alpine**, só com o binário `taba-cli` (estático, musl), usuário sem privilégios, `ENTRYPOINT` = `taba-cli`. Duas etapas; `docker buildx build --platform linux/amd64,linux/arm64`. No Compose da raiz é o serviço `taba-cli` sob o *profile* `tools`, já apontado para os nós (`TABA_CLI_URL`, `TABA_CLI_TOKEN_FILE`).
-- **Binários** (`scripts/build.sh` e `build.ps1`): seis alvos — Windows (x64, arm64), Linux estático musl (x64, arm64) e macOS (x64, arm64). Sem argumento, constrói para a máquina; `--target <alvo>` e `--all` (os que a máquina consegue). Saída em `connectors/rust/cli/dist/<alvo>/` com `SHA256SUMS`; `--locked`, sem símbolos, otimizado para tamanho. Cruzar para macOS a partir de outro sistema não é suportado pelos scripts (a matriz do CI usa um *runner* de cada).
+- **Binários** (`scripts/build.sh` e `build.ps1`): seis alvos — Windows (x64, arm64), Linux estático musl (x64, arm64) e macOS (x64, arm64). Sem argumento, constrói para a máquina; `--target <alvo>` e `--all` (os que a máquina consegue). Saída em `connectors/rust/cli/dist/<alvo>/` com `SHA256SUMS`; `--locked`, sem símbolos, otimizado para tamanho. Cruzar para macOS a partir de outro sistema não é suportado pelos scripts (a matriz do CI usa um *runner* de cada). Os de Windows não precisam do runtime do Visual C++ (`+crt-static`).
+- **Pacotes** (`scripts/package.sh <versão> <amd64|arm64> <binário> <pasta>`): um `.deb` e um `.rpm` com o binário estático em `/usr/bin`, construídos pelo nfpm no Docker (`packaging/nfpm.yaml`); `package.sh --check <pasta>` os instala, executa e remove no Debian e no Fedora. Estão em toda versão ([27](27-ci-cd.md)).
+- **Instalador do Windows** (`scripts/package.ps1 -Version <versão> -Arch <x64|arm64> -Binary <exe> -Out <pasta>`): um `.msi` construído pelo WiX 5 (`packaging/taba-cli.wxs`; precisa do SDK do .NET); `package.ps1 -Check` o instala, executa e remove. Um `.msi` não tem `-rc.N`: uma candidata mostra o número da sua final.
 - **Compilar localmente:** `cd connectors/rust && cargo build -p taba-cli`.
 
 > **No Windows com Git Bash:** comandos como `docker compose run … --entrypoint cat taba-cli /secrets/root-token` têm o caminho convertido; use `MSYS_NO_PATHCONV=1`.
@@ -261,5 +292,5 @@ taba-cli drain status --node 01a1…
 
 - **`taba`:** `crates/taba-node/src/cli/mod.rs` (`USAGE` e `parse`), `main.rs`, `secrets/`.
 - **`taba-cli`:** `connectors/rust/cli/src/{args,commands,profile,settings,output,tui,yaml}` (a interface em tela cheia está em `tui/`, com os catálogos de idioma em `connectors/rust/cli/locales/`); a lista de comandos e as opções foram conferidas contra `taba-cli --help` e `taba-cli <comando> --help` do binário compilado.
-- Casos de uso: UC-CLI (39 casos, nível `K`), UC-SEG; veja [26a](26a-casos-de-uso-implementados.md). Testes: `connectors/rust/cli/src/**/tests.rs`, `connectors/rust/cli/tests/commands.rs` e `packaging.rs`.
+- Casos de uso: UC-CLI (nível `K`), UC-SEG; veja [26a](26a-casos-de-uso-implementados.md). Testes: `connectors/rust/cli/src/**/tests.rs`, `connectors/rust/cli/tests/commands.rs`, `upgrade.rs`, `system.rs` e `packaging.rs`.
 - Histórico: `19b-cli.md`.

@@ -48,4 +48,6 @@ RUN apk add --no-cache ca-certificates \
 COPY --from=build /taba-cli /usr/local/bin/taba-cli
 # Sem privilégios: o programa só fala com a API.
 USER taba
+# `taba-cli upgrade` answers with `docker pull` here.
+ENV TABA_CLI_INSTALL=docker
 ENTRYPOINT ["taba-cli"]

@@ -3,7 +3,9 @@
 //! so the tests can swap in a fake one.
 
 use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
 
+use taba_client::http::Response;
 use taba_client::{Client, Config, Error as ApiError};
 
 use crate::args::{self, Opt, Parsed};
@@ -65,6 +67,15 @@ impl From<String> for CliError {
     }
 }
 
+/// The package formats of the Release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Package {
+    Deb,
+    Rpm,
+    /// The Windows installer.
+    Msi,
+}
+
 /// What the program asks of the system.
 pub trait Platform {
     fn env(&self, name: &str) -> Option<String>;
@@ -78,6 +89,16 @@ pub trait Platform {
     fn exec(&self, command: &str, stdin: &[u8]) -> io::Result<i32>;
     /// The terminal in raw mode for the interactive screen, if there is one.
     fn terminal(&self) -> Option<Box<dyn Terminal>>;
+    /// One `GET` of an address outside the cluster, without following redirects (`upgrade`).
+    fn fetch(&self, url: &str) -> Result<Response, String>;
+    /// Where this program is on disk.
+    fn current_exe(&self) -> io::Result<PathBuf>;
+    /// What the `taba-cli` binary at `path` answers to `--version`.
+    fn version_of(&self, path: &Path) -> io::Result<String>;
+    /// The kind of system package `exe` came from, if it came from one.
+    fn package_of(&self, exe: &Path) -> Option<Package>;
+    /// Installs the package file with its output on the terminal; on Linux as root, by `sudo` when needed.
+    fn install_package(&self, kind: Package, file: &Path) -> io::Result<()>;
 }
 
 /// The global options read from the command line.

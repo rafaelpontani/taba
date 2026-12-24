@@ -4,11 +4,18 @@
 //! user and the `ENTRYPOINT` on the program. The real build is checked by hand and in CI.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn cli_file(relative: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative);
-    fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    read(&path)
+}
+
+/// With LF line ends, whatever git gave the working copy (Windows with "core.autocrlf").
+fn read(path: &Path) -> String {
+    fs::read_to_string(path)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        .replace("\r\n", "\n")
 }
 
 const TARGETS: [&str; 6] = [
@@ -126,7 +133,7 @@ fn repo_file(relative: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
         .join(relative);
-    fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    read(&path)
 }
 
 /// UC: UC-CLI-020
@@ -233,4 +240,88 @@ fn the_node_image_runs_the_taba_binary_without_privileges() {
     assert!(docker.contains("cargo build --release --locked -p taba-node"));
     assert!(docker.contains("\nUSER taba\n") && docker.contains("ENTRYPOINT [\"taba\"]"));
     assert!(docker.contains("FROM alpine:3"));
+}
+
+/// UC: UC-CLI-021
+#[test]
+fn the_windows_binary_does_not_need_the_visual_c_runtime() {
+    let workflow = repo_file(".github/workflows/build-connector-rust.yml");
+    assert!(cli_file("scripts/build.ps1").contains("+crt-static"));
+    for target in &TARGETS[..2] {
+        let entry = workflow
+            .split(&format!("target: {target}"))
+            .nth(1)
+            .unwrap_or_else(|| panic!("the workflow does not build {target}"));
+        let entry = entry.split("- target:").next().unwrap_or_default();
+        assert!(entry.contains("+crt-static"), "{target}");
+    }
+}
+
+/// UC: UC-CLI-075
+#[test]
+fn the_release_has_the_files_that_upgrade_and_the_installers_ask_for() {
+    let release = repo_file(".github/workflows/release.yml");
+    for target in &TARGETS[2..4] {
+        assert!(
+            release.contains(&format!("release/taba-cli-$VERSION-{target}\"")),
+            "{target}"
+        );
+    }
+    assert!(release.contains("release/taba-cli-$VERSION-$file\""));
+    for file in [
+        "x86_64-pc-windows-msvc.exe",
+        "aarch64-pc-windows-msvc.exe",
+        "x86_64-apple-darwin",
+        "aarch64-apple-darwin",
+    ] {
+        assert!(release.contains(file), "{file}");
+    }
+    assert!(repo_file("scripts/install-cli.sh").contains("\"taba-cli-$version-$target$exe\""));
+    assert!(repo_file("scripts/install-cli.ps1")
+        .contains("\"taba-cli-$release-$arch-pc-windows-msvc.exe\""));
+}
+
+/// UC: UC-CLI-079
+#[test]
+fn the_windows_installer_needs_no_administrator_and_goes_to_the_release() {
+    let wxs = cli_file("packaging/taba-cli.wxs");
+    assert!(wxs.contains("Scope=\"perUser\""));
+    assert!(
+        wxs.contains("UpgradeCode=\"6D1C0B52-52C0-4B0E-9C0A-7E0C5B1F3A64\""),
+        "with another code a new version would be installed next to the old one"
+    );
+    assert!(wxs.contains("Name=\"PATH\"") && wxs.contains("taba-cli.exe.old-*"));
+    assert!(cli_file("scripts/package.ps1").contains("taba-cli-$Version-$Arch.msi"));
+    let workflow = repo_file(".github/workflows/build-connector-rust.yml");
+    assert!(workflow.contains("package.ps1 -Check"));
+    let release = repo_file(".github/workflows/release.yml");
+    assert!(release.contains("name: cli-installers"));
+    assert!(release.contains("cp assets/cli-installers/*.msi release/"));
+}
+
+/// UC: UC-CLI-077
+#[test]
+fn both_images_say_that_docker_takes_care_of_the_program() {
+    for text in [cli_file("Dockerfile"), repo_file("Dockerfile.ci")] {
+        assert!(text.contains("\nENV TABA_CLI_INSTALL=docker\n"));
+    }
+}
+
+/// UC: UC-CLI-078
+#[test]
+fn the_linux_packages_install_the_static_binary_in_usr_bin_and_go_to_the_release() {
+    let nfpm = cli_file("packaging/nfpm.yaml");
+    assert!(nfpm.contains("dst: /usr/bin/taba-cli") && nfpm.contains("mode: 0755"));
+    let script = cli_file("scripts/package.sh");
+    assert!(script.contains(".deb") && script.contains(".rpm"));
+    assert_eq!(
+        script.matches("@sha256:").count(),
+        3,
+        "nfpm, Debian and Fedora are pinned"
+    );
+    let workflow = repo_file(".github/workflows/build-connector-rust.yml");
+    assert!(workflow.contains("package.sh --check"));
+    let release = repo_file(".github/workflows/release.yml");
+    assert!(release.contains("name: cli-packages"));
+    assert!(release.contains("cp assets/cli-packages/*.deb assets/cli-packages/*.rpm release/"));
 }
