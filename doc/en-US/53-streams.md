@@ -3,7 +3,7 @@ title: Stream topics
 summary: "The stream topic type: a partitioned, replicated log in the style of Kafka, next to queues and distributors. Partitions and the murmur2 partitioner, the RecordBatch v2 format on disk, publication (one record, items, batch bytes) with acks and idempotent producers, reading by partition and offset, consumer groups with partition leases and cumulative acks, replication by fetch, the quorum and the confirmed end, the takeover of a new primary, the drain, restarts, retention, metrics and what is not done yet."
 type: guide
 status: partial
-verified-on: 2026-12-23
+verified-on: 2026-12-24
 sources: [crates/taba-node/src/storage/log/mod.rs, crates/taba-node/src/storage/log/batch.rs, crates/taba-node/src/storage/log/segment.rs, crates/taba-node/src/engine/log/mod.rs, crates/taba-node/src/engine/log/calls.rs, crates/taba-node/src/engine/log/consume.rs, crates/taba-node/src/engine/log/fetcher.rs, crates/taba-node/src/engine/log/takeover.rs, crates/taba-node/src/engine/log/groups.rs, crates/taba-node/src/storage/log/producers.rs, crates/taba-node/src/engine/log/internal.rs, crates/taba-node/src/engine/log/transactional.rs, crates/taba-node/src/engine/log/murmur.rs, crates/taba-node/src/engine/log/tier.rs, crates/taba-node/src/storage/log/compact.rs, crates/taba-node/src/cluster/backup/streams.rs, crates/taba-node/tests/backup.rs, crates/taba-node/src/cluster/streams/mod.rs, crates/taba-node/src/http/streams/mod.rs, crates/taba-node/src/http/streams/groups.rs, crates/taba-node/tests/stream_topic.rs, crates/taba-node/tests/stream_cluster.rs, crates/taba-node/src/http/topics/mod.rs, connectors/rust/client/src/client/stream/mod.rs, connectors/csharp/Taba.Client/TabaClient.Streams.cs, connectors/terraform/internal/provider/stream_resource.go]
 ---
 
@@ -140,6 +140,7 @@ On the node that leads each partition: `taba.stream.partition.end`, `taba.stream
 - The Java, Node.js, Python, Go (records), PHP and Ruby connectors have no stream operations yet.
 - The TUI reads a stream only with plain reads, never as a consumer group: it shows a group only as a reference (D345, PRB-160).
 - A heavily used key concentrates the load on one partition and one node, as in Kafka.
+- A node that restarts and leads a partition again answers `endOffset` 0 in `GET /topics/{topic}/partitions` until a replica fetches from it: the records are in its log, but it only counts them as confirmed when the quorum says so again. Read it again before taking a stream as empty right after a restart. In that moment `DELETE` with `?ifEmpty=true` can remove a stream that has records ([KI-056](36a-known-issues.md#ki-056-a-stream-with-records-removed-by-ifempty-right-after-its-primary-restarted)).
 - With `acks=leader` or `none`, a record already answered is lost if the primary goes down before a replica fetches it; no consumer has read it, because only committed records are read.
 - The operating system's page cache, through which the segments are read, is outside `memory.limit` ([38-benchmarks.md](38-benchmarks.md)).
 - The open tasks (PRB-130 to PRB-139, PRB-149 to PRB-152, PRB-155 to PRB-157) are in the [roadmap](32-roadmap.md).

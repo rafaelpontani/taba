@@ -3,7 +3,7 @@ title: "Known issues: fixed"
 summary: "The intermittent tests and known issues already fixed, kept as history and for when one comes back: each with its cause, fix, verification and the history of occurrences and attempts. The open ones are in 36a."
 type: reference
 status: partial
-verified-on: 2026-12-22 @ 49d33c9
+verified-on: 2026-12-24 @ 9a59c78
 sources: [connectors/gateway-contract-broker/drivers/kafka/node/driver.js, crates/taba-node/tests/volatile_cluster.rs, connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
@@ -15,6 +15,7 @@ This file holds the sections of the issues already **fixed**, as history and for
 
 | Code | Issue | Status | Found on | Fixed on |
 |---|---|---|---|---|
+| KI-055 | [The confirmed end of a stream read before a restarted primary knew it](#ki-055-the-confirmed-end-of-a-stream-read-before-a-restarted-primary-knew-it) | Fixed | 2026-12-24 | 2026-12-24 |
 | KI-053 | [Transaction tests that failed under load, and an ack that never closed the quorum](#ki-053-transaction-tests-that-failed-under-load-and-an-ack-that-never-closed-the-quorum) | Fixed | 2026-12-23 | 2026-12-23 |
 | KI-052 | [Stream tests that failed when the machine stopped for half a second](#ki-052-stream-tests-that-failed-when-the-machine-stopped-for-half-a-second) | Fixed | 2026-12-23 | 2026-12-23 |
 | KI-051 | [A topic creation of the Node driver that fails before the broker has the metadata](#ki-051-a-topic-creation-of-the-node-driver-that-fails-before-the-broker-has-the-metadata) | Fixed | 2026-12-22 | 2026-12-22 |
@@ -61,6 +62,22 @@ This file holds the sections of the issues already **fixed**, as history and for
 | KI-003 | [Rejoining after a symmetric partition](#ki-003-rejoining-after-a-symmetric-partition) | Fixed | 2026-10-19 | 2026-10-20 |
 | KI-002 | [A healthy channel that does not come back](#ki-002-a-healthy-channel-that-does-not-come-back) | Fixed | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Lock-order inversion when choosing replicas](#ki-001-lock-order-inversion-when-choosing-replicas) | Fixed | 2026-10-18 | 2026-10-18 |
+
+## KI-055: The confirmed end of a stream read before a restarted primary knew it
+
+**Status:** Fixed · **Found on:** 2026-12-24 · **Fixed on:** 2026-12-24
+
+- **Test:** `transactions_cluster.rs` › `a_process_that_restarts_with_its_disk_joins_while_the_transactions_are_in_use` (UC-TRX-012).
+- **Symptom:** `one record`, `left: Number(0)`, `right: 1`: the `endOffset` of the stream was 0 after the transaction that wrote its record had answered `committed`.
+- **Cause:** a log that is opened again only counts as confirmed once the quorum says so, so a node that restarts and leads the partition answers `endOffset` 0 until a replica fetches from it. The record is in its log and is not lost. The test read `GET /topics/{topic}/partitions` once and took the first `200`.
+- **Fix (2026-12-24, in the test):** `applied_once` waits until something is confirmed and then checks that it is one record. The behaviour of the server stays as it is and is written in the [limits of the streams](53-streams.md#limits-and-what-is-not-done-yet).
+- **Verification:** with the fetches to the restarted node held for 3 s (a temporary change of the test), the reading of before fails with the same message in 5 of the 6 runs in which that node led the partition, and in none of the 14 in which another one did; the new reading passes in the 20 runs, 11 of them with that node leading. Without the hold, 24 runs of the whole file, 4 at a time: no failure.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-24 | Failed once in the `Server (build and tests, arm64)` job of the pull request #245 (`cf6c174`); the same commit passed in the same job of the candidate v0.3.36-rc.1 and when repeated. Cause found in the code, reproduced and fixed as above. |
 
 ## KI-053: Transaction tests that failed under load, and an ack that never closed the quorum
 
