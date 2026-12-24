@@ -86,7 +86,7 @@ impl Metrics {
 /// Events per second between two readings of a counter. A counter that went down means the node restarted:
 /// there is no rate for that interval (never a negative one).
 pub fn rate(previous: f64, now: f64, seconds: f64) -> Option<f64> {
-    (seconds > 0.0 && now >= previous).then(|| (now - previous) / seconds)
+    (seconds > 0.0 && now >= previous).then_some((now - previous) / seconds)
 }
 
 fn parse_sample(line: &str) -> Option<Sample> {
