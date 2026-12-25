@@ -3,7 +3,7 @@ título: Problemas conhecidos
 resumo: "Índice dos problemas conhecidos: os abertos numa tabela, onde estão os abertos (36a) e os corrigidos (36f), e o padrão que toda seção segue."
 tipo: referência
 status: parcial
-verificado-em: 2026-12-24 @ 9a59c78
+verificado-em: 2026-12-25 @ d7dd5c6
 fontes: [AGENTS.md, docker/hang-hunt.sh, crates/taba-node/tests/common/cluster.rs]
 ---
 
@@ -32,7 +32,6 @@ Uma seção **nunca é apagada**; ela muda de arquivo, e a linha dela vai junto 
 
 | Código | Problema | Status | Achado em |
 |---|---|---|---|
-| KI-056 | [Um stream com registros apagado pelo ifEmpty logo depois de o primário reiniciar](36a-problemas-conhecidos.md#ki-056-um-stream-com-registros-apagado-pelo-ifempty-logo-depois-de-o-primário-reiniciar) | Aberto | 2026-12-24 |
 | KI-054 | [Uma exclusão que não termina numa caça sobrecarregada](36a-problemas-conhecidos.md#ki-054-uma-exclusão-que-não-termina-numa-caça-sobrecarregada) | Aberto | 2026-12-24 |
 | KI-050 | [Um teste de cluster que escolhe uma porta e a perde para outro teste](36a-problemas-conhecidos.md#ki-050-um-teste-de-cluster-que-escolhe-uma-porta-e-a-perde-para-outro-teste) | Aberto | 2026-12-15 |
 | KI-048 | [Uma cópia que não fica sabendo de uma entrega numa fila comum](36a-problemas-conhecidos.md#ki-048-uma-cópia-que-não-fica-sabendo-de-uma-entrega-numa-fila-comum) | Aberto | 2026-12-05 |

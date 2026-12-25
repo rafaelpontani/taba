@@ -3,7 +3,7 @@ título: "Problemas conhecidos: corrigidos"
 resumo: "Os testes intermitentes e problemas conhecidos já corrigidos, guardados como histórico e para quando um voltar: cada um com causa, correção, verificação e o histórico de ocorrências e tentativas. Os abertos estão no 36a."
 tipo: referência
 status: parcial
-verificado-em: 2026-12-24 @ 9a59c78
+verificado-em: 2026-12-25 @ d7dd5c6
 fontes: [connectors/gateway-contract-broker/drivers/kafka/node/driver.js, crates/taba-node/tests/volatile_cluster.rs, connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
@@ -15,6 +15,7 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 
 | Código | Problema | Status | Achado em | Corrigido em |
 |---|---|---|---|---|
+| KI-056 | [Um stream com registros apagado pelo ifEmpty logo depois de o primário reiniciar](#ki-056-um-stream-com-registros-apagado-pelo-ifempty-logo-depois-de-o-primário-reiniciar) | Corrigido | 2026-12-24 | 2026-12-25 |
 | KI-055 | [O fim confirmado de um stream lido antes de um primário reiniciado o saber](#ki-055-o-fim-confirmado-de-um-stream-lido-antes-de-um-primário-reiniciado-o-saber) | Corrigido | 2026-12-24 | 2026-12-24 |
 | KI-053 | [Testes de transação que falhavam sob carga, e um ack que nunca fechava o quórum](#ki-053-testes-de-transação-que-falhavam-sob-carga-e-um-ack-que-nunca-fechava-o-quórum) | Corrigido | 2026-12-23 | 2026-12-23 |
 | KI-052 | [Testes de stream que falhavam quando a máquina parava por meio segundo](#ki-052-testes-de-stream-que-falhavam-quando-a-máquina-parava-por-meio-segundo) | Corrigido | 2026-12-23 | 2026-12-23 |
@@ -62,6 +63,23 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | KI-003 | [Reingresso depois de uma partição simétrica](#ki-003-reingresso-depois-de-uma-partição-simétrica) | Corrigido | 2026-10-19 | 2026-10-20 |
 | KI-002 | [Canal saudável que não volta](#ki-002-canal-saudável-que-não-volta) | Corrigido | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Inversão de ordem de travas ao escolher réplicas](#ki-001-inversão-de-ordem-de-travas-ao-escolher-réplicas) | Corrigido | 2026-10-18 | 2026-10-18 |
+
+## KI-056: Um stream com registros apagado pelo ifEmpty logo depois de o primário reiniciar
+
+**Status:** Corrigido · **Achado em:** 2026-12-24 · **Corrigido em:** 2026-12-25
+
+- **Onde:** `ensure_stream_empty` e `put` (`crates/taba-node/src/http/topics/mod.rs`), a verificação do `DELETE /topics/{topic}?ifEmpty=true` e do `PUT /topics/{topic}?recreate=if-empty` num stream.
+- **Sintoma:** `204` (ou `201` no `PUT`), e o stream é apagado com os registros, onde se espera `409 topic.not-empty`.
+- **Causa:** duas. (1) O `DELETE` dava por vazia uma partição cujo `endOffset` não passa do `startOffset`, e o `endOffset` é o fim confirmado, que um primário recém-reiniciado conta a partir de 0 até uma réplica fazer fetch nele ([KI-055](#ki-055-o-fim-confirmado-de-um-stream-lido-antes-de-um-primário-reiniciado-o-saber)). (2) O `PUT` contava só as mensagens de filas, que um stream não tem: ele recriava qualquer stream quando um campo imutável mudava (o `cleanupPolicy`, por exemplo), sem precisar de reinício.
+- **Correção (2026-12-25, D395):** os dois perguntam ao primário de cada partição o fim do log, não o fim confirmado: um registro ainda não confirmado também é um registro.
+- **Verificação:** `delete_if_empty_keeps_a_stream_whose_records_the_quorum_has_not_confirmed` retém os fetches das réplicas e apaga um stream com um registro no log do primário e `endOffset` 0 (o estado do primário que reiniciou, sem o reinício, cujo resultado depende de quem lidera nesse meio-tempo), e `put_with_recreate_if_empty_keeps_a_stream_that_retains_records` muda o `cleanupPolicy` de um stream com um registro: os dois falham sem a correção.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-24 | Achado ao ler quem mais usa o `endOffset` do KI-055, e reproduzido com uma mudança temporária do teste dele: as 3 execuções em que o nó reiniciado liderava a partição e respondeu `endOffset` 0 apagaram o stream; as outras 9 responderam `409`. |
+| 2026-12-25 | O `PUT` achado ao corrigir o `DELETE`; os dois corrigidos como acima. |
 
 ## KI-055: O fim confirmado de um stream lido antes de um primário reiniciado o saber
 
