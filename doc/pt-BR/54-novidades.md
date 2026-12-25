@@ -15,6 +15,10 @@ Como esta página é mantida e como chega à Release: [27-ci-cd.md](27-ci-cd.md#
 
 ## Próxima versão
 
+_Nada ainda._
+
+## v0.3.37 (2026-12-25)
+
 ### Um stream com registros nunca é dado por vazio
 
 - **`DELETE ?ifEmpty=true` seguro logo depois de um reinício.** Um stream cujo primário tinha acabado de reiniciar podia ser dado por vazio e apagado com os registros. A verificação agora olha o próprio log, então qualquer registro mantém o stream, confirmado ou não ([53-streams.md](53-streams.md#apagar-um-stream)).
