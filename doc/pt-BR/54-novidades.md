@@ -15,6 +15,10 @@ Como esta página é mantida e como chega à Release: [27-ci-cd.md](27-ci-cd.md#
 
 ## Próxima versão
 
+_Nada ainda._
+
+## v0.3.38 (2026-12-25)
+
 ### Toda mensagem pronta é encontrada depois de uma falha de rede
 
 - **Nenhum nó fica de fora do consumo.** Depois de uma falha de rede, um nó podia continuar tratando como caído outro ao qual já estava conectado de novo. Um `GET` nele não trazia as mensagens desse outro nó, que só saíam pelos outros endereços do cluster. Agora vale a conexão que está de pé ([07-cluster.md](07-cluster.md)). Nenhuma mensagem se perdia: elas continuavam na fila.
