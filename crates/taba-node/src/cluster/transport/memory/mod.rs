@@ -612,11 +612,25 @@ impl Transport for MemoryTransport {
             let Route {
                 handler,
                 delay,
+                hold,
                 silent,
                 ..
             } = self.network.route(&self.local, to, &["channel"])?;
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
+            }
+            if let Some(mut hold) = hold {
+                let _ = hold.wait_for(|released| *released).await;
+                // What the test cut while the opening waited applies to it.
+                let state = self.network.lock();
+                if MemoryNetwork::blocked(&state, &self.local, &to.host)
+                    || MemoryNetwork::cut_towards(&state, &self.local, &to.host)
+                {
+                    return Err(CallError::Unreachable(format!(
+                        "no route from {} to {to}",
+                        self.local
+                    )));
+                }
             }
             if silent {
                 std::future::pending::<()>().await;

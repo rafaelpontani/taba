@@ -6918,6 +6918,16 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ---
 
+### UC-CAN-030
+
+**Case:** After a fall both nodes open the channel, and the attempt of one **fails after the connection of the other was accepted**  
+**Then:** the channel stays up on the connection that was accepted, and the node goes on asking the peer for its ready messages. The failed attempt does not count towards the vote.  
+**Level:** C  
+**Tests:**
+  - `tests/channel.rs::an_attempt_that_fails_after_the_peer_opened_the_channel_does_not_take_it_down`
+
+---
+
 
 ## INV: Invisibility on the owner and on the replicas
 

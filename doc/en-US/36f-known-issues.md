@@ -15,6 +15,7 @@ This file holds the sections of the issues already **fixed**, as history and for
 
 | Code | Issue | Status | Found on | Fixed on |
 |---|---|---|---|---|
+| KI-057 | [A connected node whose ready messages nobody asks for](#ki-057-a-connected-node-whose-ready-messages-nobody-asks-for) | Fixed | 2026-12-25 | 2026-12-25 |
 | KI-056 | [A stream with records removed by ifEmpty right after its primary restarted](#ki-056-a-stream-with-records-removed-by-ifempty-right-after-its-primary-restarted) | Fixed | 2026-12-24 | 2026-12-25 |
 | KI-055 | [The confirmed end of a stream read before a restarted primary knew it](#ki-055-the-confirmed-end-of-a-stream-read-before-a-restarted-primary-knew-it) | Fixed | 2026-12-24 | 2026-12-24 |
 | KI-053 | [Transaction tests that failed under load, and an ack that never closed the quorum](#ki-053-transaction-tests-that-failed-under-load-and-an-ack-that-never-closed-the-quorum) | Fixed | 2026-12-23 | 2026-12-23 |
@@ -63,6 +64,24 @@ This file holds the sections of the issues already **fixed**, as history and for
 | KI-003 | [Rejoining after a symmetric partition](#ki-003-rejoining-after-a-symmetric-partition) | Fixed | 2026-10-19 | 2026-10-20 |
 | KI-002 | [A healthy channel that does not come back](#ki-002-a-healthy-channel-that-does-not-come-back) | Fixed | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Lock-order inversion when choosing replicas](#ki-001-lock-order-inversion-when-choosing-replicas) | Fixed | 2026-10-18 | 2026-10-18 |
+
+## KI-057: A connected node whose ready messages nobody asks for
+
+**Status:** Fixed · **Found on:** 2026-12-25 · **Fixed on:** 2026-12-25
+
+- **Test:** `tests/chaos_transactions.rs::a_range_of_seeds_applies_every_transaction_once_and_whole` (nightly `chaos.yml`, seed 359008; UC-TRX-024).
+- **Symptom:** `input 7: 0 in the queue, 1 in the stream`, and the same for about a third of the inputs: 180 outputs in the queue for 273 records in the stream. The transactions were whole; the queue was read only through node 1, which never brought the messages owned by one of the other nodes.
+- **Cause:** the server. After a fall both nodes open the channel. When the peer's connection was accepted while this node's own attempt was still on its way, and that attempt then failed, `Channels::failed` marked the channel as down with the peer's connection alive. Nothing marks it as up again while that connection lives, so `is_reachable` answered no and `Signals::ready_peers` left the peer out of every `GET`, although its heartbeats kept saying how many ready messages it had.
+- **How it was found:** the seed alone failed in 11 of 18 local runs, 6 processes at a time. With temporary log lines, node 1 knew of 46 ready messages on node 2 and never asked for them, and node 2 delivered the 46 to a `GET` made on it. In the runs with the log of the node on, each of the 4 that failed had one "channel with the node down" more than "reestablished", and the 2 that passed had as many of one as of the other.
+- **Fix (2026-12-25, in the server):** an attempt that fails with another connection in place does not take the channel down nor count towards the vote.
+- **Test of the fix:** `tests/channel.rs::an_attempt_that_fails_after_the_peer_opened_the_channel_does_not_take_it_down` (UC-CAN-030) holds this node's attempt in the in-memory network until the peer's connection is accepted, and then makes it fail. It fails without the fix.
+- **Verification:** the seed, 18 runs with the fix under the same load: no failure (11 of 18 before). The new test, 20 runs, 5 at a time: no failure.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-25 | Found in the nightly `chaos.yml` (run 51772379883, seeds 359000 to 359200) at seed 359008; cause found and fixed the same day. |
 
 ## KI-056: A stream with records removed by ifEmpty right after its primary restarted
 

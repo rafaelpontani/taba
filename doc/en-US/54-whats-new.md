@@ -17,6 +17,12 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 
 _Nothing yet._
 
+## v0.3.38 (2026-12-25)
+
+### Every ready message is found after a network failure
+
+- **No node is left out of the consumption.** After a network failure, a node could go on treating as down another one it was already connected to again. A `GET` on it did not bring the messages of that other node, which only came out through the other addresses of the cluster. Now the connection that is up is the one that counts ([07-cluster.md](07-cluster.md)). No message was lost: they stayed in the queue.
+
 ## v0.3.37 (2026-12-25)
 
 ### Streams with records are never taken as empty
