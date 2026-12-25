@@ -15,6 +15,10 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 
 ## Next version
 
+_Nothing yet._
+
+## v0.3.37 (2026-12-25)
+
 ### Streams with records are never taken as empty
 
 - **`DELETE ?ifEmpty=true` is safe right after a restart.** A stream whose primary had just restarted could be taken as empty and removed with its records. The check now looks at the log itself, so any record keeps the stream, confirmed or not ([53-streams.md](53-streams.md#deleting-a-stream)).
