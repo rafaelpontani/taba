@@ -74,6 +74,7 @@ This file holds the sections of the issues that are **open** (`Open` or `Reopene
 | Date | Event |
 |---|---|
 | 2026-12-05 | Failed in a full local run of the reference target; 3 runs in a row of only the Go driver on Kafka 3.9 passed (41/41). |
+| 2026-12-25 | Failed in the `Kafka scenarios on Apache Kafka` job of the pull request #248 (`go-current` on 3.9, 106 of 110 lines): `groups.scn:4` and `:5` with the same message, and 2 failures that follow from them. The change of the pull request is only in the server, which this job does not run. |
 
 ## KI-042: The verification of a release and CodeQL stopped by the API rate limit of the repository
 

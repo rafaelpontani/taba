@@ -74,6 +74,7 @@ Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto
 | Data | Evento |
 |---|---|
 | 2026-12-05 | Falhou numa execução local completa do alvo de referência; 3 execuções seguidas só do driver Go no Kafka 3.9 passaram (41/41). |
+| 2026-12-25 | Falhou no job `Kafka scenarios on Apache Kafka` do pull request #248 (`go-current` no 3.9, 106 de 110 linhas): `groups.scn:4` e `:5` com a mesma mensagem, e 2 falhas que decorrem delas. A mudança do pull request é só no servidor, que esse job não executa. |
 
 ## KI-042: A verificação de um release e o CodeQL parados pelo limite de API do repositório
 
