@@ -3,7 +3,7 @@ título: Cluster
 resumo: O ciclo de vida do cluster — como um nó entra, como a falha é detectada e votada, freezing, retorno, repasse de chamadas, sincronização, drain, perfil de um nó e a retomada do disco depois de uma queda total.
 tipo: explicação
 status: estável
-verificado-em: 2026-12-10
+verificado-em: 2026-12-25
 fontes: [crates/taba-node/src/cluster/members, cluster/service, cluster/channel, cluster/vote, cluster/health, cluster/sync, cluster/recovery, cluster/drain, cluster/state, cluster/restore, cluster/upgrade, cluster/replication/definitions.rs, http/forward]
 ---
 
@@ -78,7 +78,7 @@ Se duas mudanças são coordenadas ao mesmo tempo por membros diferentes, vence 
 ![Remoção de um nó por falha](../diagrams/img/pt-BR/node-removal.svg)
 
 1. O canal permanente carrega um **sinal de vida** (*keepalive*) a cada `cluster.channel.keepalive.interval` (padrão **2 s**). **Não há ping separado.**
-2. O canal com um par **cai** quando uma chamada falha, ou nada chega por `2 × keepalive.interval` (no mínimo 500 ms). As chamadas seguintes, a cada `cluster.channel.reconnect.backoff` (padrão 1 s), são as tentativas; esgotadas `cluster.channel.reconnect.retries` (padrão **3**), abre-se a **votação**.
+2. O canal com um par **cai** quando uma chamada falha, ou nada chega por `2 × keepalive.interval` (no mínimo 500 ms). As chamadas seguintes, a cada `cluster.channel.reconnect.backoff` (padrão 1 s), são as tentativas; esgotadas `cluster.channel.reconnect.retries` (padrão **3**), abre-se a **votação**. Os dois nós tentam reabrir o canal; uma tentativa que falha depois de o outro nó já o ter aberto não muda nada: o canal está de pé.
 3. Enquanto isso, os sinais para o nó se acumulam numa **fila de saída** em memória. Se ela passar de `cluster.channel.queue.max-size` (padrão 10 000) ou `max-age` (padrão 60 s), o nó do outro lado é tratado como **falho** e a votação abre sem esperar o fim das tentativas.
 4. **Votação de exclusão.** Cada voto é `yes` se o votante também não alcança o candidato. O votante o alcança quando o seu canal com ele está de pé **e** o candidato disse algo nessa conexão dentro do prazo de silêncio (`2 × cluster.channel.keepalive.interval`, no mínimo 500 ms); uma conexão que o candidato acabou de abrir e na qual não disse nada não conta, senão um nó que só abre conexões e fica mudo pareceria alcançável a cada reabertura. Exige-se `ceil(S × cluster.vote.quorum-percent)` votos de **S nós saudáveis** (padrão 51%), com pelo menos `cluster.vote.min-voters` votantes (padrão 2). Nó **saudável** é o que o nó que abre a votação enxerga com o canal ativo e que responde ao pedido; os nós fora do ar **não votam e não entram na base**. Sem saudáveis suficientes, nenhuma exclusão se efetiva (condição `quorum-lost`).
 5. **Quem coordena a exclusão:** o de **menor ID entre os que votaram**. O de ordem `k` espera `k × write.commit.timeout` antes de tentar, se o nó ainda consta da tabela.

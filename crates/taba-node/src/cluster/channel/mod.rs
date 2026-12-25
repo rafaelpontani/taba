@@ -872,16 +872,24 @@ impl Channels {
         }
     }
 
+    /// An attempt to open the connection failed, or the connection dropped. With another connection in place (the peer
+    /// opened it in the meantime) the channel stays up: nothing would mark it as up again while that connection lives
+    /// (KI-057).
     fn failed(&self, peer: &Arc<Peer>) {
         let registry = &self.service.telemetry().registry;
         let label = [("taba.peer", peer.node_id.as_str())];
         let (went_down, open_vote) = {
             let mut state = peer.lock();
-            let went_down = state.up;
-            state.up = false;
-            state.failures += 1;
+            let connected = state.link.is_some();
+            let went_down = state.up && !connected;
+            if !connected {
+                state.up = false;
+                state.failures += 1;
+            }
             let overflowed = state.queue.overflowed(Instant::now());
-            let reason = if overflowed {
+            let reason = if connected {
+                None
+            } else if overflowed {
                 Some(VoteReason::QueueOverflow)
             } else if state.failures >= self.rules().reconnect_retries {
                 Some(VoteReason::ChannelDown)

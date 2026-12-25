@@ -838,6 +838,70 @@ async fn a_channel_from_a_node_the_peers_do_not_know_yet_is_refused_without_bloc
     cluster.shutdown().await;
 }
 
+/// Both nodes open the connection after a fall; the peer's arrives while this node's attempt is still on its way, and
+/// then the attempt fails. The channel is the peer's connection, and it is up: taking it as down left this node
+/// ignoring the ready messages of a peer it was talking to (KI-057).
+///
+/// UC: UC-CAN-030
+#[tokio::test]
+async fn an_attempt_that_fails_after_the_peer_opened_the_channel_does_not_take_it_down() {
+    // With the long heartbeat only the test ends a connection or an attempt.
+    let cluster = TestCluster::start_with(2, &[MANY_RETRIES, QUIET]).await;
+    create_queue(cluster.node(1), "orders").await;
+    settled(&cluster).await;
+    let (one, two) = (host_of(1), host_of(2));
+    let (id1, id2) = (cluster.node_id(1), cluster.node_id(2));
+    let network = &cluster.network;
+    let channels = channels_of(&cluster, 1);
+
+    // The channel falls and every new opening waits, on both sides.
+    network.hold_host_kind(&one, "channel");
+    network.hold_host_kind(&two, "channel");
+    network.partition(&one, &two);
+    let other = channels_of(&cluster, 2);
+    eventually("both nodes to see the channel down", || {
+        !channels.is_up(&id2) && !other.is_up(&id1)
+    })
+    .await;
+    network.heal(&one, &two);
+    network.clear_calls();
+    eventually("node 1 to try to open the channel", || {
+        network
+            .calls()
+            .iter()
+            .any(|call| call.request == "channel" && call.from == one)
+    })
+    .await;
+
+    // Node 2's connection arrives first, and only then node 1's attempt fails.
+    network.release_host_kind(&one, "channel");
+    eventually("node 2's connection on node 1", || {
+        channels.is_reachable(&id2)
+    })
+    .await;
+    let failed = || async {
+        total(
+            &cluster.node(1).metrics().await,
+            "taba_cluster_channel_reconnects_total",
+            "outcome=\"failed\"",
+        )
+    };
+    let before = failed().await;
+    network.cut_one_way(&one, &two);
+    network.release_host_kind(&two, "channel");
+    eventually_async("node 1's attempt to end", || async {
+        !channels.is_up(&id2) || failed().await > before
+    })
+    .await;
+    network.heal_one_way(&one, &two);
+
+    assert!(
+        channels.is_reachable(&id2),
+        "the connection node 2 opened is still the channel"
+    );
+    cluster.shutdown().await;
+}
+
 /// A member that is not running: its address answers nothing.
 fn ghost(node_id: &str) -> Member {
     Member {

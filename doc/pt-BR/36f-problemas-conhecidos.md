@@ -15,6 +15,7 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 
 | Código | Problema | Status | Achado em | Corrigido em |
 |---|---|---|---|---|
+| KI-057 | [Um nó conectado cujas mensagens prontas ninguém pede](#ki-057-um-nó-conectado-cujas-mensagens-prontas-ninguém-pede) | Corrigido | 2026-12-25 | 2026-12-25 |
 | KI-056 | [Um stream com registros apagado pelo ifEmpty logo depois de o primário reiniciar](#ki-056-um-stream-com-registros-apagado-pelo-ifempty-logo-depois-de-o-primário-reiniciar) | Corrigido | 2026-12-24 | 2026-12-25 |
 | KI-055 | [O fim confirmado de um stream lido antes de um primário reiniciado o saber](#ki-055-o-fim-confirmado-de-um-stream-lido-antes-de-um-primário-reiniciado-o-saber) | Corrigido | 2026-12-24 | 2026-12-24 |
 | KI-053 | [Testes de transação que falhavam sob carga, e um ack que nunca fechava o quórum](#ki-053-testes-de-transação-que-falhavam-sob-carga-e-um-ack-que-nunca-fechava-o-quórum) | Corrigido | 2026-12-23 | 2026-12-23 |
@@ -63,6 +64,24 @@ Este arquivo guarda as seções dos problemas já **corrigidos**, como históric
 | KI-003 | [Reingresso depois de uma partição simétrica](#ki-003-reingresso-depois-de-uma-partição-simétrica) | Corrigido | 2026-10-19 | 2026-10-20 |
 | KI-002 | [Canal saudável que não volta](#ki-002-canal-saudável-que-não-volta) | Corrigido | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Inversão de ordem de travas ao escolher réplicas](#ki-001-inversão-de-ordem-de-travas-ao-escolher-réplicas) | Corrigido | 2026-10-18 | 2026-10-18 |
+
+## KI-057: Um nó conectado cujas mensagens prontas ninguém pede
+
+**Status:** Corrigido · **Achado em:** 2026-12-25 · **Corrigido em:** 2026-12-25
+
+- **Teste:** `tests/chaos_transactions.rs::a_range_of_seeds_applies_every_transaction_once_and_whole` (`chaos.yml` noturno, seed 359008; UC-TRX-024).
+- **Sintoma:** `input 7: 0 in the queue, 1 in the stream`, e o mesmo para cerca de um terço das entradas: 180 saídas na fila para 273 registros no stream. As transações estavam inteiras; a fila era lida só pelo nó 1, que nunca trazia as mensagens de um dos outros nós.
+- **Causa:** o servidor. Depois de uma queda os dois nós abrem o canal. Quando a conexão do peer era aceita com a tentativa deste nó ainda a caminho, e essa tentativa depois falhava, o `Channels::failed` marcava o canal como caído com a conexão do peer viva. Nada o marca de novo como de pé enquanto essa conexão vive, então o `is_reachable` respondia que não e o `Signals::ready_peers` deixava o peer fora de todo `GET`, embora os heartbeats dele continuassem dizendo quantas mensagens prontas havia.
+- **Como foi achado:** a seed sozinha falhou em 11 de 18 execuções locais, 6 processos por vez. Com linhas de log temporárias, o nó 1 sabia de 46 mensagens prontas no nó 2 e nunca as pedia, e o nó 2 entregou as 46 a um `GET` feito nele. Nas execuções com o log do nó ligado, cada uma das 4 que falharam tinha um "channel with the node down" a mais que "reestablished", e as 2 que passaram tinham tantos de um quanto do outro.
+- **Correção (2026-12-25, no servidor):** uma tentativa que falha com outra conexão no lugar não derruba o canal nem conta para a votação.
+- **Teste da correção:** `tests/channel.rs::an_attempt_that_fails_after_the_peer_opened_the_channel_does_not_take_it_down` (UC-CAN-030) segura a tentativa deste nó na rede em memória até a conexão do peer ser aceita, e então a faz falhar. Falha sem a correção.
+- **Verificação:** a seed, 18 execuções com a correção sob a mesma carga: nenhuma falha (11 de 18 antes). O teste novo, 20 execuções, 5 por vez: nenhuma falha.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 2026-12-25 | Achado no `chaos.yml` noturno (execução 51772379883, seeds 359000 a 359200) na seed 359008; causa achada e corrigida no mesmo dia. |
 
 ## KI-056: Um stream com registros apagado pelo ifEmpty logo depois de o primário reiniciar
 
