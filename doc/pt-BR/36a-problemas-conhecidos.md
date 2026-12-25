@@ -92,6 +92,7 @@ Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto
 | Data | Evento |
 |---|---|
 | 2026-12-03 | Achado na `v0.3.26-rc.1`: o `Verify alignment` falhou duas vezes (atestações do provider Terraform, depois toda verificação com `API rate limit exceeded for installation`), e o CodeQL falhou no envio no #163 e no merge do #164. Passou depois que a cota renovou, executado de novo às 18h08 (Brasília): o `verify` da candidata (terceira tentativa) e o CodeQL. A final `v0.3.26`, publicada às 18h28 sem outro run ao mesmo tempo, passou no `verify` na primeira tentativa. |
+| 2026-12-25 | Na `v0.3.38-rc.1` (execução 51810002683): o `Images (by digest)` falhou com `Failed to persist attestation: API rate limit exceeded for installation`, antes da tag, então nada foi publicado. O pull request das novidades (#252) tinha sido aberto com a candidata ainda em lançamento, logo depois do CI completo do #251; o CodeQL e o `Workflow lint` dele falharam nos mesmos minutos. |
 
 ## KI-038: A verificação dos SDKs do Pulumi que para sem mensagem no CI
 
