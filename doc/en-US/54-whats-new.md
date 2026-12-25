@@ -3,7 +3,7 @@ title: What's new
 summary: "What each version of Taba brought, newest first: the main features of every release in a few lines each, with links to the documents that describe them. The section of a version is also the top of its GitHub Release."
 type: reference
 status: stable
-verified-on: 2026-12-24
+verified-on: 2026-12-25
 sources: [.github/scripts/release-notes.sh, .github/workflows/release.yml, .github/workflows/ci.yml, AGENTS.md]
 ---
 
@@ -15,7 +15,11 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 
 ## Next version
 
-_Nothing yet._
+### Streams with records are never taken as empty
+
+- **`DELETE ?ifEmpty=true` is safe right after a restart.** A stream whose primary had just restarted could be taken as empty and removed with its records. The check now looks at the log itself, so any record keeps the stream, confirmed or not ([53-streams.md](53-streams.md#deleting-a-stream)).
+- **`PUT ?recreate=if-empty` protects streams too.** Changing a field that only comes with a new stream, such as `cleanupPolicy`, now answers `409 topic.not-empty` while the stream retains a record; before, it was recreated and the records were lost ([16-client-api.md](16-client-api.md#create-or-update-a-topic-put-topicstopic)).
+- **Upgrade recommended** if you use either option on streams, directly or through the Terraform and Pulumi providers.
 
 ## v0.3.36 (2026-12-24)
 

@@ -224,6 +224,7 @@ fn info(groups: &[(&str, u64)], members: &[(&str, &[&str])]) -> crate::engine::l
     crate::engine::log::PartitionInfo {
         start_offset: 0,
         end_offset: 10,
+        log_end: Some(10),
         stable_offset: None,
         groups: groups.iter().map(|(g, o)| ((*g).to_owned(), *o)).collect(),
         members: members

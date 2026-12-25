@@ -3,7 +3,7 @@ title: "Known issues: fixed"
 summary: "The intermittent tests and known issues already fixed, kept as history and for when one comes back: each with its cause, fix, verification and the history of occurrences and attempts. The open ones are in 36a."
 type: reference
 status: partial
-verified-on: 2026-12-24 @ 9a59c78
+verified-on: 2026-12-25 @ d7dd5c6
 sources: [connectors/gateway-contract-broker/drivers/kafka/node/driver.js, crates/taba-node/tests/volatile_cluster.rs, connectors/gateway-contract-broker/drivers/amqp/rust/src/main.rs, connectors/gateway-contract/drivers/java/build-and-run.sh, connectors/terraform/scripts/verify-release.sh, connectors/gateway-contract/drivers/run.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs, .github/workflows/build-connector-java.yml, .github/workflows/contract-gateway.yml, connectors/omb/lib.sh]
 ---
 
@@ -15,6 +15,7 @@ This file holds the sections of the issues already **fixed**, as history and for
 
 | Code | Issue | Status | Found on | Fixed on |
 |---|---|---|---|---|
+| KI-056 | [A stream with records removed by ifEmpty right after its primary restarted](#ki-056-a-stream-with-records-removed-by-ifempty-right-after-its-primary-restarted) | Fixed | 2026-12-24 | 2026-12-25 |
 | KI-055 | [The confirmed end of a stream read before a restarted primary knew it](#ki-055-the-confirmed-end-of-a-stream-read-before-a-restarted-primary-knew-it) | Fixed | 2026-12-24 | 2026-12-24 |
 | KI-053 | [Transaction tests that failed under load, and an ack that never closed the quorum](#ki-053-transaction-tests-that-failed-under-load-and-an-ack-that-never-closed-the-quorum) | Fixed | 2026-12-23 | 2026-12-23 |
 | KI-052 | [Stream tests that failed when the machine stopped for half a second](#ki-052-stream-tests-that-failed-when-the-machine-stopped-for-half-a-second) | Fixed | 2026-12-23 | 2026-12-23 |
@@ -62,6 +63,23 @@ This file holds the sections of the issues already **fixed**, as history and for
 | KI-003 | [Rejoining after a symmetric partition](#ki-003-rejoining-after-a-symmetric-partition) | Fixed | 2026-10-19 | 2026-10-20 |
 | KI-002 | [A healthy channel that does not come back](#ki-002-a-healthy-channel-that-does-not-come-back) | Fixed | 2026-10-18 | 2026-10-19 |
 | KI-001 | [Lock-order inversion when choosing replicas](#ki-001-lock-order-inversion-when-choosing-replicas) | Fixed | 2026-10-18 | 2026-10-18 |
+
+## KI-056: A stream with records removed by ifEmpty right after its primary restarted
+
+**Status:** Fixed · **Found on:** 2026-12-24 · **Fixed on:** 2026-12-25
+
+- **Where:** `ensure_stream_empty` and `put` (`crates/taba-node/src/http/topics/mod.rs`), the check of `DELETE /topics/{topic}?ifEmpty=true` and of `PUT /topics/{topic}?recreate=if-empty` on a stream.
+- **Symptom:** `204` (or `201` in the `PUT`), and the stream is removed with its records, where `409 topic.not-empty` is expected.
+- **Cause:** two. (1) The `DELETE` took as empty a partition whose `endOffset` is not above its `startOffset`, and the `endOffset` is the confirmed end, which a primary that has just restarted counts from 0 until a replica fetches from it ([KI-055](#ki-055-the-confirmed-end-of-a-stream-read-before-a-restarted-primary-knew-it)). (2) The `PUT` counted only the messages of queues, which a stream does not have: it recreated any stream when an immutable field changed (`cleanupPolicy`, for example), with no restart needed.
+- **Fix (2026-12-25, D395):** both ask the primary of each partition for the end of its log, not for the confirmed end: a record that is not confirmed yet is also a record.
+- **Verification:** `delete_if_empty_keeps_a_stream_whose_records_the_quorum_has_not_confirmed` holds the fetches of the replicas and deletes a stream with a record in the log of its primary and `endOffset` 0 (the state of the primary that restarted, without the restart, whose result depends on who leads in the meantime), and `put_with_recreate_if_empty_keeps_a_stream_that_retains_records` changes the `cleanupPolicy` of a stream with a record: both fail without the fix.
+
+**History**
+
+| Date | Event |
+|---|---|
+| 2026-12-24 | Found by reading who else uses the `endOffset` of KI-055, and reproduced with a temporary change of its test: the 3 runs in which the restarted node led the partition and answered `endOffset` 0 removed the stream; the other 9 answered `409`. |
+| 2026-12-25 | The `PUT` found when fixing the `DELETE`; both fixed as above. |
 
 ## KI-055: The confirmed end of a stream read before a restarted primary knew it
 

@@ -648,6 +648,36 @@ async fn delete_if_empty_keeps_a_stream_that_retains_records() {
     assert_eq!(node.client_get("/topics/empty").await.status(), 404);
 }
 
+/// UC: UC-LOG-037
+#[tokio::test]
+async fn put_with_recreate_if_empty_keeps_a_stream_that_retains_records() {
+    let node = TestNode::single().await;
+    stream(&node, "events", 2).await;
+    stream(&node, "empty", 2).await;
+    published(&node, "events", "?partition=1", "{\"n\":1}").await;
+    // Another cleanup policy only comes with a new stream.
+    let put = |name: &'static str| {
+        let node = &node;
+        async move {
+            node.client
+                .put(node.client_url(&format!("/topics/{name}?recreate=if-empty")))
+                .json(&json!({ "type": "stream", "partitions": 2, "cleanupPolicy": "compact" }))
+                .send()
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(
+        error_code(put("events").await, 409).await,
+        "topic.not-empty"
+    );
+    let kept = read(&node, "events", "?partition=1&offset=0").await;
+    assert_eq!(bodies(&kept), vec![json!({"n":1})]);
+    let response = put("empty").await;
+    assert_eq!(response.status(), 201);
+    assert_eq!(response.headers()["taba-topic-recreated"], "true");
+}
+
 /// The records of partition 0 from the start, as (offset, key, body).
 async fn all_of(node: &TestNode, topic: &str) -> Vec<(u64, String, Value)> {
     let mut offset = 0;

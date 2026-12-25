@@ -3,7 +3,7 @@ título: Casos de uso implementados
 resumo: O catálogo dos casos de uso do Taba que têm ao menos um teste que os cita, por área, com o caso, o nível e os testes que o provam.
 tipo: referência
 status: estável
-verificado-em: 2026-12-11
+verificado-em: 2026-12-25
 fontes: [crates/taba-node/tests, crates/taba-node/src, connectors/rust, connectors/csharp, connectors/terraform]
 ---
 
@@ -12564,11 +12564,13 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ### UC-LOG-037
 
-**Caso:** `DELETE /topics/{topic}?ifEmpty=true` de um stream  
-**Então:** um stream que ainda retém registros (alguma partição com `endOffset` acima de `startOffset`) é `409 topic.not-empty` e fica; um vazio é apagado  
-**Nível:** I  
+**Caso:** `DELETE /topics/{topic}?ifEmpty=true` de um stream, ou `PUT ?recreate=if-empty` com outro campo imutável, também enquanto o quórum não confirmou os registros dele (como logo depois de o primário reiniciar)  
+**Então:** um stream que ainda retém registros (o log de alguma partição guarda um, confirmado ou não) é `409 topic.not-empty` e fica; um vazio é apagado ou recriado  
+**Nível:** I, C  
 **Testes:**
   - `tests/stream_topic.rs::delete_if_empty_keeps_a_stream_that_retains_records`
+  - `tests/stream_topic.rs::put_with_recreate_if_empty_keeps_a_stream_that_retains_records`
+  - `tests/stream_cluster.rs::delete_if_empty_keeps_a_stream_whose_records_the_quorum_has_not_confirmed`
 
 ### UC-LOG-038
 
