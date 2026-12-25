@@ -82,7 +82,12 @@ impl GroupReadReply {
 #[serde(rename_all = "camelCase")]
 pub struct PartitionInfo {
     pub start_offset: u64,
+    /// The confirmed end: what is read.
     pub end_offset: u64,
+    /// The end of the primary's log, with what is not confirmed yet; absent from the answer of a node that predates the
+    /// field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_end: Option<u64>,
     /// Where the first open transaction begins; absent when none is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stable_offset: Option<u64>,
@@ -195,6 +200,7 @@ impl Streams {
         Ok(PartitionInfo {
             start_offset: self.first_offset(&p),
             end_offset,
+            log_end: Some(p.log.end_offset()),
             stable_offset: Some(p.log.stable_end(end_offset)).filter(|s| *s < end_offset),
             groups,
             members,

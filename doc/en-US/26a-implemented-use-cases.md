@@ -3,7 +3,7 @@ title: Implemented use cases
 summary: The catalogue of Taba use cases that have at least one test citing them, by area, with the case, the level and the tests that prove it.
 type: reference
 status: stable
-verified-on: 2026-12-11
+verified-on: 2026-12-25
 sources: [crates/taba-node/tests, crates/taba-node/src, connectors/rust, connectors/csharp, connectors/terraform]
 ---
 
@@ -12564,11 +12564,13 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 
 ### UC-LOG-037
 
-**Case:** `DELETE /topics/{topic}?ifEmpty=true` of a stream  
-**Then:** a stream that still retains records (any partition with `endOffset` above `startOffset`) is `409 topic.not-empty` and stays; an empty one is deleted  
-**Level:** I  
+**Case:** `DELETE /topics/{topic}?ifEmpty=true` of a stream, or `PUT ?recreate=if-empty` with another immutable field, also while the quorum has not confirmed its records (as right after the primary restarts)  
+**Then:** a stream that still retains records (the log of any partition holds one, confirmed or not) is `409 topic.not-empty` and stays; an empty one is deleted or recreated  
+**Level:** I, C  
 **Tests:**
   - `tests/stream_topic.rs::delete_if_empty_keeps_a_stream_that_retains_records`
+  - `tests/stream_topic.rs::put_with_recreate_if_empty_keeps_a_stream_that_retains_records`
+  - `tests/stream_cluster.rs::delete_if_empty_keeps_a_stream_whose_records_the_quorum_has_not_confirmed`
 
 ### UC-LOG-038
 

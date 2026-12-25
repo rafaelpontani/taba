@@ -3,7 +3,7 @@ título: "Problemas conhecidos: abertos"
 resumo: "Os testes intermitentes e problemas conhecidos ainda abertos (ou reabertos): cada um com status, datas, a causa achada até agora, o próximo passo e o histórico de ocorrências e tentativas. Os corrigidos estão no 36f."
 tipo: referência
 status: parcial
-verificado-em: 2026-12-24 @ 9a59c78
+verificado-em: 2026-12-25 @ d7dd5c6
 fontes: [.github/workflows/release.yml, .github/workflows/codeql.yml, crates/taba-node/tests/backup.rs, connectors/pulumi/scripts/generate.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs]
 ---
 
@@ -12,22 +12,6 @@ fontes: [.github/workflows/release.yml, .github/workflows/codeql.yml, crates/tab
 > Leia antes: [25-testes.md](25-testes.md).
 
 Este arquivo guarda as seções dos problemas **abertos** (`Aberto` ou `Reaberto`). O índice deles, onde fica cada arquivo e o padrão de uma seção estão no [36-problemas-conhecidos.md](36-problemas-conhecidos.md); os corrigidos estão no [36f-problemas-conhecidos.md](36f-problemas-conhecidos.md).
-
-## KI-056: Um stream com registros apagado pelo ifEmpty logo depois de o primário reiniciar
-
-**Status:** Aberto · **Achado em:** 2026-12-24 · **Corrigido em:** —
-
-- **Onde:** `ensure_stream_empty` (`crates/taba-node/src/http/topics/mod.rs`), a verificação do `DELETE /topics/{topic}?ifEmpty=true` num stream.
-- **Sintoma:** `204`, e o stream é apagado com os registros, onde se espera `409 topic.not-empty`.
-- **Causa:** a verificação dá por vazia uma partição cujo `endOffset` não passa do `startOffset`, e o `endOffset` é o fim confirmado, que um primário recém-reiniciado conta a partir de 0 até uma réplica fazer fetch nele ([KI-055](36f-problemas-conhecidos.md#ki-055-o-fim-confirmado-de-um-stream-lido-antes-de-um-primário-reiniciado-o-saber)). Reproduzido com os fetches para o nó reiniciado retidos (uma mudança temporária do teste do KI-055): as 3 execuções em que ele liderava a partição e respondeu `endOffset` 0 apagaram o stream com o registro; as outras 9 responderam `409`.
-- **Risco:** só no momento entre o reinício do primário e o primeiro fetch de uma réplica, e por mais tempo se nenhuma réplica o alcançar. O `DELETE` sem `ifEmpty` apaga os registros de propósito e não é afetado.
-- **Próximo passo:** decidir pelo fim do log do primário, não pelo fim confirmado (um registro ainda não confirmado também é um registro), com um teste que retém os fetches e espera `409`.
-
-**Histórico**
-
-| Data | Evento |
-|---|---|
-| 2026-12-24 | Achado ao ler quem mais usa o `endOffset` do KI-055, e reproduzido como acima. |
 
 ## KI-054: Uma exclusão que não termina numa caça sobrecarregada
 

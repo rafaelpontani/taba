@@ -7,7 +7,7 @@ mod common;
 use std::sync::Arc;
 
 use common::TestNode;
-use common::cluster::{TestCluster, eventually, wait_joined};
+use common::cluster::{TestCluster, eventually, eventually_some, wait_joined};
 use serde_json::{Value, json};
 use taba_node::engine::log::{Reset, Streams};
 
@@ -438,5 +438,41 @@ async fn a_groups_offset_is_answered_with_the_quorum_and_survives_its_primary_in
     })
     .await;
     assert_eq!(info.groups, vec![("billing".to_owned(), 2)]);
+    cluster.shutdown().await;
+}
+
+/// UC: UC-LOG-037
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn delete_if_empty_keeps_a_stream_whose_records_the_quorum_has_not_confirmed() {
+    let cluster = start().await;
+    let node = cluster.node(1);
+    assert_eq!(create_stream(node, "events", 1).await.status(), 201);
+    // No replica tells the primary what it has: the record is in the primary's log and the confirmed end stays at 0, as
+    // right after the primary restarts (KI-056).
+    cluster.network.hold_kind("stream-fetch");
+    publish(node, "events", "?partition=0&acks=leader", "{\"n\":1}").await;
+    let partitions: Value = node
+        .client_get("/topics/events/partitions")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(partitions["partitions"][0]["endOffset"], 0, "{partitions}");
+
+    let response = node
+        .client
+        .delete(node.client_url("/topics/events?ifEmpty=true"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(common::error_code(response, 409).await, "topic.not-empty");
+
+    cluster.network.release_kind("stream-fetch");
+    let kept = eventually_some("the record is confirmed", || async {
+        let kept = read(node, "events", "?partition=0&offset=0").await;
+        (!kept.is_empty()).then_some(kept)
+    })
+    .await;
+    assert_eq!(kept, vec![json!({"n":1})]);
     cluster.shutdown().await;
 }

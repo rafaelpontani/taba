@@ -3,7 +3,7 @@ title: "Known issues: open"
 summary: "The intermittent tests and known issues still open (or reopened): each with its status, dates, cause found so far, next step and the history of occurrences and attempts. The fixed ones are in 36f."
 type: reference
 status: partial
-verified-on: 2026-12-24 @ 9a59c78
+verified-on: 2026-12-25 @ d7dd5c6
 sources: [.github/workflows/release.yml, .github/workflows/codeql.yml, crates/taba-node/tests/backup.rs, connectors/pulumi/scripts/generate.sh, crates/taba-node/src/cluster/recovery/mod.rs, crates/taba-node/src/cluster/recovery/restoration.rs, crates/taba-node/src/cluster/recovery/finish.rs, crates/taba-node/tests/restore_lives.rs, crates/taba-node/tests/regroup.rs, crates/taba-node/src/engine/messages/blocks.rs, connectors/gateway-contract/drivers/go/main.go, connectors/gateway-contract/scenarios/aws/sqs-standard.scn, connectors/gateway-contract/scenarios/taba/limits-sqs.scn, crates/taba-node/tests/partition.rs, crates/taba-node/tests/batch.rs, crates/taba-node/src/cluster/replication/definitions.rs, crates/taba-node/tests/cold_start.rs, crates/taba-node/src/cluster/channel/mod.rs, crates/taba-node/tests/channel.rs, crates/taba-node/tests/failures.rs, crates/taba-node/tests/replication.rs, crates/taba-node/tests/notify.rs, crates/taba-node/tests/common/cluster.rs, crates/taba-node/src/cluster/sync/mod.rs, crates/taba-node/src/cluster/service/mod.rs]
 ---
 
@@ -12,22 +12,6 @@ sources: [.github/workflows/release.yml, .github/workflows/codeql.yml, crates/ta
 > Read first: [25-testing.md](25-testing.md).
 
 This file holds the sections of the issues that are **open** (`Open` or `Reopened`). Their index, where each file is and the pattern of a section are in [36-known-issues.md](36-known-issues.md); the fixed ones are in [36f-known-issues.md](36f-known-issues.md).
-
-## KI-056: A stream with records removed by ifEmpty right after its primary restarted
-
-**Status:** Open · **Found on:** 2026-12-24 · **Fixed on:** —
-
-- **Where:** `ensure_stream_empty` (`crates/taba-node/src/http/topics/mod.rs`), the check of `DELETE /topics/{topic}?ifEmpty=true` on a stream.
-- **Symptom:** `204`, and the stream is removed with its records, where `409 topic.not-empty` is expected.
-- **Cause:** the check takes as empty a partition whose `endOffset` is not above its `startOffset`, and the `endOffset` is the confirmed end, which a primary that has just restarted counts from 0 until a replica fetches from it ([KI-055](36f-known-issues.md#ki-055-the-confirmed-end-of-a-stream-read-before-a-restarted-primary-knew-it)). Reproduced with the fetches to the restarted node held (a temporary change of the test of KI-055): the 3 runs in which it led the partition and answered `endOffset` 0 removed the stream with its record; the other 9 answered `409`.
-- **Risk:** only in the moment between the restart of the primary and the first fetch of a replica, and longer if no replica reaches it. `DELETE` without `ifEmpty` removes the records by design and is not affected.
-- **Next step:** decide by the end of the log of the primary, not by the confirmed end (a record not confirmed yet is also a record), with a test that holds the fetches and expects `409`.
-
-**History**
-
-| Date | Event |
-|---|---|
-| 2026-12-24 | Found by reading who else uses the `endOffset` of KI-055, and reproduced as above. |
 
 ## KI-054: An exclusion that does not end in an overloaded hunt
 

@@ -23,6 +23,7 @@ use super::openapi::{
 };
 use super::{AppState, json, topic_stats};
 use crate::core::error::{ErrorCode, ErrorResponse, TabaError};
+use crate::core::topic::TopicDefinition;
 use crate::engine::topics::{ListQuery, PutOutcome, Recreate};
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -200,7 +201,7 @@ async fn update(
     operation_id = "putTopic",
     params(
         ("topic" = String, Path, description = "The topic name."),
-        ("recreate" = Option<String>, Query, description = "Only when the `type`, `fifo` or `volatile` differ: `if-empty` recreates only if the queue and its dead-letter hold no message (`409 topic.not-empty` otherwise); `always` recreates and loses the messages. Absent: `409 topic.immutable-mismatch`.")
+        ("recreate" = Option<String>, Query, description = "Only when the `type`, `fifo` or `volatile` differ: `if-empty` recreates only if the queue and its dead-letter hold no message, or the stream retains no record (`409 topic.not-empty` otherwise); `always` recreates and loses the messages. Absent: `409 topic.immutable-mismatch`.")
     ),
     request_body(content = TopicPutRequest, content_type = "application/json"),
     responses(
@@ -211,7 +212,7 @@ async fn update(
                 ("Taba-Topic-Recreated" = Option<String>, description = "`true` when the topic was removed and created again.")
             )),
         (status = 400, description = "Invalid body or query: `validation.failed`, `required`, `invalid-name`, `reserved-name`, `not-applicable`, `out-of-range`, `max-bytes-above-hard-limit` or `unknown-field` (`name` included).", body = ErrorResponse),
-        (status = 409, description = "`topic.immutable-mismatch` (another `type`, `fifo` or `volatile`, with each in `details`), `topic.not-empty` (`recreate=if-empty` on a queue with messages) or `cluster.conflict` (the topic changed during the request: repeat it).", body = ErrorResponse),
+        (status = 409, description = "`topic.immutable-mismatch` (another `type`, `fifo` or `volatile`, with each in `details`), `topic.not-empty` (`recreate=if-empty` on a queue with messages or a stream with records) or `cluster.conflict` (the topic changed during the request: repeat it).", body = ErrorResponse),
         AuthErrors, RateLimited, ClusterUnavailable
     )
 )]
@@ -232,7 +233,12 @@ async fn put(
             // that was found empty.
             Recreate::IfEmpty => match state.topics.needs_recreate(&request)? {
                 Some(id) => {
-                    ensure_empty(&state, &topic).await?;
+                    match state.topics.definition(&topic) {
+                        Some(definition) if definition.stream().is_some() => {
+                            ensure_stream_empty(&state, &definition).await?;
+                        }
+                        _ => ensure_empty(&state, &topic).await?,
+                    }
                     (Recreate::Always, Some(id))
                 }
                 None => (Recreate::IfEmpty, None),
@@ -275,21 +281,25 @@ async fn ensure_empty(state: &AppState, queue: &str) -> Result<(), ApiError> {
         .into())
 }
 
-/// A stream is empty when no partition retains a record (its first retained offset is its end).
+/// A stream is empty when the log of no partition holds a record: its first retained offset is the end of the log. The
+/// confirmed end does not tell, since a primary that has just restarted counts it from 0 again (KI-056), and a record
+/// that is not confirmed yet is also a record.
 async fn ensure_stream_empty(
     state: &AppState,
-    topic: &str,
-    topic_id: &str,
-    partitions: u32,
+    definition: &TopicDefinition,
 ) -> Result<(), ApiError> {
-    let infos = futures_util::future::join_all(
-        (0..partitions).map(|p| state.streams.partition_info(topic, topic_id, p)),
-    )
+    let partitions = definition.stream().map_or(0, |stream| stream.partitions);
+    let infos = futures_util::future::join_all((0..partitions).map(|p| {
+        state
+            .streams
+            .partition_info(&definition.name, &definition.id, p)
+    }))
     .await;
     let mut held: u64 = 0;
     for info in infos {
         let info = info?;
-        held += info.end_offset.saturating_sub(info.start_offset);
+        let end = info.log_end.unwrap_or(info.end_offset);
+        held += end.saturating_sub(info.start_offset);
     }
     if held == 0 {
         return Ok(());
@@ -432,9 +442,8 @@ async fn remove(
             if definition.queue().is_some() {
                 ensure_empty(&state, &topic).await?;
             }
-            if let Some(stream) = definition.stream() {
-                ensure_stream_empty(&state, &definition.name, &definition.id, stream.partitions)
-                    .await?;
+            if definition.stream().is_some() {
+                ensure_stream_empty(&state, &definition).await?;
             }
             // Only the life that was counted: a topic recreated meanwhile is not removed.
             state.topics.delete_expected(&topic, &definition.id).await?;

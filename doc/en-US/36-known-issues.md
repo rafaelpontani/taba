@@ -3,7 +3,7 @@ title: Known issues
 summary: "Index of the known issues: the open ones in a table, where the open (36a) and the fixed (36f) are, and the pattern every section follows."
 type: reference
 status: partial
-verified-on: 2026-12-24 @ 9a59c78
+verified-on: 2026-12-25 @ d7dd5c6
 sources: [AGENTS.md, docker/hang-hunt.sh, crates/taba-node/tests/common/cluster.rs]
 ---
 
@@ -32,7 +32,6 @@ A section is **never deleted**; it moves between the two files, and its row move
 
 | Code | Issue | Status | Found on |
 |---|---|---|---|
-| KI-056 | [A stream with records removed by ifEmpty right after its primary restarted](36a-known-issues.md#ki-056-a-stream-with-records-removed-by-ifempty-right-after-its-primary-restarted) | Open | 2026-12-24 |
 | KI-054 | [An exclusion that does not end in an overloaded hunt](36a-known-issues.md#ki-054-an-exclusion-that-does-not-end-in-an-overloaded-hunt) | Open | 2026-12-24 |
 | KI-050 | [A cluster test that picks a port and loses it to another test](36a-known-issues.md#ki-050-a-cluster-test-that-picks-a-port-and-loses-it-to-another-test) | Open | 2026-12-15 |
 | KI-048 | [A copy that does not learn of a delivery on a plain queue](36a-known-issues.md#ki-048-a-copy-that-does-not-learn-of-a-delivery-on-a-plain-queue) | Open | 2026-12-05 |

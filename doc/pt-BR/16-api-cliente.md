@@ -3,7 +3,7 @@ título: API de cliente
 resumo: Manual rota a rota da API que as aplicações usam — tópicos, mensagens (publicar, consumir, invisibilidade, ack, prune), tokens, quem é o token, os nós e as estatísticas, e as operações de cluster e de nó para o token raiz — com parâmetros, DTOs, status e exemplos.
 tipo: referência
 status: estável
-verificado-em: 2026-12-23
+verificado-em: 2026-12-25
 fontes: [crates/taba-node/src/http/topics, crates/taba-node/src/http/messages, crates/taba-node/src/http/tokens, crates/taba-node/src/http/auth, crates/taba-node/src/http/nodes, crates/taba-node/src/http/topic_stats, crates/taba-node/src/core/topic, crates/taba-node/src/core/validation, crates/taba-node/src/core/content]
 ---
 
@@ -191,7 +191,7 @@ curl -s -X PUT localhost:8080/topics/pedidos -H 'Content-Type: application/json'
 | `recreate` | Resultado |
 |---|---|
 | ausente | `409 topic.immutable-mismatch`, com cada campo, o valor atual e o pedido em `details`. Nada muda |
-| `if-empty` | Recria só se a fila e a dead-letter não tiverem nenhuma mensagem em **todos** os nós; senão `409 topic.not-empty` (com a contagem). Um nó que não responde à contagem é `503 cluster.quorum-unavailable`: nunca recria às cegas |
+| `if-empty` | Recria só se a fila e a dead-letter não tiverem nenhuma mensagem em **todos** os nós; senão `409 topic.not-empty` (com a contagem). Um nó que não responde à contagem é `503 cluster.quorum-unavailable`: nunca recria às cegas. Um [stream](53-streams.md#apagar-um-stream) só é recriado se nenhuma partição guardar um registro |
 | `always` | Remove o tópico, as mensagens e a dead-letter e cria de novo, como `DELETE` + `POST` |
 
 Sem diferença nos imutáveis, `recreate` é ignorado; outro valor é `400 validation.failed`. Quem conta é o nó que recebeu a chamada (a mesma coleta das estatísticas de tópico), que diz ao dono o `id` contado; o dono só recria esse `id`, e um tópico que mudou nesse meio-tempo é `409 cluster.conflict` com `Retry-After: 1` (repita o `PUT`). Numa fila volátil, o `PUT` não conta como atividade (só o consumo conta).
@@ -217,7 +217,7 @@ Sem diferença nos imutáveis, `recreate` é ignorado; outro valor é `400 valid
 
 Remove o tópico e **todas as suas mensagens, mesmo as pendentes**: sem `ifEmpty`, **sempre funciona**, sem checagem. Remove também a dead-letter. Falha no registro cancela (rollback); falha no commit, já decidido, não cancela: o coordenador insiste. Nunca há remoção parcial visível. `204`. Em `503 cluster.commit-timeout` a remoção **vai se completar** (um `GET` depois dará `404`). `409 topic.read-only` na dead-letter.
 
-**`?ifEmpty=true`** ([D216](30-decisoes.md#declarar-um-tópico-d210-d214-a-d216)) só remove uma fila sem nenhuma mensagem, contando a fila e a dead-letter em todos os nós: senão `409 topic.not-empty` (nada é removido), e `503 cluster.quorum-unavailable` se algum nó não responder à contagem. Só remove o `id` que contou, então um tópico recriado nesse meio-tempo fica. Num distribuidor não muda nada (distribuidor não guarda mensagem). Num [stream](53-streams.md#apagar-um-stream) pergunta os offsets ao primário de cada partição: um stream que retém algum registro é `409 topic.not-empty`, e um primário que não responde dá o próprio erro (nada é removido). Valor diferente de `true` ou `false` é `400 validation.failed`. O mesmo limite de melhor esforço do `recreate=if-empty` ([acima](#criar-ou-atualizar-um-tópico-put-topicstopic)).
+**`?ifEmpty=true`** ([D216](30-decisoes.md#declarar-um-tópico-d210-d214-a-d216)) só remove uma fila sem nenhuma mensagem, contando a fila e a dead-letter em todos os nós: senão `409 topic.not-empty` (nada é removido), e `503 cluster.quorum-unavailable` se algum nó não responder à contagem. Só remove o `id` que contou, então um tópico recriado nesse meio-tempo fica. Num distribuidor não muda nada (distribuidor não guarda mensagem). Num [stream](53-streams.md#apagar-um-stream), pergunta ao primário de cada partição se o log dela guarda um registro, confirmado ou não: um stream que retém algum registro é `409 topic.not-empty`, e um primário que não responde dá o próprio erro (nada é removido). Valor diferente de `true` ou `false` é `400 validation.failed`. O mesmo limite de melhor esforço do `recreate=if-empty` ([acima](#criar-ou-atualizar-um-tópico-put-topicstopic)).
 
 ---
 

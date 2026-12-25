@@ -3,7 +3,7 @@ título: Decisões
 resumo: O registro das decisões já tomadas, por tema, com o código estável de cada dúvida (D…) e onde está descrita, e os problemas já resolvidos (PRB-…) — o "porquê" por trás do que os outros documentos descrevem.
 tipo: referência
 status: estável
-verificado-em: 2026-12-24
+verificado-em: 2026-12-25
 fontes: [crates/taba-node/src, connectors, .github/workflows, doc/pt-BR/32-roadmap.md]
 ---
 
@@ -325,6 +325,7 @@ Como o cluster retoma do disco depois de uma queda total: [07-cluster.md](07-clu
 | D214 | **O cluster roda uma versão só do Taba: a rota, a operação entre nós e os conectores saem juntos.** Não há detecção de suporte nem outro caminho para um dono de versão anterior. Durante uma atualização gradual, um `PUT` que chega a um nó já atualizado cujo dono da definição ainda está na versão antiga falha; repete-se quando todos os nós estiverem atualizados (PRB-104) | [16-api-cliente.md](16-api-cliente.md#criar-ou-atualizar-um-tópico-put-topicstopic) |
 | D215 | **O `PUT` é substituição completa.** O que fica de fora volta ao padrão (`ttl`, `maxDeliveries`, `maxMessageBytes` para `null`; `tags` para `{}`; `prefixes` para `[]`; `idleTimeout` para 600 numa fila volátil; `fifo` e `volatile` contam como `false`), de modo que o corpo declarado é o resultado, que é o que uma declaração precisa. O `PATCH` continua a alteração parcial. Nada a mudar dá `200` sem versão nova. O `200` não separa "alterado" de "igual" (PRB-105). Quem só quer que a fila exista usa o `POST` tratando o `409`, ou o `autoCreate` do consumo | [16-api-cliente.md](16-api-cliente.md#criar-ou-atualizar-um-tópico-put-topicstopic) |
 | D216 | **O que é imutável (o tipo, `fifo`, `volatile`) não muda no lugar; o `PUT` só recria quando pedido, e o `DELETE` pode recusar uma fila com mensagens.** Mudar no lugar perderia ou reinterpretaria as mensagens guardadas. Sem `recreate`, a diferença é `409 topic.immutable-mismatch` com cada campo em `details`; `?recreate=if-empty` só recria uma fila cujas mensagens e dead-letter estão vazias em todos os nós (senão `409 topic.not-empty`; `503` se algum nó não responder à contagem); `?recreate=always` remove e cria de novo, perdendo as mensagens. Quem conta é o nó que recebe a chamada, e o dono só recria o `id` contado. O `DELETE ?ifEmpty=true` tem a mesma conferência, para um `destroy` não apagar mensagens sem querer. A conferência é de melhor esforço e uma recriação tem uma janela de `404` (PRB-103); a conversão sem perda é uma receita (uma fila nova), não uma função do servidor | [16-api-cliente.md](16-api-cliente.md#criar-ou-atualizar-um-tópico-put-topicstopic) |
+| D395 | **Um stream está vazio quando o log de nenhuma partição guarda um registro, confirmado ou não**, para o `DELETE ?ifEmpty=true` e para o `PUT ?recreate=if-empty`. O fim confirmado não serve: um primário recém-reiniciado volta a contá-lo a partir de 0 até uma réplica fazer fetch nele (KI-056). O primário responde o fim do log ao lado do fim confirmado; um nó de uma versão anterior não o envia, e aí vale o fim confirmado, como antes. Descartado: esperar pelo fim confirmado, que prende a chamada enquanto nenhuma réplica alcançar o primário | [53-streams.md](53-streams.md#apagar-um-stream) |
 
 ## Provider Terraform e OpenTofu (D211, D218 a D221)
 

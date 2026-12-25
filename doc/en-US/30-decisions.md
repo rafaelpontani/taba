@@ -3,7 +3,7 @@ title: Decisions
 summary: The record of decisions already made, by theme, with the stable code of each question (D…) and where it is described, and the problems already resolved (PRB-…) — the "why" behind what the other documents describe.
 type: reference
 status: stable
-verified-on: 2026-12-24
+verified-on: 2026-12-25
 sources: [crates/taba-node/src, connectors, .github/workflows, doc/en-US/32-roadmap.md]
 ---
 
@@ -324,6 +324,7 @@ How the cluster resumes from disk after a total fall: [07-cluster.md](07-cluster
 | D214 | **The cluster runs one Taba version: the route, the operation between nodes and the connectors come out together.** There is no detection of support nor another path for an owner on an older version. During a rolling upgrade, a `PUT` that reaches an updated node whose definition owner is still on the old version fails; it is repeated once every node is updated (PRB-104) | [16-client-api.md](16-client-api.md#create-or-update-a-topic-put-topicstopic) |
 | D215 | **`PUT` is a full replacement.** What is left out goes back to the default (`ttl`, `maxDeliveries`, `maxMessageBytes` to `null`; `tags` to `{}`; `prefixes` to `[]`; `idleTimeout` to 600 on a volatile queue; `fifo` and `volatile` count as `false`), so the declared body is the result, which is what a declaration needs. `PATCH` stays the partial update. Nothing to change gives `200` without a new version. The `200` does not tell "changed" from "unchanged" (PRB-105). Whoever only wants the queue to exist uses `POST` and treats the `409`, or the `autoCreate` of consumption | [16-client-api.md](16-client-api.md#create-or-update-a-topic-put-topicstopic) |
 | D216 | **What is immutable (the type, `fifo`, `volatile`) does not change in place; `PUT` recreates only when asked, and `DELETE` can refuse a queue with messages.** Changing them in place would lose or reinterpret the stored messages. Without `recreate`, a difference is `409 topic.immutable-mismatch` with each field in `details`; `?recreate=if-empty` recreates only a queue whose messages and dead-letter are empty on every node (`409 topic.not-empty` otherwise, `503` if a node does not answer the count); `?recreate=always` removes and creates again, losing the messages. The node that receives the call counts and the owner only recreates the `id` counted. `DELETE ?ifEmpty=true` has the same check, so a `destroy` does not drop messages by accident. The check is best-effort and a recreation has a window of `404` (PRB-103); a conversion without loss is a recipe (a new queue), not a server feature | [16-client-api.md](16-client-api.md#create-or-update-a-topic-put-topicstopic) |
+| D395 | **A stream is empty when the log of no partition holds a record, whether or not it is confirmed**, for `DELETE ?ifEmpty=true` and for `PUT ?recreate=if-empty`. The confirmed end does not tell: a primary that has just restarted counts it from 0 again until a replica fetches from it (KI-056). The primary answers the end of its log next to the confirmed end; a node of an earlier release does not send it, and the confirmed end counts, as before. Discarded: waiting for the confirmed end, which holds the call for as long as no replica reaches the primary | [53-streams.md](53-streams.md#deleting-a-stream) |
 
 ## Terraform and OpenTofu provider (D211, D218 to D221)
 
