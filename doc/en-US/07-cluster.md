@@ -3,7 +3,7 @@ title: Cluster
 summary: The life cycle of the cluster — how a node joins, how failure is detected and voted on, freezing, return, call forwarding, synchronization, drain, one-node profile and resuming from disk after a total fall.
 type: explanation
 status: stable
-verified-on: 2026-12-10
+verified-on: 2026-12-25
 sources: [crates/taba-node/src/cluster/members, cluster/service, cluster/channel, cluster/vote, cluster/health, cluster/sync, cluster/recovery, cluster/drain, cluster/state, cluster/restore, cluster/upgrade, cluster/replication/definitions.rs, http/forward]
 ---
 
@@ -78,7 +78,7 @@ If two changes are coordinated at the same time by different members, the one wi
 ![Removal of a node by failure](../diagrams/img/en-US/node-removal.svg)
 
 1. The permanent channel carries a **heartbeat** (*keepalive*) every `cluster.channel.keepalive.interval` (default **2 s**). **There is no separate ping.**
-2. The channel with a peer **drops** when a call fails, or nothing arrives for `2 × keepalive.interval` (at least 500 ms). The following calls, every `cluster.channel.reconnect.backoff` (default 1 s), are the retries; when `cluster.channel.reconnect.retries` (default **3**) are exhausted, the **vote** opens.
+2. The channel with a peer **drops** when a call fails, or nothing arrives for `2 × keepalive.interval` (at least 500 ms). The following calls, every `cluster.channel.reconnect.backoff` (default 1 s), are the retries; when `cluster.channel.reconnect.retries` (default **3**) are exhausted, the **vote** opens. Both nodes try to open the channel again; an attempt that fails after the other node has already opened it changes nothing: the channel is up.
 3. Meanwhile, the signals to the node pile up in an in-memory **output queue**. If it exceeds `cluster.channel.queue.max-size` (default 10,000) or `max-age` (default 60 s), the node on the other side is treated as **failed** and the vote opens without waiting for the end of the retries.
 4. **Exclusion vote.** Each vote is `yes` if the voter also cannot reach the candidate. The voter reaches it when its channel with it is up **and** the candidate has said something on that connection within the silence deadline (`2 × cluster.channel.keepalive.interval`, at least 500 ms); a connection the candidate has just opened and on which it has said nothing does not count, otherwise a node that only opens connections and stays mute would look reachable at every reopening. It requires `ceil(S × cluster.vote.quorum-percent)` votes from **S healthy nodes** (default 51%), with at least `cluster.vote.min-voters` voters (default 2). A **healthy** node is one that the node opening the vote sees with the channel active and that answers the request; nodes that are down **do not vote and are not in the base**. Without enough healthy nodes, no exclusion takes effect (condition `quorum-lost`).
 5. **Who coordinates the exclusion:** the one with the **lowest ID among those who voted**. The one of order `k` waits `k × write.commit.timeout` before trying, if the node is still in the table.

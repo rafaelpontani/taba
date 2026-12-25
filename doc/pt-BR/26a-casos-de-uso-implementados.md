@@ -6918,6 +6918,16 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 
 ---
 
+### UC-CAN-030
+
+**Caso:** Depois de uma queda os dois nós abrem o canal, e a tentativa de um **falha depois que a conexão do outro foi aceita**  
+**Então:** o canal continua de pé na conexão aceita, e o nó segue pedindo ao peer as mensagens prontas dele. A tentativa que falhou não conta para a votação.  
+**Nível:** C  
+**Testes:**
+  - `tests/channel.rs::an_attempt_that_fails_after_the_peer_opened_the_channel_does_not_take_it_down`
+
+---
+
 
 ## INV: Invisibilidade no dono e nas réplicas
 
