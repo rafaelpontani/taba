@@ -9,7 +9,7 @@
 #
 # The `docker-compose.yml` next to it starts a complete cluster.
 
-FROM rust:1-alpine@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS build
+FROM rust:1-alpine@sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32 AS build
 RUN apk add --no-cache build-base
 WORKDIR /src
 # Static, linked against musl. With --target the RUSTFLAGS do not apply to procedural macros (which run
