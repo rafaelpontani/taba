@@ -458,12 +458,9 @@ fn altgr_characters_work_as_keys_and_in_text_fields() {
     };
     let mut sim = on_tokens(Lang::EnUs);
     sim.send(altgr('/'));
-    assert!(matches!(sim.m.modal, Some(Modal::Input(_))));
+    assert!(crate::tui::filter::typing(&sim.m));
     sim.send(altgr('@'));
-    let Some(Modal::Input(input)) = &sim.m.modal else {
-        panic!("the filter box should be open");
-    };
-    assert_eq!(input.value, "@");
+    assert_eq!(sim.m.filters.text(Tab::Tokens), "@");
     sim.code(KeyCode::Esc);
 
     sim.send(altgr('?'));

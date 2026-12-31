@@ -321,6 +321,8 @@ struct TopicState {
     checked_max_deliveries: Option<Option<u64>>,
     /// What the topic counts since the node opened it (doc 11).
     stats: TopicCounters,
+    /// The consumers waiting on this node for a message of the queue ([`WaitingConsumer`]).
+    waiting: Arc<AtomicU64>,
     /// In the cluster: the messages kept here that the node is **not** the delivery owner of. Only the
     /// block's primary puts them in the index (doc 13, section 12.7).
     replicas: ReplicaSet,
@@ -619,6 +621,16 @@ pub struct LongPoll<'a> {
     expired: bool,
 }
 
+/// A consumer waiting for a message of a queue: a `GET` in its long polling, or a subscription of a gateway that
+/// pushes. It counts in `waitingConsumers` while it lives.
+pub struct WaitingConsumer(Arc<AtomicU64>);
+
+impl Drop for WaitingConsumer {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 impl crate::engine::stream::Waiting for LongPoll<'_> {
     fn finish(mut self: Box<Self>, delivered: bool, expired: bool) {
         self.delivered = Some(delivered);
@@ -655,8 +667,8 @@ impl crate::engine::stream::Source for Messages {
         })
     }
 
-    fn listen(&self, _topic: &str) -> Option<Box<dyn std::any::Any + Send>> {
-        None
+    fn listen(&self, topic: &str) -> Option<Box<dyn std::any::Any + Send>> {
+        Some(Box::new(self.waiting_consumer(topic)))
     }
 
     fn draining(&self) -> bool {
@@ -1022,6 +1034,7 @@ impl Messages {
             group_ms: HashMap::new(),
             checked_max_deliveries: None,
             stats: TopicCounters::new(),
+            waiting: Arc::default(),
             replicas: ReplicaSet::default(),
             dead_letter_inflight: HashSet::new(),
             held_asked: HashSet::new(),
@@ -1862,6 +1875,27 @@ impl Messages {
         LongPoll::start(&self.counters)
     }
 
+    /// Counts one more consumer waiting on the queue while the returned value lives.
+    pub fn waiting_consumer(&self, topic: &str) -> WaitingConsumer {
+        let state = self.state_of(topic);
+        let waiting = lock(&state).waiting.clone();
+        waiting.fetch_add(1, Ordering::Relaxed);
+        WaitingConsumer(waiting)
+    }
+
+    /// Counts a consume call that is about to be answered without a message (`emptyReceives`). The node that
+    /// received the call counts it, whoever owns the messages.
+    pub fn count_empty_receive(&self, topic: &str) {
+        let now = self.clock.now_millis();
+        let state = self.state_of(topic);
+        let mut state = lock(&state);
+        state.stats.empty_receives += 1;
+        state
+            .rates
+            .empty
+            .record(now, 1, self.rules.rate_window_secs);
+    }
+
     /// So long polling knows how long to sleep and whether a ready one is left: when the next invisible one
     /// becomes deliverable again and whether the owner still has a ready message.
     pub fn wait_hints(&self, topic: &str) -> (Option<u64>, bool) {
@@ -1895,6 +1929,9 @@ impl Messages {
             Duration::from_secs(params.wait_secs),
         )
         .await?;
+        if outcome.deliveries.is_empty() {
+            self.count_empty_receive(&view.definition.name);
+        }
         Ok(outcome.deliveries.into_iter().map(|d| d.message).collect())
     }
 
@@ -2656,7 +2693,9 @@ impl Messages {
                 counters: state.stats.clone(),
                 publish_rate: state.rates.published.per_second(now, window),
                 consume_rate: state.rates.consumed.per_second(now, window),
+                empty_receive_rate: state.rates.empty.per_second(now, window),
                 ack_rate: state.rates.acked.per_second(now, window),
+                waiting_consumers: state.waiting.load(Ordering::Relaxed),
                 visible: state.index.ready_count() as u64,
                 invisible: state.index.processing_count() as u64,
                 oldest_ms: self.oldest_owned_age(name, &state),

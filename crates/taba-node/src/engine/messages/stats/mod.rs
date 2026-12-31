@@ -24,6 +24,8 @@ pub struct TopicCounters {
     pub published_bytes: u64,
     pub publish_errors: u64,
     pub consumed: u64,
+    /// Consume calls this node answered without a message, with or without a `waitTime`.
+    pub empty_receives: u64,
     pub acked: u64,
     /// FIFO only: publications discarded as duplicates.
     pub deduplicated: u64,
@@ -43,6 +45,7 @@ impl TopicCounters {
             published_bytes: 0,
             publish_errors: 0,
             consumed: 0,
+            empty_receives: 0,
             acked: 0,
             deduplicated: 0,
             redelivered: 0,
@@ -206,7 +209,11 @@ pub struct TopicSnapshot {
     pub counters: TopicCounters,
     pub publish_rate: f64,
     pub consume_rate: f64,
+    /// Consume calls answered without a message, per second.
+    pub empty_receive_rate: f64,
     pub ack_rate: f64,
+    /// Consumers waiting on this node for a message of the queue right now.
+    pub waiting_consumers: u64,
     pub visible: u64,
     pub invisible: u64,
     /// The oldest message not yet acknowledged.

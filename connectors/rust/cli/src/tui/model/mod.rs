@@ -12,6 +12,7 @@ use crate::tui::api::{
     Nodes, Reason, ResetTarget, Severity, StopReport, Token, Topic, TopicKind, TopicNumbers,
 };
 use crate::tui::editor::Editor;
+use crate::tui::filter::Filters;
 use crate::tui::history::{History, Point, Ring};
 use crate::tui::i18n::{self, Lang};
 use crate::tui::prom::{self, Metrics};
@@ -282,10 +283,6 @@ pub enum InputPurpose {
         node: String,
         series: usize,
     },
-    /// The part of a token name the Tokens tab filters by.
-    TokenFilter,
-    /// The part of a topic name the Topics tab filters by.
-    TopicFilter,
     /// The `id` of the transaction to open.
     TransactionFind,
     /// What `f` looks for in the rows of the Messages view (D346).
@@ -507,7 +504,6 @@ pub struct TokensScreen {
     pub pages: u32,
     /// The selected token, by id.
     pub selected: Option<String>,
-    pub filter: String,
     pub sort: TokenSort,
 }
 
@@ -518,7 +514,6 @@ impl Default for TokensScreen {
             reading: Vec::new(),
             pages: 0,
             selected: None,
-            filter: String::new(),
             sort: TokenSort::NewestFirst,
         }
     }
@@ -571,7 +566,7 @@ pub enum TopicTab {
 }
 
 /// A message this session received (TUI-MSG-04): the API does not list a queue, so these rows are what was read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Received {
     pub id: String,
     pub group: Option<String>,
@@ -580,7 +575,7 @@ pub struct Received {
     pub content_type: String,
     /// The body as text (lossy for bytes that are not UTF-8).
     pub body: String,
-    /// The first bytes of the body as they came, for the formatted and the base64 views.
+    /// The first bytes of the body as they came, which is what the open message shows.
     pub raw: Vec<u8>,
     pub receipt: String,
     /// When it was received (ms since the app opened).
@@ -609,6 +604,16 @@ pub enum BodyView {
     Base64,
 }
 
+/// The reading of the body of an open message: the first row on the screen, and the search (`/`) with the match the
+/// person is on.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Reading {
+    pub scroll: usize,
+    pub find: String,
+    pub typing: bool,
+    pub hit: usize,
+}
+
 /// What the Messages view of a topic holds.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Messages {
@@ -617,6 +622,8 @@ pub struct Messages {
     pub selected: usize,
     /// How the body of an open message is shown.
     pub view: BodyView,
+    /// Where the reading of the open message is, and the text looked for in it.
+    pub reading: Reading,
     /// What the last publish, receive or prune said (severity, text).
     pub last: Option<(Severity, String)>,
     /// A stream: the partition last read and where its next read starts, which the read form offers next.
@@ -749,7 +756,6 @@ pub struct TopicsScreen {
     pub stats_pages: u32,
     /// The selected topic, by name.
     pub selected: Option<String>,
-    pub filter: String,
     pub sort: TopicSort,
 }
 
@@ -766,7 +772,6 @@ impl Default for TopicsScreen {
             stats_reading: TopicStats::default(),
             stats_pages: 0,
             selected: None,
-            filter: String::new(),
             sort: TopicSort::Name,
         }
     }
@@ -925,6 +930,8 @@ pub struct Model {
     pub focused: bool,
     pub quit: bool,
     pub modal: Option<Modal>,
+    /// What the list of each tab is filtered by (`/`).
+    pub filters: Filters,
     pub notice: Option<Notice>,
     /// An action that is running (its reply has not come).
     pub busy: Option<ApiCall>,
@@ -976,6 +983,7 @@ impl Model {
             focused: true,
             quit: false,
             modal: first,
+            filters: Filters::default(),
             notice: None,
             busy: None,
             me: Feed::default(),
@@ -1010,6 +1018,7 @@ impl Model {
         self.generation += 1;
         self.awaiting_profile = false;
         self.busy = None;
+        self.filters = Filters::default();
         self.me = Feed::default();
         self.status = Feed::default();
         self.status_denied = None;

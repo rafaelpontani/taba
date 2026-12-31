@@ -24,6 +24,8 @@ pub mod editor;
 #[cfg(feature = "tui")]
 pub mod effect;
 #[cfg(feature = "tui")]
+pub mod filter;
+#[cfg(feature = "tui")]
 pub mod history;
 #[cfg(feature = "tui")]
 pub mod i18n;

@@ -402,9 +402,9 @@ fn the_tab_lists_the_transactions_of_the_cluster_and_opens_one() {
 
 /// UC: UC-CLI-068
 #[test]
-fn slash_opens_one_by_its_id() {
+fn f_opens_one_by_its_id() {
     let mut sim = Sim::on_transactions(Lang::EnUs);
-    sim.press('/');
+    sim.press('f');
     for c in "abc".chars() {
         sim.press(c);
     }

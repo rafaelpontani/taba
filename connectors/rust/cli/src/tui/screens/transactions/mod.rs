@@ -16,7 +16,7 @@ use crate::tui::effect::Effect;
 use crate::tui::history::{Point, Ring};
 use crate::tui::keymap::Action;
 use crate::tui::model::{
-    Confirm, Fail, Feed, Input, InputPurpose, Modal, Model, Pending, Received,
+    Confirm, Fail, Feed, Input, InputPurpose, Modal, Model, Pending, Received, Tab,
 };
 use crate::tui::prom::{self, Metrics};
 use crate::tui::screens::cluster::moved;
@@ -814,6 +814,20 @@ pub fn rows(m: &Model) -> Vec<(TxnInfo, bool)> {
     rows
 }
 
+/// The rows shown: those whose id, origin, status or topics have the filter in them.
+pub fn visible(m: &Model) -> Vec<(TxnInfo, bool)> {
+    let tx = m.tx();
+    let mut rows = rows(m);
+    rows.retain(|(info, _)| {
+        let topics = info.topics.join(" ");
+        let word = info.status.word();
+        let shown = tx.t(&format!("transaction.status.{word}"));
+        let item = [&info.id, &info.origin, word, &shown, &topics];
+        m.filters.accepts(Tab::Transactions, &item)
+    });
+    rows
+}
+
 pub fn selected_index(m: &Model, rows: &[(TxnInfo, bool)]) -> usize {
     m.transactions
         .selected
@@ -831,7 +845,7 @@ pub fn on_action(m: &mut Model, action: Action) -> Vec<Effect> {
         Action::First => step(m, i32::MIN / 2),
         Action::Last => step(m, i32::MAX / 2),
         Action::Enter => {
-            let rows = rows(m);
+            let rows = visible(m);
             let at = selected_index(m, &rows);
             match rows.into_iter().nth(at) {
                 Some((info, _)) => return open_detail(m, info.id.clone(), Some(info)),
@@ -857,7 +871,7 @@ pub fn on_action(m: &mut Model, action: Action) -> Vec<Effect> {
 }
 
 fn step(m: &mut Model, delta: i32) {
-    let rows = rows(m);
+    let rows = visible(m);
     if !rows.is_empty() {
         let next = moved(selected_index(m, &rows), delta, rows.len());
         // On the first row the cursor stays on top, whatever arrives.

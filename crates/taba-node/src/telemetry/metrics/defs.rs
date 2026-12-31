@@ -584,6 +584,18 @@ pub static TOPIC_CONSUMED: Def = def(
     "{message}",
     "Messages delivered on GET.",
 );
+pub static TOPIC_EMPTY_RECEIVES: Def = def(
+    "taba.topic.empty_receives",
+    Kind::Counter,
+    "{request}",
+    "Consume calls answered without a message.",
+);
+pub static TOPIC_WAITING_CONSUMERS: Def = def(
+    "taba.topic.waiting_consumers",
+    Kind::UpDownCounter,
+    "{consumer}",
+    "Consumers waiting on this node for a message of the topic.",
+);
 pub static TOPIC_ACKED: Def = def(
     "taba.topic.acked",
     Kind::Counter,
@@ -634,9 +646,11 @@ pub static TOPIC_CONDITION: Def = def(
 );
 
 /// The topic metrics, to delete them together.
-pub static TOPIC_DEFS: [&Def; 10] = [
+pub static TOPIC_DEFS: [&Def; 12] = [
     &TOPIC_PUBLISHED,
     &TOPIC_CONSUMED,
+    &TOPIC_EMPTY_RECEIVES,
+    &TOPIC_WAITING_CONSUMERS,
     &TOPIC_ACKED,
     &TOPIC_VISIBLE,
     &TOPIC_INVISIBLE,

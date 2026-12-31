@@ -703,6 +703,12 @@ pub struct TopicStats {
     pub acked: Option<u64>,
     pub consume_rate: Option<f64>,
     pub ack_rate: Option<f64>,
+    /// Consume calls answered without a message since the nodes started (queues), with or without `waitTime`.
+    pub empty_receives: Option<u64>,
+    /// Consume calls answered without a message, per second.
+    pub empty_receive_rate: Option<f64>,
+    /// Consumers waiting for a message right now: long polling calls and subscriptions of the AMQP gateway.
+    pub waiting_consumers: Option<u64>,
     pub consume_latency: Option<Latency>,
     pub visible_messages: Option<u64>,
     pub invisible_messages: Option<u64>,
@@ -798,6 +804,12 @@ pub struct TopicStatsGroup {
     pub acked: Option<u64>,
     pub consume_rate: Option<f64>,
     pub ack_rate: Option<f64>,
+    /// Consume calls answered without a message since the nodes started (queues), with or without `waitTime`.
+    pub empty_receives: Option<u64>,
+    /// Consume calls answered without a message, per second.
+    pub empty_receive_rate: Option<f64>,
+    /// Consumers waiting for a message right now: long polling calls and subscriptions of the AMQP gateway.
+    pub waiting_consumers: Option<u64>,
     pub visible_messages: Option<u64>,
     pub invisible_messages: Option<u64>,
     pub depth: Option<u64>,

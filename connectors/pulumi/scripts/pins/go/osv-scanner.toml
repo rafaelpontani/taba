@@ -1,0 +1,12 @@
+# Known vulnerabilities that the OSV scanner (and the OpenSSF Scorecard check Vulnerabilities) must not count in the Go
+# SDK. The source is scripts/pins/go/osv-scanner.toml: generate.sh empties sdk/ and copies it next to the go.mod.
+# Decision D227 (doc/en-US/30-decisions.md). Review on the date below.
+
+# GHSA-fjhj-hvgg-j937 (retry budget of the OTLP exporters) is fixed in otlptracegrpc 1.48.0 and otlploggrpc 0.24.0, the
+# versions used here. It still lists go.opentelemetry.io/otel/exporters/otlp/otlptrace with no fixed version, although
+# the code left that module in 1.3.0 (the advisory's own last affected version is "< 1.3.0"), so every version is
+# reported. Drop the entry when the advisory gets the upper bound.
+[[IgnoredVulns]]
+id = "GHSA-fjhj-hvgg-j937"
+ignoreUntil = 2027-06-30T00:00:00Z
+reason = "otlptrace has not had the affected code since 1.3.0; the exporters that have it are at the fixed version (D227)"

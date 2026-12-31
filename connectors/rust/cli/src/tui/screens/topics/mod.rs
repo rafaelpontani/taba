@@ -10,9 +10,7 @@ use crate::tui::api::{ApiCall, Severity, Topic, TopicKind, TopicNumbers};
 use crate::tui::editor::{Editor, Field, Outcome, Purpose};
 use crate::tui::effect::Effect;
 use crate::tui::keymap::Action;
-use crate::tui::model::{
-    Confirm, Input, InputPurpose, Modal, Model, Pending, TopicSort, TopicTab, Typed,
-};
+use crate::tui::model::{Confirm, Modal, Model, Pending, Tab, TopicSort, TopicTab, Typed};
 use crate::tui::screens::cluster::moved;
 use crate::tui::update::run;
 
@@ -24,17 +22,20 @@ pub mod view;
 /// How many pages of topics one read follows before it gives up (200 topics each).
 pub const MAX_PAGES: u32 = 25;
 
-/// The topics shown: those whose name has the filter in it, in the chosen order.
-pub fn visible(m: &Model) -> Vec<Topic> {
-    let wanted = m.topics.filter.to_lowercase();
-    let mut topics: Vec<Topic> = m
-        .topics
+/// Every topic of the list, before the filter: the dead-letter queues only when they are shown.
+pub fn listed(m: &Model) -> impl Iterator<Item = &Topic> {
+    m.topics
         .list
         .data
         .iter()
         .flatten()
         .filter(|t| m.topics.show_dead || !t.dead_letter)
-        .filter(|t| wanted.is_empty() || t.name.to_lowercase().contains(&wanted))
+}
+
+/// The topics shown: those whose name has the filter in it, in the chosen order.
+pub fn visible(m: &Model) -> Vec<Topic> {
+    let mut topics: Vec<Topic> = listed(m)
+        .filter(|t| m.filters.accepts(Tab::Topics, &[&t.name]))
         .cloned()
         .collect();
     match m.topics.sort {
@@ -152,13 +153,6 @@ pub fn on_action(m: &mut Model, action: Action) -> Vec<Effect> {
         }
         Action::TopicDead => {
             m.topics.show_dead = !m.topics.show_dead;
-            Vec::new()
-        }
-        Action::Filter => {
-            m.modal = Some(Modal::Input(Input {
-                purpose: InputPurpose::TopicFilter,
-                value: m.topics.filter.clone(),
-            }));
             Vec::new()
         }
         Action::TopicNew | Action::TopicEdit | Action::TopicDelete => {

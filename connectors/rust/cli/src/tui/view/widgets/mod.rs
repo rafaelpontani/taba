@@ -5,7 +5,7 @@ use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
-    Block, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap,
+    Block, Cell, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap,
 };
 use ratatui::Frame;
 
@@ -110,6 +110,64 @@ pub fn denied_text(m: &Model, fail: &Fail) -> String {
         None if fail.status == 401 => tx.t("denied.unauthorized"),
         None => tx.t("denied.generic"),
     }
+}
+
+/// A name cut to fit `room`, in the middle: names of a family share the start, and what tells them apart is often the
+/// end (`-dead-letter`, `-eu`).
+pub fn squeeze(name: &str, room: usize) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= room {
+        return name.to_owned();
+    }
+    let Some(kept) = room.checked_sub(1) else {
+        return String::new();
+    };
+    let tail = kept / 2;
+    let start: String = chars[..kept - tail].iter().collect();
+    let end: String = chars[chars.len() - tail..].iter().collect();
+    format!("{start}…{end}")
+}
+
+/// The cell of the name in a table, `width` columns wide, and the height of its row. A long name is cut on every row but
+/// the selected one, which grows as many lines as the whole name needs (up to `max_lines`).
+pub fn name_cell(
+    theme: Theme,
+    name: &str,
+    width: usize,
+    selected: bool,
+    max_lines: usize,
+) -> (Cell<'static>, u16) {
+    // The marker of the selected row takes two columns.
+    let room = width.saturating_sub(2).max(1);
+    if !selected {
+        return (Cell::from(format!("  {}", squeeze(name, room))), 1);
+    }
+    let whole: Vec<char> = squeeze(name, room * max_lines.max(1)).chars().collect();
+    let lines: Vec<Line> = whole
+        .chunks(room)
+        .enumerate()
+        .map(|(i, part)| {
+            let marker = if i == 0 { theme.selector() } else { "  " };
+            Line::from(format!("{marker}{}", part.iter().collect::<String>()))
+        })
+        .collect();
+    let height = u16::try_from(lines.len().max(1)).unwrap_or(1);
+    (Cell::from(lines), height)
+}
+
+/// The rows a table of `capacity` lines shows: the first one and how many. The selected row is always whole among
+/// them; `height` is how many lines it takes, and the others take one.
+pub fn rows_window(
+    selected: Option<usize>,
+    capacity: usize,
+    height: impl Fn(usize) -> u16,
+) -> (usize, usize) {
+    let Some(at) = selected else {
+        return (0, capacity);
+    };
+    let extra = usize::from(height(at)).saturating_sub(1);
+    let shown = capacity.saturating_sub(extra).max(1);
+    (at.saturating_sub(shown - 1), shown)
 }
 
 pub fn centered_line(text: impl Into<String>, style: Style) -> Paragraph<'static> {

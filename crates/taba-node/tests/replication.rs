@@ -895,6 +895,42 @@ async fn a_long_poll_on_one_node_is_woken_by_a_message_that_arrives_at_another()
     cluster.shutdown().await;
 }
 
+/// UC: UC-OPS-063
+#[tokio::test]
+async fn any_node_answers_the_empty_receives_and_the_waiting_consumers_of_the_whole_cluster() {
+    let cluster = TestCluster::start(3).await;
+    create_queue(cluster.node(1), "orders").await;
+    for number in [2, 3] {
+        let response = cluster
+            .node(number)
+            .client_get("/topics/orders/messages")
+            .await;
+        assert_eq!(response.status(), 200);
+    }
+    let worker = {
+        let client = cluster.node(2).client.clone();
+        let url = cluster
+            .node(2)
+            .client_url("/topics/orders/messages?waitTime=20");
+        tokio::spawn(async move { client.get(url).send().await.unwrap() })
+    };
+    cluster.node(2).until_long_polls(1).await;
+
+    let stats: Value = cluster
+        .node(1)
+        .client_get("/stats/topics/orders")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(stats["emptyReceives"], 2, "{stats}");
+    assert_eq!(stats["waitingConsumers"], 1, "{stats}");
+
+    publish(cluster.node(1), "orders", json!({"x": 1})).await;
+    assert_eq!(worker.await.unwrap().status(), 200);
+    cluster.shutdown().await;
+}
+
 const ROOT: &str = "raiz-raiz-raiz-raiz-raiz-raiz-raiz-0001";
 
 async fn create_token(node: &TestNode) -> (String, String) {

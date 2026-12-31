@@ -89,6 +89,17 @@ impl Theme {
         }
     }
 
+    /// A text that was looked for: the match the person is on stands out from the others.
+    pub fn found(self, current: bool) -> Style {
+        let base = Style::default().add_modifier(Modifier::BOLD);
+        match (self.color, current) {
+            (true, true) => base.fg(Color::Black).bg(Color::Yellow),
+            (true, false) => base.fg(Color::Yellow).bg(Color::Indexed(238)),
+            (false, true) => base.add_modifier(Modifier::REVERSED),
+            (false, false) => base.add_modifier(Modifier::UNDERLINED),
+        }
+    }
+
     pub fn severity(self, severity: Severity) -> Style {
         match severity {
             Severity::Ok => self.ok(),

@@ -49,6 +49,8 @@ impl RateWindow {
 pub struct Rates {
     pub published: RateWindow,
     pub consumed: RateWindow,
+    /// Consume calls answered without a message.
+    pub empty: RateWindow,
     pub acked: RateWindow,
 }
 

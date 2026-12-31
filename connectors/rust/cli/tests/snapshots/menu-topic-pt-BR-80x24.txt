@@ -21,4 +21,4 @@
 │O tipo, o FIFO e o volátil nunca mudam depois que o tópico é criado.          │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
- Enter ações  g gráficos  l idioma  h ajuda  q sair              ⟳ 5s · L pt-BR
+ Enter ações  / filtrar  g gráficos  l idioma  h ajuda  q sair   ⟳ 5s · L pt-BR

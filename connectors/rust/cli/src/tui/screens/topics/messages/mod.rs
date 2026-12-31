@@ -19,14 +19,17 @@ use crate::tui::update::run;
 
 use super::refuse;
 
+pub mod body;
 pub mod format;
 pub mod view;
 
 /// How much of a body a row keeps (the size shown is always the real one).
 const KEPT_BODY: usize = 4096;
 
-/// How many bytes of the body a row keeps as they came, for the formatted and the base64 views.
-const KEPT_RAW: usize = 16 * 1024;
+/// How many bytes of the body a row keeps as they came, for the open message: a reading of a queue has few rows, and
+/// the view of a stream may hold [`MAX_RECEIVED`] of them.
+const KEPT_RAW: usize = 1024 * 1024;
+const KEPT_RAW_STREAM: usize = 256 * 1024;
 
 fn monitor(m: &Model) -> Option<&TopicMonitor> {
     m.topics.monitor.as_ref()
@@ -193,6 +196,7 @@ pub fn on_action(m: &mut Model, action: Action) -> Vec<Effect> {
                     // The line of the last result belongs to the list, not to this message.
                     mon.messages.last = None;
                     m.modal = Some(Modal::Message);
+                    body::open(m);
                 }
             }
             Vec::new()
@@ -683,7 +687,7 @@ fn record_row(record: taba_client::stream::StreamMessage, now: u64) -> Received 
             .chars()
             .take(KEPT_BODY)
             .collect(),
-        raw: record.body.iter().take(KEPT_RAW).copied().collect(),
+        raw: record.body.iter().take(KEPT_RAW_STREAM).copied().collect(),
         id: record.id,
         group: record.group_id,
         deliveries: 0,
@@ -1414,12 +1418,16 @@ fn set_view(m: &mut Model, wanted: BodyView) -> Vec<Effect> {
             wanted
         };
     }
+    body::reshaped(m);
     Vec::new()
 }
 
-/// The keys of the open message: `v` changes its time, `d` deletes it, `Esc` closes.
+/// The keys of the open message: the ones that read its body, `v` changes its time, `d` deletes it, `Esc` closes.
 pub fn detail_key(m: &mut Model, event: ratatui::crossterm::event::KeyEvent) -> Vec<Effect> {
     use ratatui::crossterm::event::KeyCode;
+    if body::key(m, event) {
+        return Vec::new();
+    }
     let action = match event.code {
         KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => {
             m.modal = None;

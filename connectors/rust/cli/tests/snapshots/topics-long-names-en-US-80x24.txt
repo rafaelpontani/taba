@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
+30 topics  sorted by name (s)
+┌──────────────────────────────────────────────────────────────────────────────┐
+│Name                  Type         Depth    Pub/s  Cons/s Age     State       │
+│  company-p…r-bank-14 queue               —      —      —       — —           │
+│  company-p…r-bank-15 queue               —      —      —       — —           │
+│  company-p…r-bank-16 queue               —      —      —       — —           │
+│▶ company-payments-se queue               —      —      —       — —           │
+│  ttlement-confirmati                                                         │
+│  on-requested-by-the                                                         │
+│  -partner-bank-17                                                            │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌ Topic ───────────────────────────────────────────────────────────────────────┐
+│Name                                                                          │
+│company-payments-settlement-confirmation-requested-by-the-partner-bank-17     │
+│(queue)                                                                       │
+│Id       17                                                                   │
+│Created  2026-10-01 10:00:00                                                  │
+│Tags     —                                                                    │
+│Limits   message — (default) · ttl — (default) · deliveries — (default)       │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ Enter actions  / filter  g charts  l language  h help  q quit   ⟳ 5s · L en-US

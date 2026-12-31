@@ -9,9 +9,7 @@ use crate::tui::editor::{Editor, Field, Outcome, Purpose};
 use crate::tui::effect::Effect;
 use crate::tui::i18n;
 use crate::tui::keymap::Action;
-use crate::tui::model::{
-    Confirm, Fail, Input, InputPurpose, Modal, Model, Pending, Secret, TokenSort,
-};
+use crate::tui::model::{Confirm, Fail, Modal, Model, Pending, Secret, Tab, TokenSort};
 use crate::tui::screens::cluster::moved;
 use crate::tui::update::run;
 
@@ -52,14 +50,13 @@ pub fn availability(m: &Model) -> Availability {
 
 /// The tokens shown: those whose name has the filter in it, in the chosen order.
 pub fn visible(m: &Model) -> Vec<Token> {
-    let wanted = m.tokens.filter.to_lowercase();
     let mut tokens: Vec<Token> = m
         .tokens
         .list
         .data
         .iter()
         .flatten()
-        .filter(|t| wanted.is_empty() || t.name.to_lowercase().contains(&wanted))
+        .filter(|t| m.filters.accepts(Tab::Tokens, &[&t.name]))
         .cloned()
         .collect();
     match m.tokens.sort {
@@ -132,13 +129,6 @@ pub fn on_action(m: &mut Model, action: Action) -> Vec<Effect> {
         Action::Enter => crate::tui::menu::open(m),
         Action::Sort => {
             m.tokens.sort = m.tokens.sort.next();
-            Vec::new()
-        }
-        Action::Filter => {
-            m.modal = Some(Modal::Input(Input {
-                purpose: InputPurpose::TokenFilter,
-                value: m.tokens.filter.clone(),
-            }));
             Vec::new()
         }
         Action::TokenNew | Action::TokenEdit | Action::TokenClone | Action::TokenRevoke => {

@@ -3,7 +3,7 @@ title: What's new
 summary: "What each version of Taba brought, newest first: the main features of every release in a few lines each, with links to the documents that describe them. The section of a version is also the top of its GitHub Release."
 type: reference
 status: stable
-verified-on: 2026-12-25
+verified-on: 2026-12-31
 sources: [.github/scripts/release-notes.sh, .github/workflows/release.yml, .github/workflows/ci.yml, AGENTS.md]
 ---
 
@@ -15,7 +15,23 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 
 ## Next version
 
-_Nothing yet._
+### Know how many workers listen to each queue
+
+- **`waitingConsumers` says how many workers are waiting for a message right now**, over the whole cluster: long polling calls and AMQP subscriptions ([13-observability.md](13-observability.md#is-a-worker-listening)).
+- **`emptyReceives` counts the reads that came back empty**, like `NumberOfEmptyReceives` of SQS, and `emptyReceiveRate` gives them per second. If it grows, there are workers on the queue and nothing for them to do.
+- **Everywhere you already look:** in `GET /stats/topics`, in Prometheus (`taba_topic_waiting_consumers`, `taba_topic_empty_receives_total`) and in OTLP, with an example alert for a queue with no worker.
+
+### Read a long message to the end
+
+- **The body of an open message scrolls**, as sent, formatted or in base64, with the arrows, the pages or the wheel ([20b-cli-ui.md](20b-cli-ui.md#messages-of-a-topic)).
+- **`/` finds a text in it**: every match is highlighted as you type, and `n` and `N` go from one to the other.
+- **Large JSON is formatted too**: the message keeps up to 1 MiB of the body, not 16 KiB.
+
+### Find a queue among hundreds in `taba-cli tui`
+
+- **`/` filters as you type**, the same way on every tab, and deleting the text shows everything again. The filter stays on while you open a queue, come back or change tabs ([20b-cli-ui.md](20b-cli-ui.md#the-filter)).
+- **Long names are readable.** The selected row shows the whole name, in as many lines as it needs, and the others keep the start and the end.
+- **One key changed:** in the Transactions tab, `f` opens one by its `id`; `/` is now the filter there too.
 
 ## v0.3.38 (2026-12-25)
 

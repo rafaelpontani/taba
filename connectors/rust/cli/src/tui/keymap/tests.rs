@@ -53,8 +53,6 @@ fn a_screen_may_shadow_only_the_global_keys_listed_here() {
         (Key::Char('r'), Scope::Messages),
         // The messages are not filtered: in a stream `/` goes to an offset.
         (Key::Char('/'), Scope::Messages),
-        // Nor the transactions: it opens one by its id.
-        (Key::Char('/'), Scope::Transactions),
     ];
     for b in BINDINGS.iter().filter(|b| b.scope != Scope::Global) {
         for key in b.keys {

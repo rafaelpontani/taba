@@ -8,7 +8,7 @@ use crate::tui::i18n;
 use crate::tui::keymap::Action;
 use crate::tui::model::{
     file_tag, ClusterView, Confirm, DrainWatch, Goal, Input, InputPurpose, Modal, Model, Pane,
-    Pending, Typed, WINDOWS_MIN,
+    Pending, Tab, Typed, WINDOWS_MIN,
 };
 
 pub mod view;
@@ -138,6 +138,14 @@ pub fn rows(m: &Model) -> Vec<Row> {
         .unwrap_or_default()
 }
 
+/// The nodes shown: those whose id has the filter in it. The state is not searched: a node that changed state would
+/// leave the list, and the next action would go to another one.
+pub fn visible(m: &Model) -> Vec<Row> {
+    let mut rows = rows(m);
+    rows.retain(|row| m.filters.accepts(Tab::Cluster, &[&row.id]));
+    rows
+}
+
 /// The index of the selected node in `rows`; the first one if the selection is gone.
 pub fn selected_index(m: &Model, rows: &[Row]) -> Option<usize> {
     if rows.is_empty() {
@@ -152,7 +160,7 @@ pub fn selected_index(m: &Model, rows: &[Row]) -> Option<usize> {
 }
 
 pub fn selected_row(m: &Model) -> Option<Row> {
-    let rows = rows(m);
+    let rows = visible(m);
     selected_index(m, &rows).map(|i| rows[i].clone())
 }
 
@@ -284,7 +292,7 @@ fn step(m: &mut Model, delta: i32) -> Vec<Effect> {
             m.cluster.condition = moved(m.cluster.condition, delta, count);
         }
         Pane::Nodes => {
-            let rows = rows(m);
+            let rows = visible(m);
             if let Some(current) = selected_index(m, &rows) {
                 let next = moved(current, delta, rows.len());
                 m.cluster.node = Some(rows[next].id.clone());
