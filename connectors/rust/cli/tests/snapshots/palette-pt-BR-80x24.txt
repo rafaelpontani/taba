@@ -8,16 +8,16 @@ Membros: a│                                                          │
 │Nó       │  Tornar o perfil o padrão  d                             │nc  Req  │
 │▶ 01a1…00│  Descer  ↓ j                                             │    3    │
 │  01a1…00│  Abrir, ou mover para a direita  →                       │    3    │
-│  01a1…00│  Filtrar a lista enquanto digita; continua até o Esc limp│    3    │
-│         │  Ordenar  s                                              │         │
-└─────────│  Trocar de perfil  o                                     │─────────┘
-┌ Memória │  Detalhe do nó, ou o que uma condição significa  i       │andamento┐
-│844,8 Mi││  Devolver o nó  u                                        │         │
-│        ││  Gráficos do cluster  m                                  │         │
+│  01a1…00│  Ordenar  s                                              │    3    │
+│         │  Trocar de perfil  o                                     │         │
+└─────────│  Detalhe do nó, ou o que uma condição significa  i       │─────────┘
+┌ Memória │  Devolver o nó  u                                        │andamento┐
+│844,8 Mi││  Gráficos do cluster  m                                  │         │
 │        ││  Janela maior  +                                         │         │
-│768,0 Mi││  Mostrar o gráfico na tela toda, ou voltar à lista  Enter│        ⠈│
-│        ││  Escala automática ou a partir do zero  z                │         │
-│691,2 Mi││  Editar o nome ou a validade do token  e                 │         │
+│        ││  Mostrar o gráfico na tela toda, ou voltar à lista  Enter│         │
+│768,0 Mi││  Escala automática ou a partir do zero  z                │        ⠈│
+│        ││  Editar o nome ou a validade do token  e                 │         │
+│691,2 Mi││  Editar as tags, os prefixos, o tempo ocioso e os limites│         │
 │        └└──────────────────────────────────────────────────────────┘─────────│
 │  -5m 00s           agora││-5m 00s            agora││-5m 00s             agora│
 └─────────────────────────┘└────────────────────────┘└─────────────────────────┘
