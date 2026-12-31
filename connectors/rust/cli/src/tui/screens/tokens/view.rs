@@ -11,7 +11,7 @@ use crate::tui::i18n;
 use crate::tui::model::Model;
 use crate::tui::screens::cluster::view::error_text;
 use crate::tui::screens::tokens::{self, availability, selected_index, visible, Availability};
-use crate::tui::view::widgets::short;
+use crate::tui::view::widgets::{name_cell, rows_window, short};
 
 pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
     let tx = m.tx();
@@ -67,18 +67,6 @@ pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
             th.dim(),
         ),
     ];
-    if !m.tokens.filter.is_empty() {
-        spans.push(Span::styled(
-            format!(
-                "  {}",
-                tx.tw(
-                    "tokens.filtered",
-                    &[("text", &m.tokens.filter), ("shown", &tokens.len())]
-                )
-            ),
-            th.accent(),
-        ));
-    }
     if m.tokens.list.is_stale() {
         spans.push(Span::styled(
             format!("  {} {}", th.icon(Severity::Warning), tx.t("state.stale")),
@@ -133,11 +121,16 @@ fn draw_table(f: &mut Frame, area: Rect, m: &Model, tokens: &[Token]) {
     let selected = selected_index(m, tokens);
     // The table shows a window of the rows that always holds the selected one.
     let capacity = usize::from(area.height.saturating_sub(3)).max(1);
-    let start = selected.map_or(0, |s| s.saturating_sub(capacity - 1));
     // The id has its place in the detail; the table shows it only where there is room.
     let wide = area.width >= 100;
     let mut headers = vec![tx.t("col.name")];
-    let mut widths = vec![Constraint::Length(if wide { 22 } else { 18 })];
+    let name_width: u16 = if wide { 22 } else { 18 };
+    let name = |i: usize| {
+        let chosen = selected == Some(i);
+        name_cell(th, &tokens[i].name, name_width.into(), chosen, capacity)
+    };
+    let (start, shown) = rows_window(selected, capacity, |i| name(i).1);
+    let mut widths = vec![Constraint::Length(name_width)];
     if wide {
         headers.push(tx.t("col.id"));
         widths.push(Constraint::Length(14));
@@ -156,13 +149,9 @@ fn draw_table(f: &mut Frame, area: Rect, m: &Model, tokens: &[Token]) {
         .iter()
         .enumerate()
         .skip(start)
-        .take(capacity)
+        .take(shown)
         .map(|(i, token)| {
-            let marker = if selected == Some(i) {
-                th.selector()
-            } else {
-                "  "
-            };
+            let (name, height) = name(i);
             let expiry = expiry_of(m, token);
             let expires = if wide {
                 expiry_text(m, token)
@@ -174,7 +163,7 @@ fn draw_table(f: &mut Frame, area: Rect, m: &Model, tokens: &[Token]) {
                 Expiry::Soon => th.warning(),
                 _ => Style::default(),
             };
-            let mut cells = vec![Cell::from(format!("{marker}{}", token.name))];
+            let mut cells = vec![name];
             if wide {
                 cells.push(Cell::from(short(&token.id)));
             }
@@ -185,7 +174,7 @@ fn draw_table(f: &mut Frame, area: Rect, m: &Model, tokens: &[Token]) {
                 token.prefixes.join(" ")
             }));
             cells.push(Cell::from(expires).style(expires_style));
-            let row = TableRow::new(cells);
+            let row = TableRow::new(cells).height(height);
             if selected == Some(i) {
                 row.style(th.selected())
             } else {

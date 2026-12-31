@@ -37,4 +37,4 @@
 │The type, FIFO and volatile never change after the topic is created.                                                  │
 │                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
- Enter actions  g charts  x messages  n new  e edit  Del delete  l language  h help  q quit              ⟳ 5s · L en-US
+ Enter actions  / filter  g charts  x messages  n new  e edit  Del delete  l language  h help  q quit    ⟳ 5s · L en-US

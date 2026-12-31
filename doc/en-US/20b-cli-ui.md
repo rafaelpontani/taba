@@ -3,7 +3,7 @@ title: Full-screen interface of taba-cli (TUI)
 summary: How to use the full-screen interface of `taba-cli` as it is today — how to open it, the options and configuration, the screens (Cluster, Topics with charts and messages, streams with partitions and the lag of the groups, Tokens, Profiles, Gateways, Transactions), how to put a transaction together, every key, what each action asks of the token and what does not exist yet.
 type: guide
 status: partial
-verified-on: 2026-12-23
+verified-on: 2026-12-31
 sources: [connectors/rust/cli/src/tui, doc/diagrams/scripts/capture-tui.sh, connectors/rust/cli/src/commands/tui.rs, connectors/rust/cli/src/settings, connectors/rust/cli/locales, connectors/rust/cli/tests, doc/en-US/20-cli.md, doc/en-US/14-security.md]
 ---
 
@@ -82,7 +82,7 @@ The interface enables or disables each action **before** calling, and an action 
 ┌──────────────────────────────────────────────────────────────────────────┐
 │                       the content of the focused tab                     │
 └──────────────────────────────────────────────────────────────────────────┘
- Enter actions · n new · / filter · h help · q quit              ⟳ 2s  en-US
+ Enter actions · / filter · n new · h help · q quit              ⟳ 2s  en-US
 ```
 
 *(Illustrative: the real drawing changes with the tab and the width.)*
@@ -90,6 +90,7 @@ The interface enables or disables each action **before** calling, and an action 
 - **Status line:** the profile, the URL, the cluster's **worst condition** (always a word **and** an icon, never color alone) and the clock (UTC). When a node did not answer the read, the badge **incomplete: node X did not answer** appears; the interface never adds nodes up on its own.
 - **Tabs:** Cluster, Topics, Tokens, Profiles, Gateways and Transactions (`1` to `6`). **There is no messages tab**: a message always belongs to a topic, so messages are opened from the Topics tab.
 - **Open transaction:** while there is one, a line under the tabs says what it has and how long its messages are still held, on every tab ([Transactions](#transactions)).
+- **Filter:** while a list is filtered, a line under the tabs has the text and how many items it leaves ([The filter](#the-filter)).
 - **Footer:** the keys of the focused screen, the refresh state (`⟳ 2s`, paused, or **stale** with the time of the last good data) and the language. At 80 columns some hints are cut off; `h` shows them all.
 - **Offline, `401`, `403`, `429` or `503`:** the frame shows `✖ offline` (or what is missing) **without erasing the last good data**, tries again at growing intervals (up to 30 s) and obeys `Retry-After`. It never hangs.
 - **Scrolling:** everything scrolls (arrows, `PgUp`/`PgDn`, `Home`/`End` and the mouse wheel); the scrollbar only shows when the content overflows. The mouse is optional: **every action has a key**. Only the wheel is used (clicking does nothing).
@@ -106,7 +107,7 @@ Arrows and Vim keys do the same (`↑↓` and `k j`). The letters are mnemonic a
 | `↑ ↓` `k j` · `PgUp PgDn` `Ctrl+u Ctrl+d` · `Home End` | Move · scroll · first / last (`g G` too, where `g` is not another action) |
 | `Enter` | On a list: opens the **action menu** of the selected item (inside a box: confirms) |
 | `Esc` | Closes or cancels; goes up a level (from the full screen of a chart to the list of charts, then to the topic) |
-| `/` · `s` `S` | Filter by part of the name · sort / reverse |
+| `/` · `s` `S` | Filter the list as you type ([The filter](#the-filter)) · sort / reverse |
 | `r` · `p` | Refresh now · pause or resume the refresh |
 | `l` · `o` | Language · switch profile |
 | `T` | Begin a transaction, or review the open one |
@@ -125,8 +126,21 @@ Arrows and Vim keys do the same (`↑↓` and `k j`). The letters are mnemonic a
 | **Tokens** | `Enter` actions of the token · `n` new · `e` edit · `c` clone · `Del` `x` revoke |
 | **Profiles** | `Enter` actions of the profile · `c` connect · `n` new · `e` edit · `d` make default · `Del` `x` remove · `t` test the connection |
 | **Gateways** | `Enter` the numbers of the selected protocol · `g` the charts of the flow of that node |
-| **Transactions** | `Enter` what became of the selected one · `/` open one by its `id` |
+| **Transactions** | `Enter` what became of the selected one · `Space` live or still · `f` open one by its `id` |
 | **Review of a transaction** (`T`) | `Enter` commit · `Del` `x` take the item out · `e` hold the messages for 120 s more · `d` discard · `Esc` keep adding |
+
+### The filter
+
+`/` filters the list of **any tab**, always the same way (D397):
+
+- **Each key already filters.** There is no box and no `Enter` to wait for: the line under the tabs shows the text and how many items are left (`/ pay  12 of 340`). Deleting it all shows everything again.
+- **The arrows go through the list while you type**, and so do `PgUp`, `PgDn`, `Home` and `End`. `Enter` keeps the filter and gives the letters back to the shortcuts; `/` goes on from the same text.
+- **It stays on while you move around**: open a queue and come back, or go to another tab and return. Each tab has its own text, and connecting with another profile starts without any.
+- **`Esc` clears it**, and the cursor stays on the item it was on.
+
+Several words have to be all there, in any order and in any case: `pay eu` finds `shop-payments-eu`. What is searched: the name of a topic or token; the name and the address of a profile; the id of a node; the node and the protocol of a gateway; the id, the origin, the state and the topics of a transaction. In the messages of a topic, `/` and `f` are other keys ([Messages](#messages-of-a-topic)).
+
+**Long names.** A name that does not fit its column is cut in the middle, so both the start and the end show (`company-p…r-bank-17`), and **the selected row shows it whole**, in as many lines as it needs (D398). It holds for topics, tokens and profiles.
 
 **Forms.** `Tab` and `Shift+Tab` (or `↑ ↓` between fields) move through the fields, `Space` ticks a box, `←` `→` change an option, `Ctrl+s` sends and `Esc` cancels. The server's error (`code: message`) appears **inside** the form, which stays open. A block paste works in any text field (and so does AltGr, like `/` and `@` on an ABNT2 keyboard).
 
@@ -164,7 +178,7 @@ The Cluster tab shows, from top to bottom, the active **conditions** of the clus
 
 ![The Topics tab: queues, a distributor and a FIFO queue with depth, publish and consume rates, and the three charts of the selected queue](../diagrams/img/en-US/tui-topics.png)
 
-The list shows the name, the type (`queue`, `fifo queue`, `volatile queue`, `stream`, `distributor`, `dead-letter`), the depth, the publish and consume rates, the age of the oldest and the state (icon and the worst condition, untranslated). Dead-letter queues stay hidden until `v` and, when shown, appear dimmed and with no limits in the detail, since they follow the source queue; a distributor shows "—" where there is no queue. `/` filters by part of the name and `s` sorts (name, newest, oldest, depth). The list reads pages of 200, up to 5 000 topics. If the statistics fail, the table shows the topics without numbers and says "numbers unavailable".
+The list shows the name, the type (`queue`, `fifo queue`, `volatile queue`, `stream`, `distributor`, `dead-letter`), the depth, the publish and consume rates, the age of the oldest and the state (icon and the worst condition, untranslated). Dead-letter queues stay hidden until `v` and, when shown, appear dimmed and with no limits in the detail, since they follow the source queue; a distributor shows "—" where there is no queue. `/` [filters](#the-filter) and `s` sorts (name, newest, oldest, depth). The list reads pages of 200, up to 5 000 topics. If the statistics fail, the table shows the topics without numbers and says "numbers unavailable".
 
 Under the table sit **three charts of the selected topic**, side by side, with the current values in the title (the ones that fit): messages, flow and age of a queue; [lag of the groups, flow and end of each partition](#charts-of-a-stream) of a stream. Under a distributor, which keeps nothing, the summary appears. They use the same reading as the topic charts, one per interval and only while the list is shown.
 
@@ -192,7 +206,8 @@ Under the table sit **three charts of the selected topic**, side by side, with t
 - **Read** (`r`): opens a form with **how many messages** (default 10) and the **invisibility time** (default 30 s); `Enter` moves from one field to the next and sends on the last. Each reading **replaces the list** with what it brought (the first row is selected; if nothing came, the list is empty and a line says so). Rows from an earlier reading disappear, and a still-held message from them can no longer be acknowledged from here (the receipt was in the row): it goes back to the queue when the time runs out.
 - **The table:** time, id, group, deliveries, state (`invisible 27s`, `visible again`, `deleted`), size and a snippet of the body.
 - **Open a message** (`Enter`): a box with the state, the group, the type, the size, the deliveries, the time of reading and the body. While the hold lasts, the remaining seconds appear live and there are two actions: `v` **changes the invisibility time** (a form with 30 s; `0` gives the message back to the queue) and `d` (or `Del`, or `a`) **deletes** it (ack). When the time **runs out** with the message open, the box warns that the receipt no longer works and that the message **can no longer be changed or deleted from here** (the queue delivers it again), and those keys are dimmed. `Esc`, `Enter` or `q` close the box.
-- **How the body is shown:** by default, **exactly as it was sent** (the original bytes may be needed). `f` shows it **formatted** when it is valid JSON (re-indented with two spaces) or simple YAML (maps and texts; lists and other YAML stay as sent); a body that is neither says so and is shown as sent. `b` shows the bytes **as base64** (lines of 76). Pressing the key in use goes back to *as sent*, and the border of the body names the way in use. Each row keeps the first 16 KiB of the body for these views; a larger body says it was cut.
+- **How the body is shown:** by default, **exactly as it was sent** (the original bytes may be needed). `f` shows it **formatted** when it is valid JSON (re-indented with two spaces) or simple YAML (maps and texts; lists and other YAML stay as sent); a body that is neither says so and is shown as sent. `b` shows the bytes **as base64** (lines of 76). Pressing the key in use goes back to *as sent*, and the border of the body names the way in use. Each row keeps the first 1 MiB of the body (256 KiB in a stream) for these views; a larger body says it was cut.
+- **Reading a long body** (D399): `↑` `↓`, `PgUp` `PgDn`, `Home` `End` and the wheel scroll it, and the border says which lines are on the screen (`↑↓ 12–23 of 245`). `/` **finds a text in the body**: each key highlights every match, in any case, and goes to the first; `↑` `↓` while typing, or `n` and `N` after `Enter`, go to the next and the previous one. `Esc` while typing clears it. A message opened from a search of the list (`f`) is already on the text.
 - **Publish** (`p`): the body is a **multi-line editor** (numbered lines; `Enter` breaks the line, arrows move, `↑` on the first line and `↓` on the last go to the neighboring field, a paste keeps the lines), the content type, the **Body is base64** box, the group id and the deduplication id (a FIFO queue uses both). With the box ticked, the typed text is read as base64 and what is sent is the **decoded bytes**; text that is not base64 is refused in the form. `Ctrl+s` sends, and the result (the message id, or the refusal) stays on a line under the table.
 - **Acknowledge and give back:** `a` acknowledges (deletes) the selected message, `A` all that are still held, `v` gives the selected one back to the queue. The receipt is only good while the message is held.
 - **Empty the queue** (`P`): asks for the topic name typed, says how many messages are lost and that **every node** will be told. At the end it shows how many were removed, or the failure `503 cluster.prune-incomplete` with the nodes that did not finish (repeating is safe). Messages published during the emptying are not covered.
@@ -242,7 +257,7 @@ A stream **keeps** its records: reading one delivers nothing and moves nothing (
 
 ## Tokens
 
-A table with name, id, permissions, prefixes and expiry; the **secret is never in the list**. An expired token appears in red and one that expires within 7 days, in yellow. `/` filters by part of the name and `s` sorts (newest, oldest, name, id).
+A table with name, id, permissions, prefixes and expiry; the **secret is never in the list**. An expired token appears in red and one that expires within 7 days, in yellow. `/` [filters](#the-filter) and `s` sorts (newest, oldest, name, id).
 
 - **Create** (`n`): name, the permissions (`publish`, `consume`, `create`, `manage`, `admin`), prefixes and expiry. `admin` has no prefixes and only the root token can tick it. The expiry accepts empty or `none` (no deadline), `30d` `12h` `90m` (from now), a date (`2027-01-31`, start of the day in UTC) or an RFC 3339 instant.
 - **The secret appears once**, in a popup: `c` copies it (OSC 52, if the terminal allows) and `s` writes it to `taba-token-<id>.txt` in the current folder (`0600` on Unix, never over an existing file). After 30 s, or when the window loses focus, it is hidden (dots), and `c` still copies it. Closing without copying or saving asks for a second `Esc`. It never goes to a log, an error or the footer notice.
@@ -335,7 +350,7 @@ To **show in a class** that it is all or nothing: leave the queue of destination
 
 ![An aborted transaction, open: the reason, the message received that did not pass, marked, and the publications that did not happen](../diagrams/img/en-US/tui-transaction-detail.png)
 
- `/` opens one by its `id`, the one a program logged. Without `admin` the tab has only the ones of this session, and `/` opens the ones your token sent.
+`f` opens one by its `id`, the one a program logged, and `/` [filters](#the-filter) the list. Without `admin` the tab has only the ones of this session, and `f` opens the ones your token sent.
 
 ### Limits
 

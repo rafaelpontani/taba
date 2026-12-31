@@ -69,6 +69,13 @@ pub struct RawQueue {
     pub publish_rate: f64,
     pub consume_rate: f64,
     pub ack_rate: f64,
+    /// Absent from a node of an older version, which does not count them.
+    #[serde(default)]
+    pub empty_receives: u64,
+    #[serde(default)]
+    pub empty_receive_rate: f64,
+    #[serde(default)]
+    pub waiting_consumers: u64,
     pub visible: u64,
     pub invisible: u64,
     pub oldest_ms: Option<u64>,
@@ -157,6 +164,9 @@ impl RawQueue {
             publish_rate: s.publish_rate,
             consume_rate: s.consume_rate,
             ack_rate: s.ack_rate,
+            empty_receives: s.counters.empty_receives,
+            empty_receive_rate: s.empty_receive_rate,
+            waiting_consumers: s.waiting_consumers,
             visible: s.visible,
             invisible: s.invisible,
             oldest_ms: s.oldest_ms,
@@ -189,6 +199,7 @@ impl RawQueue {
         counters.publish_errors = self.publish_errors;
         counters.consumed = self.consumed;
         counters.acked = self.acked;
+        counters.empty_receives = self.empty_receives;
         counters.last_published_ms = self.last_published_ms;
         counters.last_consumed_ms = self.last_consumed_ms;
         TopicSnapshot {
@@ -196,6 +207,8 @@ impl RawQueue {
             publish_rate: self.publish_rate,
             consume_rate: self.consume_rate,
             ack_rate: self.ack_rate,
+            empty_receive_rate: self.empty_receive_rate,
+            waiting_consumers: self.waiting_consumers,
             visible: self.visible,
             invisible: self.invisible,
             oldest_ms: self.oldest_ms,
@@ -224,6 +237,10 @@ impl RawQueue {
         self.publish_rate += other.publish_rate;
         self.consume_rate += other.consume_rate;
         self.ack_rate += other.ack_rate;
+        // Each call is counted, and each consumer waits, on one node only.
+        self.empty_receives += other.empty_receives;
+        self.empty_receive_rate += other.empty_receive_rate;
+        self.waiting_consumers += other.waiting_consumers;
         self.visible += other.visible;
         self.invisible += other.invisible;
         self.oldest_ms = min_opt(self.oldest_ms, other.oldest_ms);

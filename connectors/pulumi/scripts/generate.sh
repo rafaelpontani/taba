@@ -14,8 +14,9 @@ contract_step "schema and SDKs ($PULUMI_GO_IMAGE)"
 # The sdk folder is emptied first (a removed resource must not leave its file behind). Root owns what the container
 # writes, so the work is done inside it and the files go back to the owner of the repository at the end (also on
 # failure).
-SDK_FLOORS="github.com/klauspost/compress@v1.20.4 golang.org/x/crypto@v0.60.0 golang.org/x/net@v0.64.0 go.opentelemetry.io/otel/sdk@v1.47.0 \
-go.opentelemetry.io/otel/sdk/log@v1.47.0 go.opentelemetry.io/otel/trace@v1.47.0"
+SDK_FLOORS="github.com/klauspost/compress@v1.20.4 golang.org/x/crypto@v0.60.0 golang.org/x/net@v0.64.0 go.opentelemetry.io/otel/sdk@v1.48.0 \
+go.opentelemetry.io/otel/sdk/log@v1.48.0 go.opentelemetry.io/otel/trace@v1.48.0 \
+go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc@v1.48.0 go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc@v0.24.0"
 pulumi_go -e PULUMI_VERSION="$PULUMI_VERSION" -e SDK_FLOORS="$SDK_FLOORS" -- '
   set -eu
   trap "chown -R \$(stat -c %u:%g /repo) /repo/connectors/pulumi" EXIT
@@ -50,5 +51,7 @@ pulumi_go -e PULUMI_VERSION="$PULUMI_VERSION" -e SDK_FLOORS="$SDK_FLOORS" -- '
   # a fixed version by itself.
   go get $SDK_FLOORS >"$log" 2>&1 || { cat "$log" >&2; exit 1; }
   GOFLAGS="-mod=mod -buildvcs=false" go mod tidy >"$log" 2>&1 || { cat "$log" >&2; exit 1; }
+  # The advisories that no floor can fix, with the reason (D227).
+  cp ../scripts/pins/go/osv-scanner.toml osv-scanner.toml
   cd ..; rm -rf sdk/dotnet/bin sdk/dotnet/obj'
 echo "  generated"

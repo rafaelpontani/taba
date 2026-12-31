@@ -37,4 +37,4 @@
 │                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 
- T transaction  Enter detail  Space live  / by id  r refresh  l language  h help  q quit                 ⟳ 5s · L en-US
+ T transaction  Enter detail  / filter  Space live  f by id  r refresh  l language  h help  q quit       ⟳ 5s · L en-US

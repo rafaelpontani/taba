@@ -378,6 +378,8 @@ fn collect_storage(state: &AppState, o: &NodeObservation) {
 struct Totals {
     published: u64,
     consumed: u64,
+    empty_receives: u64,
+    waiting_consumers: u64,
     acked: u64,
     visible: u64,
     invisible: u64,
@@ -390,6 +392,8 @@ impl Totals {
     fn add(&mut self, s: &TopicSnapshot) {
         self.published += s.counters.published;
         self.consumed += s.counters.consumed;
+        self.empty_receives += s.counters.empty_receives;
+        self.waiting_consumers += s.waiting_consumers;
         self.acked += s.counters.acked;
         self.visible += s.visible;
         self.invisible += s.invisible;
@@ -404,6 +408,12 @@ impl Totals {
     fn emit(&self, registry: &Registry, labels: &[(&str, &str)]) {
         registry.set(&TOPIC_PUBLISHED, labels, self.published as f64);
         registry.set(&TOPIC_CONSUMED, labels, self.consumed as f64);
+        registry.set(&TOPIC_EMPTY_RECEIVES, labels, self.empty_receives as f64);
+        registry.set(
+            &TOPIC_WAITING_CONSUMERS,
+            labels,
+            self.waiting_consumers as f64,
+        );
         registry.set(&TOPIC_ACKED, labels, self.acked as f64);
         registry.set(&TOPIC_VISIBLE, labels, self.visible as f64);
         registry.set(&TOPIC_INVISIBLE, labels, self.invisible as f64);

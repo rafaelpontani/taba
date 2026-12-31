@@ -3,7 +3,7 @@ title: Observability
 summary: How to monitor Taba — OpenTelemetry (OTLP) and Prometheus, node and topic metrics, cluster and topic conditions, health checks, traces, logs and events.
 type: reference
 status: stable
-verified-on: 2026-12-23
+verified-on: 2026-12-31
 sources: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -267,6 +267,8 @@ The gateways of the node ([39-gateway.md](39-gateway.md)), labelled by `protocol
 |---|---|---|---|
 | `taba.topic.published` | counter | `{message}` | Messages published to the topic. |
 | `taba.topic.consumed` | counter | `{message}` | Messages delivered on GET. |
+| `taba.topic.empty_receives` | counter | `{request}` | Consume calls answered without a message ([how to read it](#is-a-worker-listening)). |
+| `taba.topic.waiting_consumers` | updowncounter | `{consumer}` | Consumers waiting on this node for a message of the topic. |
 | `taba.topic.acked` | counter | `{message}` | Acks of the topic. |
 | `taba.topic.visible` | updowncounter | `{message}` | Messages ready for delivery. |
 | `taba.topic.invisible` | updowncounter | `{message}` | Messages in processing. |
@@ -276,6 +278,17 @@ The gateways of the node ([39-gateway.md](39-gateway.md)), labelled by `protocol
 | `taba.topic.disk_bytes` | updowncounter | `By` | Bytes of the topic on disk. |
 | `taba.topic.condition` | gauge | `{flag}` | 1 for each current topic condition. |
 
+
+#### Is a worker listening?
+
+Two metrics of the queue answer it, like `NumberOfEmptyReceives` of SQS (D396):
+
+- **`taba.topic.waiting_consumers` is how many workers are listening right now**: each `GET` in long polling is one, and so is each subscription of the AMQP gateway, for as long as it exists. Add the nodes: `sum by (messaging_destination_name) (taba_topic_waiting_consumers)`.
+- **`taba.topic.empty_receives` counts the calls that came back with no message**, with or without `waitTime`. While it grows, somebody is asking and the queue has nothing to give. On an idle queue each worker makes one call per `waitTime`, so its rate times the `waitTime` is about the number of workers.
+
+A worker that calls `GET` **does not wait while it processes a message**, so on a busy queue `waiting_consumers` can be 0 with every worker alive: look at the consumption too, as the alert below does. A call whose client went away before the answer, a refused one and a `503` are not empty receives. Streams have neither metric: their workers show in the lag of the group.
+
+The three numbers are also in `GET /stats/topics` (`emptyReceives`, `emptyReceiveRate` and `waitingConsumers`), already added up over the cluster and with no need to turn on `telemetry.topics.mode`.
 
 > **Linux only:** `process.memory.usage`, `process.thread.count`, `process.open_file_descriptor.count` and `process.cpu.utilization` read `/proc` (PRB-026).
 
@@ -302,6 +315,7 @@ One target per node: Prometheus keeps one series per node. The total comes from 
 | Memory near the limit | `taba_storage_memory_usage_bytes / taba_storage_memory_limit_bytes > 0.9` |
 | Write failures | `sum(rate(taba_write_coordinated_total{taba_outcome="failed"}[5m])) > 0` |
 | Cluster certificate near expiry | `min(taba_cluster_tls_expires_in_seconds) < 30 * 86400` |
+| Queue with no worker | `sum by (messaging_destination_name) (taba_topic_waiting_consumers) == 0 and sum by (messaging_destination_name) (rate(taba_topic_consumed_total[5m]) + rate(taba_topic_empty_receives_total[5m])) == 0` |
 
 ## Cluster conditions
 

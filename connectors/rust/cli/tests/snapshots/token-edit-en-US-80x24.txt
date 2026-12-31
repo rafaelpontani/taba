@@ -21,4 +21,4 @@
 │E└──────────────────────────────────────────────────────────────────────────┘ │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
- Enter actions  n new  e edit  l language  h help  q quit        ⟳ 5s · L en-US
+ Enter actions  / filter  n new  l language  h help  q quit      ⟳ 5s · L en-US

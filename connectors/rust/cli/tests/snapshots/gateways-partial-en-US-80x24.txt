@@ -21,4 +21,4 @@
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ▲ incomplete: did not answer: 01a1…000002 (old data)
- Enter detail  g charts  r refresh  l language  h help  q quit   ⟳ 5s · L en-US
+ Enter detail  / filter  g charts  l language  h help  q quit    ⟳ 5s · L en-US

@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
+┌ Message 01a2a35e-1111-7b40-a5df-017920657301 ────────────────────────────────┐
+│The time ran out: the receipt no longer works, so this message cannot be      │
+│changed or deleted from here. The queue gives it to a consumer again.         │
+│Group — · application/json · 1,938 bytes · 0 deliveries · received at 12:00:00│
+│                                                                              │
+│┌ formatted ─────────────────────────────────────────────────────────────────┐│
+││    },                                                                     ▲││
+││    {                                                                      ║││
+││      "sku": "sku-029",                                                    ║││
+││      "quantity": 29                                                       ║││
+││    },                                                                     ║││
+││    {                                                                      ║││
+││      "sku": "sku-030",                                                    █││
+││      "quantity": 30                                                       ║││
+││    },                                                                     ║││
+││    {                                                                      ║││
+││      "sku": "sku-031",                                                    ║││
+││      "quantity": 31                                                       ▼││
+│└ / SKU-03▏  1 of 10 ───────────────────────────────────── ↑↓ 115–126 of 245 ┘│
+│                                                                              │
+│ v change time  d delete  f format  b base64  Esc close                       │
+└──────────────────────────────────────────────────────────────────────────────┘
+ Esc back  Enter actions  p publish  r read  l language  h help  ⟳ 5s · L en-US

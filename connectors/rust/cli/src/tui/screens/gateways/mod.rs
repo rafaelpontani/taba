@@ -8,7 +8,7 @@ use crate::tui::history::Point;
 use crate::tui::i18n;
 use crate::tui::keymap::Action;
 use crate::tui::model::{
-    file_tag, GatewayCharts, Input, InputPurpose, Modal, Model, Monitor, WINDOWS_MIN,
+    file_tag, GatewayCharts, Input, InputPurpose, Modal, Model, Monitor, Tab, WINDOWS_MIN,
 };
 use crate::tui::screens::cluster::{allowed_windows, moved, Unit};
 
@@ -119,9 +119,22 @@ pub fn rows(m: &Model) -> Vec<Row> {
     rows
 }
 
+/// The rows shown: those whose node or protocol has the filter in it. The first one left of each node names it.
+pub fn visible(m: &Model) -> Vec<Row> {
+    let mut rows = rows(m);
+    rows.retain(|row| {
+        let protocol = row.gateway.as_ref().map_or("", |g| g.protocol.as_str());
+        m.filters.accepts(Tab::Gateways, &[&row.node, protocol])
+    });
+    for i in 0..rows.len() {
+        rows[i].first = i == 0 || rows[i - 1].node != rows[i].node;
+    }
+    rows
+}
+
 /// The row under the cursor; `None` when the table is empty.
 pub fn selected_row(m: &Model) -> Option<Row> {
-    rows(m).get(m.gateways.selected).cloned()
+    visible(m).get(m.gateways.selected).cloned()
 }
 
 /// The keys of the Gateways tab: the movement, `Enter` for the numbers of one protocol and `g` for its charts.
@@ -143,7 +156,7 @@ pub fn on_action(m: &mut Model, action: Action) -> Vec<Effect> {
 }
 
 fn step(m: &mut Model, delta: i32) -> Vec<Effect> {
-    let count = rows(m).len();
+    let count = visible(m).len();
     m.gateways.selected = super::cluster::moved(m.gateways.selected, delta, count);
     Vec::new()
 }

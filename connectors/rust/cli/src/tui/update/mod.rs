@@ -7,6 +7,7 @@ use taba_client::{Error, Reply};
 
 use crate::tui::api::{self, ApiCall, Severity, TopicKind};
 use crate::tui::effect::Effect;
+use crate::tui::filter;
 use crate::tui::i18n::{self, LANGS};
 use crate::tui::keymap::{self, Action, Scope};
 use crate::tui::model::{
@@ -70,6 +71,14 @@ pub fn update(m: &mut Model, msg: Msg) -> Vec<Effect> {
             Vec::new()
         }
         Msg::Paste(text) => {
+            if m.modal.is_none() && filter::typing(m) {
+                filter::insert(m, &text);
+                return Vec::new();
+            }
+            if topics::messages::body::typing(m) {
+                topics::messages::body::insert(m, &text);
+                return Vec::new();
+            }
             match &mut m.modal {
                 Some(Modal::Editor(editor)) => editor.insert(&text),
                 Some(Modal::Input(input)) => {
@@ -130,6 +139,9 @@ fn on_key(m: &mut Model, event: KeyEvent) -> Vec<Effect> {
     if m.modal.is_some() {
         return on_modal_key(m, event);
     }
+    if filter::typing(m) {
+        return filter::key(m, event);
+    }
     match keymap::resolve(scope_of(m), &event) {
         Some(action) => dispatch(m, action),
         None => Vec::new(),
@@ -139,6 +151,10 @@ fn on_key(m: &mut Model, event: KeyEvent) -> Vec<Effect> {
 fn on_scroll(m: &mut Model, lines: i16) -> Vec<Effect> {
     if let Some(Modal::Help { scroll }) = &mut m.modal {
         *scroll = scroll.saturating_add_signed(lines);
+        return Vec::new();
+    }
+    if matches!(m.modal, Some(Modal::Message)) {
+        topics::messages::body::scroll(m, isize::from(lines));
         return Vec::new();
     }
     if m.modal.is_some() {
@@ -198,6 +214,15 @@ pub fn dispatch(m: &mut Model, action: Action) -> Vec<Effect> {
             Vec::new()
         }
         Action::Transaction => transactions::begin_or_review(m),
+        Action::Filter if filter::listing(m) => {
+            filter::start(m);
+            Vec::new()
+        }
+        // On a filtered list there is nothing to go back from: `Esc` shows everything again.
+        Action::Esc if filter::active(m) => {
+            filter::clear(m);
+            Vec::new()
+        }
         other => match m.tab {
             Tab::Cluster => cluster::on_action(m, other),
             Tab::Tokens => tokens::on_action(m, other),
@@ -212,6 +237,7 @@ pub fn dispatch(m: &mut Model, action: Action) -> Vec<Effect> {
 fn go_to(m: &mut Model, index: usize) {
     if let Some(tab) = TABS.get(index) {
         m.tab = *tab;
+        m.filters.typing = false;
     }
 }
 
@@ -430,14 +456,6 @@ fn on_modal_key(m: &mut Model, event: KeyEvent) -> Vec<Effect> {
                             path: value,
                             contents,
                         }]
-                    }
-                    InputPurpose::TokenFilter => {
-                        m.tokens.filter = value;
-                        Vec::new()
-                    }
-                    InputPurpose::TopicFilter => {
-                        m.topics.filter = value;
-                        Vec::new()
                     }
                     InputPurpose::TransactionFind => transactions::open_detail(m, value, None),
                     InputPurpose::MessageFind => topics::messages::find(m, value),

@@ -8,6 +8,7 @@ request by `.github/scripts/pinned-deps.sh`):
 |---|---|---|
 | `nodejs/package-lock.json` | the npm package (`sdk/nodejs`) | copied next to the generated `package.json` and installed with `npm ci` |
 | `requirements-build.txt` | the wheel and the sdist (`sdk/python`) | `pip install --require-hashes -r`, then `python -m build --no-isolation` |
+| `go/osv-scanner.toml` | the Go SDK (`sdk/go.mod`) | copied to `sdk/` by `generate.sh`: the advisories that cannot be fixed there, with the reason |
 
 The lock lives here, not in `sdk/nodejs`, because `generate.sh` empties `sdk/` on every run. `test.sh sdks` (CI job
 `connector-pulumi`) runs `npm ci` with it against the generated `package.json` and fails when they no longer match, for

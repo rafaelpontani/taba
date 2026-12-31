@@ -21,4 +21,4 @@
 │      └──────────────────││       └────────────────││      └──────────────────│
 │-5m 00s               now││ -5m 00s             now││-5m 00s               now│
 └─────────────────────────┘└────────────────────────┘└─────────────────────────┘
- Enter actions  g charts  l language  h help  q quit             ⟳ 5s · L en-US
+ Enter actions  / filter  g charts  l language  h help  q quit   ⟳ 5s · L en-US

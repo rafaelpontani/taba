@@ -397,3 +397,64 @@ async fn the_overflow_goes_to_the_log_as_one_periodic_summary_and_not_per_messag
     assert_eq!(moved, 0);
     assert!(events_named(&events, "taba.storage.overflow").is_empty());
 }
+
+/// UC: UC-OPS-061
+#[tokio::test]
+async fn a_consume_call_without_a_message_is_an_empty_receive_and_a_delivery_is_not() {
+    let h = harness();
+    h.topics.create(queue("orders")).await.unwrap();
+    let empties = || {
+        let s = h.messages.topic_snapshot("orders", &stats_rules()).unwrap();
+        (s.counters.empty_receives, s.empty_receive_rate)
+    };
+    assert_eq!(empties(), (0, 0.0));
+
+    // With and without a wait: both answered nothing.
+    assert!(consume(&h, "orders", q(None, None, None)).await.is_empty());
+    assert!(
+        consume(&h, "orders", q(None, None, Some("1")))
+            .await
+            .is_empty()
+    );
+    let (count, rate) = empties();
+    assert_eq!(count, 2);
+    assert!(rate > 0.0, "the rate follows the counter");
+
+    publish_ok(&h, "orders", "1");
+    assert_eq!(consume(&h, "orders", q(None, None, None)).await.len(), 1);
+    assert_eq!(empties().0, 2, "a call that delivered is not empty");
+    consume_err(&h, "orders", q(Some("0"), None, None)).await;
+    assert_eq!(empties().0, 2, "a refused call is not empty");
+}
+
+/// UC: UC-OPS-062
+#[tokio::test]
+async fn the_waiting_consumers_are_those_in_long_polling_right_now() {
+    let h = harness();
+    h.topics.create(queue("orders")).await.unwrap();
+    h.topics.create(queue("other")).await.unwrap();
+    let waiting = |topic: &str| {
+        h.messages
+            .topic_snapshot(topic, &stats_rules())
+            .unwrap()
+            .waiting_consumers
+    };
+    let start = || {
+        let messages = h.messages.clone();
+        tokio::spawn(async move { messages.consume("orders", q(None, None, Some("20"))).await })
+    };
+    let (first, second) = (start(), start());
+    until_waiting(&h, 2).await;
+    assert_eq!((waiting("orders"), waiting("other")), (2, 0));
+
+    // A worker that goes away in the middle of its wait stops counting, and its call was not answered empty.
+    first.abort();
+    assert!(first.await.unwrap_err().is_cancelled());
+    assert_eq!(waiting("orders"), 1);
+
+    publish_ok(&h, "orders", "1");
+    assert_eq!(second.await.unwrap().unwrap().len(), 1);
+    assert_eq!(waiting("orders"), 0);
+    let snapshot = h.messages.topic_snapshot("orders", &stats_rules()).unwrap();
+    assert_eq!(snapshot.counters.empty_receives, 0);
+}

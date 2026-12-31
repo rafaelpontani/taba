@@ -21,4 +21,4 @@
 │      └──────────────────││      └─────────────────││      └──────────────────│
 │-5m 00s             agora││-5m 00s            agora││-5m 00s             agora│
 └─────────────────────────┘└────────────────────────┘└─────────────────────────┘
- Enter ações  g gráficos  l idioma  h ajuda  q sair              ⟳ 5s · L pt-BR
+ Enter ações  / filtrar  g gráficos  l idioma  h ajuda  q sair   ⟳ 5s · L pt-BR

@@ -1,0 +1,40 @@
+ prod https://taba.example:8080  ✔ saudável                                                                12:00:01 UTC
+ 1 Cluster │┌ Mensagem 01a2a35e-1111-7b40-a5df-017920657301 ───────────────────────────────────────────────┐
+Tópicos › or│O tempo acabou: o recibo não vale mais, então esta mensagem não pode ser alterada nem apagada │
+Fila: — visí│daqui. A fila volta a entregá-la a um consumidor.                                             │
+┌ Recebidas │Grupo — · application/json · 1.938 bytes · 0 entregas · recebida às 12:00:00                  │───────────┐
+│Hora       │                                                                                              │           │
+│▶ 12:00:00 │┌ formatado ─────────────────────────────────────────────────────────────────────────────────┐│           │
+│           ││    },                                                                                     ▲││           │
+│           ││    {                                                                                      ║││           │
+│           ││      "sku": "sku-029",                                                                    ║││           │
+│           ││      "quantity": 29                                                                       ║││           │
+│           ││    },                                                                                     ║││           │
+│           ││    {                                                                                      ║││           │
+│           ││      "sku": "sku-030",                                                                    ║││           │
+│           ││      "quantity": 30                                                                       ║││           │
+│           ││    },                                                                                     ║││           │
+│           ││    {                                                                                      ║││           │
+│           ││      "sku": "sku-031",                                                                    ║││           │
+│           ││      "quantity": 31                                                                       ║││           │
+│           ││    },                                                                                     ║││           │
+│           ││    {                                                                                      █││           │
+│           ││      "sku": "sku-032",                                                                    █││           │
+│           ││      "quantity": 32                                                                       █││           │
+│           ││    },                                                                                     ║││           │
+│           ││    {                                                                                      ║││           │
+│           ││      "sku": "sku-033",                                                                    ║││           │
+│           ││      "quantity": 33                                                                       ║││           │
+│           ││    },                                                                                     ║││           │
+│           ││    {                                                                                      ║││           │
+└───────────││      "sku": "sku-034",                                                                    ║││───────────┘
+┌ Mensagem ─││      "quantity": 34                                                                       ║││───────────┐
+│Id 01a2a35e││    },                                                                                     ║││           │
+│application││    {                                                                                      ║││           │
+│… só o come││      "sku": "sku-035",                                                                    ║││           │
+│           ││      "quantity": 35                                                                       ▼││           │
+│           │└ / SKU-03  2 de 10  n próxima · N anterior ────────────────────────────── ↑↓ 115–142 de 245 ┘│           │
+│           │                                                                                              │           │
+└───────────│ v alterar tempo  d apagar  f formatar  b base64  Esc fechar                                  │───────────┘
+            └──────────────────────────────────────────────────────────────────────────────────────────────┘
+ Esc voltar  Enter ações  p publicar  r ler  a ack  A ack todas  v devolver  l idioma  h ajuda           ⟳ 5s · L pt-BR

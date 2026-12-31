@@ -8,6 +8,7 @@ use ratatui::widgets::{Block, Paragraph, Tabs, Wrap};
 use ratatui::Frame;
 
 use crate::tui::api::Severity;
+use crate::tui::filter;
 use crate::tui::i18n;
 use crate::tui::keymap::{self, Action};
 use crate::tui::model::{ClusterView, Model, Tab, TopicTab, TABS};
@@ -28,10 +29,13 @@ pub fn view(f: &mut Frame, m: &Model) {
     }
     // A transaction being put together is on every tab, in a line of its own; without one, nothing changes.
     let open = u16::from(m.transactions.draft.is_some());
-    let [status, tabs, transaction, body, footer] = Layout::vertical([
+    // So is the filter of the list, the same line on every tab.
+    let filtered = u16::from(filter::typing(m) || filter::active(m));
+    let [status, tabs, transaction, filter_bar, body, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(open),
+        Constraint::Length(filtered),
         Constraint::Min(5),
         Constraint::Length(1),
     ])
@@ -40,6 +44,9 @@ pub fn view(f: &mut Frame, m: &Model) {
     draw_tabs(f, tabs, m);
     if open > 0 {
         screens::transactions::view::draw_bar(f, transaction, m);
+    }
+    if filtered > 0 {
+        filter::draw_bar(f, filter_bar, m);
     }
     match m.tab {
         Tab::Cluster => cluster_screen::view::draw(f, body, m),
@@ -133,6 +140,13 @@ fn draw_tabs(f: &mut Frame, area: Rect, m: &Model) {
 
 /// The label of an action in the footer of this screen: `Esc` on a filtered stream clears the filter (D346).
 fn hint_text(m: &Model, action: Action) -> &'static str {
+    if filter::typing(m) {
+        match action {
+            Action::Enter => return "hint.keep-filter",
+            Action::Esc => return "hint.clear-filter",
+            _ => {}
+        }
+    }
     if action == Action::Esc && crate::tui::screens::topics::messages::filtering(m) {
         let messages = m
             .topics
@@ -216,6 +230,10 @@ fn hint_key_label(action: Action) -> String {
 }
 
 fn hint_actions(m: &Model) -> &'static [Action] {
+    // The letters are the filter's: only these keys are not.
+    if filter::typing(m) {
+        return &[Action::Enter, Action::Esc];
+    }
     match (m.tab, m.cluster.view) {
         (Tab::Cluster, ClusterView::List) => &[
             Action::Enter,
@@ -225,6 +243,7 @@ fn hint_actions(m: &Model) -> &'static [Action] {
             Action::FlushAll,
             Action::StopCluster,
             Action::Monitor,
+            Action::Filter,
             Action::Help,
             Action::Quit,
         ],
@@ -249,11 +268,11 @@ fn hint_actions(m: &Model) -> &'static [Action] {
         ],
         (Tab::Tokens, _) => &[
             Action::Enter,
+            Action::Filter,
             Action::TokenNew,
             Action::TokenEdit,
             Action::TokenClone,
             Action::TokenRevoke,
-            Action::Filter,
             Action::Sort,
             Action::Help,
             Action::Quit,
@@ -322,13 +341,13 @@ fn hint_actions(m: &Model) -> &'static [Action] {
         ],
         (Tab::Topics, _) => &[
             Action::Enter,
+            Action::Filter,
             Action::TopicCharts,
             Action::TopicMessages,
             Action::TopicNew,
             Action::TopicEdit,
             Action::TopicDelete,
             Action::TopicDead,
-            Action::Filter,
             Action::Sort,
             Action::Help,
             Action::Quit,
@@ -346,6 +365,7 @@ fn hint_actions(m: &Model) -> &'static [Action] {
         ],
         (Tab::Gateways, _) => &[
             Action::GatewayDetail,
+            Action::Filter,
             Action::GatewayCharts,
             Action::Refresh,
             Action::Help,
@@ -354,6 +374,7 @@ fn hint_actions(m: &Model) -> &'static [Action] {
         (Tab::Transactions, _) => &[
             Action::Transaction,
             Action::Enter,
+            Action::Filter,
             Action::TransactionLive,
             Action::TransactionFind,
             Action::Refresh,
@@ -362,6 +383,7 @@ fn hint_actions(m: &Model) -> &'static [Action] {
         ],
         (Tab::Profiles, _) => &[
             Action::Enter,
+            Action::Filter,
             Action::ProfileUse,
             Action::ProfileNew,
             Action::ProfileEdit,
@@ -477,7 +499,7 @@ fn draw_footer(f: &mut Frame, area: Rect, m: &Model) {
         // Help and quit always have room: the other hints fill what is left.
         let mut all = hint_actions(m).to_vec();
         // The language key is on every screen, right before the help.
-        if !all.contains(&Action::Language) {
+        if !all.contains(&Action::Language) && !filter::typing(m) {
             let at = all
                 .iter()
                 .position(|a| *a == Action::Help)

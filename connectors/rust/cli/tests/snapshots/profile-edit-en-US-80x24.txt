@@ -21,4 +21,4 @@
 │                                                                              │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
- Enter actions  c connect  n new  l language  h help  q quit     ⟳ 5s · L en-US
+ Enter actions  / filter  c connect  l language  h help  q quit  ⟳ 5s · L en-US

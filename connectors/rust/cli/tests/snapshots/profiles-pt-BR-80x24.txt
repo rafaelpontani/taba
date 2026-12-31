@@ -21,4 +21,4 @@
 │                                                                              │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
- Enter ações  c conectar  n novo  l idioma  h ajuda  q sair      ⟳ 5s · L pt-BR
+ Enter ações  / filtrar  c conectar  l idioma  h ajuda  q sair   ⟳ 5s · L pt-BR
