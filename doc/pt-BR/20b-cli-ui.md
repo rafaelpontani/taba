@@ -3,7 +3,7 @@ título: Interface em tela cheia do taba-cli (TUI)
 resumo: Como usar a interface em tela cheia do `taba-cli` como ela é hoje — como abrir, as opções e a configuração, as telas (Cluster, Tópicos com gráficos e mensagens, streams com partições e atraso dos grupos, Tokens, Perfis, Gateways, Transações), como montar uma transação, todas as teclas, o que cada ação pede do token e o que ainda não existe.
 tipo: guia
 status: parcial
-verificado-em: 2026-12-23
+verificado-em: 2026-12-31
 fontes: [connectors/rust/cli/src/tui, doc/diagrams/scripts/capture-tui.sh, connectors/rust/cli/src/commands/tui.rs, connectors/rust/cli/src/settings, connectors/rust/cli/locales, connectors/rust/cli/tests, doc/pt-BR/20-cli.md, doc/pt-BR/14-seguranca.md]
 ---
 
@@ -82,7 +82,7 @@ A interface habilita ou desabilita cada ação **antes** de chamar, e uma ação
 ┌──────────────────────────────────────────────────────────────────────────┐
 │                       o conteúdo da aba em foco                          │
 └──────────────────────────────────────────────────────────────────────────┘
- Enter ações · n novo · / filtrar · h ajuda · q sair             ⟳ 2s  pt-BR
+ Enter ações · / filtrar · n novo · h ajuda · q sair             ⟳ 2s  pt-BR
 ```
 
 *(Ilustrativa: o desenho de verdade muda com a aba e com a largura.)*
@@ -90,6 +90,7 @@ A interface habilita ou desabilita cada ação **antes** de chamar, e uma ação
 - **Linha de status:** o perfil, a URL, a **pior condição** do cluster (sempre uma palavra **e** um ícone, nunca só cor) e o relógio (UTC). Quando um nó não respondeu à leitura aparece o selo **incompleto: nó X não respondeu**; a interface nunca soma nós por conta própria.
 - **Abas:** Cluster, Tópicos, Tokens, Perfis, Gateways e Transações (`1` a `6`). **Não há aba de mensagens**: uma mensagem sempre pertence a um tópico, então elas se abrem a partir da aba Tópicos.
 - **Transação aberta:** enquanto houver uma, uma linha sob as abas diz o que ela tem e por quanto tempo as suas mensagens ainda estão retidas, em todas as abas ([Transações](#transações)).
+- **Filtro:** enquanto uma lista está filtrada, uma linha abaixo das abas tem o texto e quantos itens ele deixa ([O filtro](#o-filtro)).
 - **Rodapé:** as teclas da tela em foco, o estado da atualização (`⟳ 2s`, pausado, ou **velho** com a hora do último dado bom) e o idioma. Em 80 colunas algumas dicas são cortadas; `h` mostra todas.
 - **Sem conexão, `401`, `403`, `429` ou `503`:** o quadro mostra `✖ offline` (ou o que falta) **sem apagar o último dado bom**, tenta de novo com intervalos crescentes (até 30 s) e obedece o `Retry-After`. Nunca trava.
 - **Rolagem:** tudo rola (setas, `PgUp`/`PgDn`, `Home`/`End` e a roda do mouse); a barra de rolagem só aparece quando o conteúdo excede. O mouse é opcional: **toda ação tem tecla**. Só a roda é usada (o clique não faz nada).
@@ -106,7 +107,7 @@ Setas e teclas do Vim fazem o mesmo (`↑↓` e `k j`). As letras são mnemônic
 | `↑ ↓` `k j` · `PgUp PgDn` `Ctrl+u Ctrl+d` · `Home End` | Mover · rolar · primeiro / último (`g G` também, onde `g` não é outra ação) |
 | `Enter` | Numa lista: abre o **menu de ações** do item selecionado (dentro de uma caixa: confirma) |
 | `Esc` | Fecha ou cancela; sobe um nível (da tela cheia de um gráfico à lista de gráficos, daí ao tópico) |
-| `/` · `s` `S` | Filtrar por parte do nome · ordenar / inverter |
+| `/` · `s` `S` | Filtrar a lista enquanto digita ([O filtro](#o-filtro)) · ordenar / inverter |
 | `r` · `p` | Atualizar agora · pausar ou retomar a atualização |
 | `l` · `o` | Idioma · trocar de perfil |
 | `T` | Começar uma transação, ou rever a aberta |
@@ -125,8 +126,21 @@ Setas e teclas do Vim fazem o mesmo (`↑↓` e `k j`). As letras são mnemônic
 | **Tokens** | `Enter` ações do token · `n` novo · `e` editar · `c` clonar · `Del` `x` revogar |
 | **Perfis** | `Enter` ações do perfil · `c` conectar · `n` novo · `e` editar · `d` tornar padrão · `Del` `x` remover · `t` testar a conexão |
 | **Gateways** | `Enter` os números do protocolo selecionado · `g` os gráficos do fluxo daquele nó |
-| **Transações** | `Enter` o que houve com a selecionada · `/` abrir uma pelo `id` |
+| **Transações** | `Enter` o que houve com a selecionada · `Espaço` ao vivo ou parada · `f` abrir uma pelo `id` |
 | **Revisão de uma transação** (`T`) | `Enter` confirmar · `Del` `x` tirar o item · `e` reter as mensagens por mais 120 s · `d` descartar · `Esc` continuar montando |
+
+### O filtro
+
+`/` filtra a lista de **qualquer aba**, sempre do mesmo jeito (D397):
+
+- **Cada tecla já filtra.** Não há caixa nem `Enter` a esperar: a linha abaixo das abas mostra o texto e quantos itens sobram (`/ pag  12 de 340`). Apagar tudo mostra tudo de novo.
+- **As setas andam pela lista enquanto você digita**, e `PgUp`, `PgDn`, `Home` e `End` também. `Enter` mantém o filtro e devolve as letras aos atalhos; `/` continua do mesmo texto.
+- **Ele continua ligado enquanto você navega**: abra uma fila e volte, ou vá a outra aba e retorne. Cada aba tem o seu texto, e conectar com outro perfil começa sem nenhum.
+- **`Esc` limpa**, e o cursor fica no item em que estava.
+
+Várias palavras precisam estar todas lá, em qualquer ordem e sem diferenciar maiúsculas: `pag eu` acha `loja-pagamentos-eu`. O que é procurado: o nome de um tópico ou token; o nome e o endereço de um perfil; o id de um nó; o nó e o protocolo de um gateway; o id, a origem, o estado e os tópicos de uma transação. Nas mensagens de um tópico, `/` e `f` são outras teclas ([Mensagens](#mensagens-de-um-tópico)).
+
+**Nomes longos.** Um nome que não cabe na coluna é cortado no meio, então o começo e o fim aparecem (`company-p…r-bank-17`), e **a linha selecionada o mostra inteiro**, em quantas linhas precisar (D398). Vale para tópicos, tokens e perfis.
 
 **Formulários.** `Tab` e `Shift+Tab` (ou `↑ ↓` entre campos) andam pelos campos, `Espaço` marca uma caixa, `←` `→` trocam uma opção, `Ctrl+s` envia e `Esc` cancela. O erro do servidor (`código: mensagem`) aparece **dentro** do formulário, que continua aberto. Uma colagem em bloco funciona em qualquer campo de texto (e AltGr, como `/` e `@` no teclado ABNT2, também).
 
@@ -164,7 +178,7 @@ A aba Cluster mostra, de cima para baixo, as **condições** ativas do cluster (
 
 ![A aba Tópicos: filas, um distribuidor e uma fila FIFO com profundidade, taxas de publicação e consumo, e os três gráficos da fila selecionada](../diagrams/img/pt-BR/tui-topics.png)
 
-A lista mostra o nome, o tipo (`fila`, `fila fifo`, `fila vol`, `stream`, `distribuidor`, `dead-letter`), a profundidade, as taxas de publicação e consumo, a idade da mais antiga e o estado (ícone e a pior condição, sem tradução). A dead-letter fica escondida até `v` e, quando aparece, vem apagada e sem limites no detalhe, pois segue a fila de origem; um distribuidor mostra "—" onde não há fila. `/` filtra por parte do nome e `s` ordena (nome, mais novo, mais antigo, profundidade). A lista lê as páginas de 200 em 200, até 5 000 tópicos. Se as estatísticas falham, a tabela mostra os tópicos sem números e diz "números indisponíveis".
+A lista mostra o nome, o tipo (`fila`, `fila fifo`, `fila vol`, `stream`, `distribuidor`, `dead-letter`), a profundidade, as taxas de publicação e consumo, a idade da mais antiga e o estado (ícone e a pior condição, sem tradução). A dead-letter fica escondida até `v` e, quando aparece, vem apagada e sem limites no detalhe, pois segue a fila de origem; um distribuidor mostra "—" onde não há fila. `/` [filtra](#o-filtro) e `s` ordena (nome, mais novo, mais antigo, profundidade). A lista lê as páginas de 200 em 200, até 5 000 tópicos. Se as estatísticas falham, a tabela mostra os tópicos sem números e diz "números indisponíveis".
 
 Sob a tabela ficam **três gráficos do tópico selecionado**, lado a lado, com os valores atuais no título (os que couberem): mensagens, fluxo e idade de uma fila; [atraso dos grupos, fluxo e fim de cada partição](#gráficos-de-um-stream) de um stream. Sob um distribuidor, que não guarda nada, aparece o resumo. Eles usam a mesma leitura dos gráficos do tópico, uma por intervalo e só enquanto a lista é mostrada.
 
@@ -242,7 +256,7 @@ Um stream **guarda** os seus registros: ler um deles não entrega nem move nada 
 
 ## Tokens
 
-Uma tabela com nome, id, permissões, prefixos e validade; o **segredo nunca está na lista**. Um token expirado aparece em vermelho e um que expira em até 7 dias, em amarelo. `/` filtra por parte do nome e `s` ordena (mais novo, mais antigo, nome, id).
+Uma tabela com nome, id, permissões, prefixos e validade; o **segredo nunca está na lista**. Um token expirado aparece em vermelho e um que expira em até 7 dias, em amarelo. `/` [filtra](#o-filtro) e `s` ordena (mais novo, mais antigo, nome, id).
 
 - **Criar** (`n`): nome, as permissões (`publish`, `consume`, `create`, `manage`, `admin`), prefixos e validade. `admin` não tem prefixos e só o token raiz pode marcá-lo. A validade aceita vazio ou `none` (sem prazo), `30d` `12h` `90m` (a partir de agora), uma data (`2027-01-31`, início do dia em UTC) ou um instante RFC 3339.
 - **O segredo aparece uma vez**, num popup: `c` o copia (OSC 52, se o terminal permitir) e `s` o grava em `taba-token-<id>.txt` na pasta atual (`0600` no Unix, nunca sobre um arquivo existente). Passados 30 s, ou quando a janela perde o foco, ele é escondido (pontos), e `c` ainda o copia. Fechar sem copiar nem salvar pede um segundo `Esc`. Ele nunca vai para um log, um erro ou o aviso do rodapé.
@@ -335,7 +349,7 @@ Para **mostrar numa aula** que é tudo ou nada: deixe a fila de destino aberta n
 
 ![Uma transação abortada, aberta: o motivo, a mensagem recebida que não passou, marcada, e as publicações que não aconteceram](../diagrams/img/pt-BR/tui-transaction-detail.png)
 
- `/` abre uma pelo `id`, o que um programa registrou no log. Sem `admin` a aba tem só as desta sessão, e `/` abre as que o seu token mandou.
+`f` abre uma pelo `id`, o que um programa registrou no log, e `/` [filtra](#o-filtro) a lista. Sem `admin` a aba tem só as desta sessão, e `f` abre as que o seu token mandou.
 
 ### Limites
 

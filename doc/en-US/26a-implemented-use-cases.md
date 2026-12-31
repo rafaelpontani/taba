@@ -3,7 +3,7 @@ title: Implemented use cases
 summary: The catalogue of Taba use cases that have at least one test citing them, by area, with the case, the level and the tests that prove it.
 type: reference
 status: stable
-verified-on: 2026-12-25
+verified-on: 2026-12-31
 sources: [crates/taba-node/tests, crates/taba-node/src, connectors/rust, connectors/csharp, connectors/terraform]
 ---
 
@@ -5593,11 +5593,11 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 ### UC-CLI-068
 
 **Case:** The Transactions tab (`6`)  
-**Then:** with `admin`, the totals and the rates of all the nodes and the last transactions of the cluster, what is in progress first, read only while the tab is open; `Enter` opens one, `/` opens one by its `id`; without `admin`, only the ones of this session.  
+**Then:** with `admin`, the totals and the rates of all the nodes and the last transactions of the cluster, what is in progress first, read only while the tab is open; `Enter` opens one, `f` opens one by its `id`; without `admin`, only the ones of this session.  
 **Level:** U  
 **Tests:**
   - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::the_tab_lists_the_transactions_of_the_cluster_and_opens_one`
-  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::slash_opens_one_by_its_id`
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::f_opens_one_by_its_id`
   - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::without_admin_the_tab_has_the_ones_of_this_session`
 
 ### UC-CLI-069
@@ -5706,6 +5706,45 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Level:** K  
 **Tests:**
   - `connectors/rust/cli/tests/packaging.rs::the_windows_installer_needs_no_administrator_and_goes_to_the_release`
+
+### UC-CLI-080
+
+**Case:** `/` and a text, on a list of the interface (D397)  
+**Then:** each key already filters, with no `Enter`; the letters are text and not shortcuts, the arrows go through what is left, every word has to be in the item, and an empty text shows everything again.  
+**Level:** K  
+**Tests:**
+  - `connectors/rust/cli/src/tui/filter/tests.rs::each_key_filters_and_an_empty_text_shows_everything_again`
+  - `connectors/rust/cli/src/tui/filter/tests.rs::every_word_has_to_be_in_the_item`
+  - `connectors/rust/cli/src/tui/filter/tests.rs::the_arrows_go_through_the_list_while_typing_and_delete_does_nothing`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_filter_has_a_line_of_its_own_in_both_languages`
+
+### UC-CLI-081
+
+**Case:** Moving around with a list filtered (D397)  
+**Then:** the filter stays on after opening an item and coming back and after going to another tab, which has its own; `Esc` on the list clears it with the cursor on the same item.  
+**Level:** K  
+**Tests:**
+  - `connectors/rust/cli/src/tui/filter/tests.rs::the_filter_stays_on_while_the_person_goes_around`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_filter_has_a_line_of_its_own_in_both_languages`
+
+### UC-CLI-082
+
+**Case:** The filter on every tab (D397)  
+**Then:** nodes, topics, tokens, profiles, gateways and transactions are filtered in the same way, and the actions only act on an item that is shown.  
+**Level:** K  
+**Tests:**
+  - `connectors/rust/cli/src/tui/filter/tests.rs::it_is_the_same_on_every_tab`
+  - `connectors/rust/cli/src/tui/filter/tests.rs::the_profiles_are_filtered_by_name_and_address`
+
+### UC-CLI-083
+
+**Case:** A name longer than its column (D398)  
+**Then:** it is cut in the middle, and the selected row shows it whole in as many lines as it needs, always inside the table.  
+**Level:** K  
+**Tests:**
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_long_topic_name_is_whole_on_the_selected_row_and_cut_on_the_others`
+  - `connectors/rust/cli/src/tui/view/widgets/tests.rs::a_long_name_is_cut_in_the_middle_and_keeps_both_ends`
+  - `connectors/rust/cli/src/tui/view/widgets/tests.rs::the_selected_row_stays_whole_in_the_window_of_the_table`
 
 ## ESC: Write: register + commit, quorum, rollback, commit ceiling
 
@@ -10660,6 +10699,36 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
 **Level:** C  
 **Tests:**
   - `tests/nodes_api.rs::the_monitoring_routes_consolidate_the_cluster_and_the_detail_counts_the_groups_exactly`
+
+---
+### UC-OPS-061
+
+**Case:** A consume call answered without a message (D396)  
+**Then:** `emptyReceives` and its rate grow, with or without `waitTime`; a call that delivered or was refused does not count.  
+**Level:** U, I  
+**Tests:**
+  - `src/engine/messages/tests/stats_events.rs::a_consume_call_without_a_message_is_an_empty_receive_and_a_delivery_is_not`
+  - `tests/metrics.rs::the_topic_metrics_say_how_many_workers_listen_and_how_many_calls_came_back_empty`
+
+---
+### UC-OPS-062
+
+**Case:** Consumers in long polling (D396)  
+**Then:** `waitingConsumers` is how many wait on the queue right now; one that is served or goes away stops counting.  
+**Level:** U, I  
+**Tests:**
+  - `src/engine/messages/tests/stats_events.rs::the_waiting_consumers_are_those_in_long_polling_right_now`
+  - `tests/metrics.rs::the_topic_metrics_say_how_many_workers_listen_and_how_many_calls_came_back_empty`
+
+---
+### UC-OPS-063
+
+**Case:** The empty receives and the waiting consumers of the cluster (D396)  
+**Then:** any node answers the sum of all of them; what a node of an older version sends, without the fields, counts as zero.  
+**Level:** U, C  
+**Tests:**
+  - `src/http/topic_stats/raw/tests.rs::the_empty_receives_and_the_waiting_consumers_add_up_and_an_older_node_has_none`
+  - `tests/replication.rs::any_node_answers_the_empty_receives_and_the_waiting_consumers_of_the_whole_cluster`
 
 ---
 ### UC-CLR-001

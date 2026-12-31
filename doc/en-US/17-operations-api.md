@@ -3,7 +3,7 @@ title: Operations API
 summary: Manual of the routes for the operator, Prometheus and orchestrator — health, node and topic metrics, drain and S3 backup — with parameters, DTOs and examples.
 type: reference
 status: stable
-verified-on: 2026-12-10
+verified-on: 2026-12-31
 sources: [crates/taba-node/src/http/backup.rs, crates/taba-node/src/http/operations.rs, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/cluster/drain, crates/taba-node/src/cluster/health, crates/taba-node/src/cluster/state]
 ---
 
@@ -142,7 +142,7 @@ Metrics **per `groupId`** to find the noisy producer. Paginated by `groupId` (no
 
 A group with no messages and no activity in the window disappears from the response. The shared counter of the groups above `delivery.fair.max-groups` comes **without** `groupId` and with `overflow: true`.
 
-**`TopicStats` (main fields):** `id`, `name`, `type`, `tags`, `createdAt`, `published`, `publishedBytes`, `publishErrors`, `publishRate`, `publishLatency`/`consumeLatency` (`{p50,p95,p99}` in s), `consumed`, `acked`, `consumeRate`, `ackRate`, `visibleMessages`, `invisibleMessages`, `depth`, `oldestMessageAt`/`oldestAge` (absent without messages), `bytes`, `memoryMessages`, `diskMessages`, `memoryBytes`, `diskBytes`, `memoryShare`, `groups`, `noisyShare`, `worstCondition`, `conditions`, `partial`, `collectedAt`.
+**`TopicStats` (main fields):** `id`, `name`, `type`, `tags`, `createdAt`, `published`, `publishedBytes`, `publishErrors`, `publishRate`, `publishLatency`/`consumeLatency` (`{p50,p95,p99}` in s), `consumed`, `acked`, `consumeRate`, `ackRate`, `emptyReceives`, `emptyReceiveRate`, `waitingConsumers` ([who is listening](13-observability.md#is-a-worker-listening)), `visibleMessages`, `invisibleMessages`, `depth`, `oldestMessageAt`/`oldestAge` (absent without messages), `bytes`, `memoryMessages`, `diskMessages`, `memoryBytes`, `diskBytes`, `memoryShare`, `groups`, `noisyShare`, `worstCondition`, `conditions`, `partial`, `collectedAt`.
 
 **`GroupStats`:** `groupId`, `messages`, `visibleMessages`, `invisibleMessages`, `share`, `band` (only with `scope=node`), `oldestMessageAt`/`oldestAge`, `publishRate`, `consumeRate`, `ackRate`.
 

@@ -640,12 +640,11 @@ pub const BINDINGS: &[Binding] = &[
         "g",
         Some("keys.gateways.charts"),
     ),
-    // The list is not filtered: `/` opens one by its `id`.
     bind(
         Action::TransactionFind,
         Transactions,
-        &[Char('/')],
-        "/",
+        &[Char('f')],
+        "f",
         Some("keys.transactions.find"),
     ),
     bind(

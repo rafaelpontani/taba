@@ -40,6 +40,7 @@ pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
         draw_message(f, area, tx.t("gateways.empty"), th.dim());
         return;
     }
+    let rows = gateways::visible(m);
     let missing = missing_nodes(m);
     let [table_area, note_area] = Layout::vertical([
         Constraint::Min(3),

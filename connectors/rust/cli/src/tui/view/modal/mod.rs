@@ -541,8 +541,6 @@ fn draw_input(f: &mut Frame, area: Rect, m: &Model, input: &Input) {
         InputPurpose::ExportTopicCsv => ("export.title", "export.prompt", "export.hint"),
         InputPurpose::ExportGatewayCsv { .. } => ("export.title", "export.prompt", "export.hint"),
         InputPurpose::ExportCsv { .. } => ("export.title", "export.prompt", "export.hint"),
-        InputPurpose::TokenFilter => ("filter.title", "filter.prompt", "filter.hint"),
-        InputPurpose::TopicFilter => ("topic-filter.title", "topic-filter.prompt", "filter.hint"),
         InputPurpose::TransactionFind => (
             "transaction-find.title",
             "transaction-find.prompt",

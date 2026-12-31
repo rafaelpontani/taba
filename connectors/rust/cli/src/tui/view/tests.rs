@@ -1409,3 +1409,63 @@ fn the_transactions_tab_in_both_sizes_and_languages() {
         );
     }
 }
+
+/// UC: UC-CLI-080, UC-CLI-081
+#[test]
+fn the_filter_has_a_line_of_its_own_in_both_languages() {
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let mut sim = Sim::on_topics(lang);
+        sim.press('/');
+        sim.press('o');
+        sim.press('r');
+        let screen = render(&sim.m, 80, 24);
+        assert!(screen.contains("/ or▏"), "{screen}");
+        snapshot(&format!("filter-typing-{code}-80x24"), &screen);
+        sim.code(KeyCode::Enter);
+        snapshot(
+            &format!("filter-kept-{code}-80x24"),
+            &render(&sim.m, 80, 24),
+        );
+    }
+}
+
+/// UC: UC-CLI-083
+#[test]
+fn a_long_topic_name_is_whole_on_the_selected_row_and_cut_on_the_others() {
+    let family = "company-payments-settlement-confirmation-requested-by-the-partner-bank";
+    let items: Vec<String> = (0..30)
+        .map(|n| format!(r#"{{"id":"{n}","name":"{family}-{n:02}","type":"queue","tags":{{}},"createdAt":"2026-10-01T10:00:00Z"}}"#))
+        .collect();
+    let mut sim = Sim::on_topics_with(Lang::EnUs, &format!(r#"{{"items":[{}]}}"#, items.join(",")));
+    for (width, height) in SIZES {
+        for row in ["00", "17", "29"] {
+            sim.m.topics.selected = Some(format!("{family}-{row}"));
+            let screen = render(&sim.m, width, height);
+            // The name column of the selected row, its lines put together.
+            let lines: Vec<&str> = screen.lines().collect();
+            let first = lines
+                .iter()
+                .position(|l| l.contains("▶ "))
+                .unwrap_or_else(|| panic!("no selected row in {screen}"));
+            let column = |line: &str| -> String {
+                line.chars()
+                    .skip(3)
+                    .take_while(|c| *c != ' ' && *c != '│')
+                    .collect()
+            };
+            let mut name = String::new();
+            for line in &lines[first..] {
+                name.push_str(&column(line));
+                if name.ends_with(row) {
+                    break;
+                }
+            }
+            assert_eq!(name, format!("{family}-{row}"), "{screen}");
+            // The others tell each other apart by their end.
+            assert!(screen.contains('…'), "{screen}");
+        }
+    }
+    sim.m.topics.selected = Some(format!("{family}-17"));
+    snapshot("topics-long-names-en-US-80x24", &render(&sim.m, 80, 24));
+}

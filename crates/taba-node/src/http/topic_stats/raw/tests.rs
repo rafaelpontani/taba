@@ -144,3 +144,28 @@ fn the_cluster_percentiles_come_from_the_sum_of_the_nodes_histograms() {
     assert!(mixed.publish_buckets.is_none());
     assert_eq!(mixed.snapshot().publish_latency.p50, Some(1.0));
 }
+
+/// UC: UC-OPS-063
+#[test]
+fn the_empty_receives_and_the_waiting_consumers_add_up_and_an_older_node_has_none() {
+    let seen = |empty: u64, rate: f64, waiting: u64| RawQueue {
+        empty_receives: empty,
+        empty_receive_rate: rate,
+        waiting_consumers: waiting,
+        ..RawQueue::default()
+    };
+    let mut joined = seen(3, 0.5, 2);
+    joined.join(&seen(4, 0.25, 1));
+
+    // What a node of an older version sends has none of the three fields.
+    let mut old = serde_json::to_value(seen(9, 9.0, 9)).unwrap();
+    for field in ["emptyReceives", "emptyReceiveRate", "waitingConsumers"] {
+        assert!(old.as_object_mut().unwrap().remove(field).is_some());
+    }
+    joined.join(&serde_json::from_value(old).unwrap());
+
+    let snapshot = joined.snapshot();
+    assert_eq!(snapshot.counters.empty_receives, 7);
+    assert_eq!(snapshot.empty_receive_rate, 0.75);
+    assert_eq!(snapshot.waiting_consumers, 3);
+}

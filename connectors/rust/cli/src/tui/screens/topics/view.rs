@@ -8,12 +8,12 @@ use ratatui::Frame;
 
 use crate::tui::api::{Severity, Topic, TopicKind};
 use crate::tui::i18n;
-use crate::tui::model::Model;
+use crate::tui::model::{Model, Tab};
 use crate::tui::screens::cluster::view::error_text;
 use crate::tui::screens::topics::monitor::charts_of;
 use crate::tui::screens::topics::monitor::view::draw_compact_chart;
 use crate::tui::screens::topics::{numbers, selected_index, visible};
-use crate::tui::view::widgets::partial_seal;
+use crate::tui::view::widgets::{name_cell, partial_seal, rows_window};
 
 pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
     let tx = m.tx();
@@ -54,18 +54,6 @@ pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
             th.dim(),
         ),
     ];
-    if !m.topics.filter.is_empty() {
-        spans.push(Span::styled(
-            format!(
-                "  {}",
-                tx.tw(
-                    "tokens.filtered",
-                    &[("text", &m.topics.filter), ("shown", &topics.len())]
-                )
-            ),
-            th.accent(),
-        ));
-    }
     if hidden > 0 {
         spans.push(Span::styled(
             format!("  {}", tx.tw("topics.dead-hidden", &[("n", &hidden)])),
@@ -149,7 +137,6 @@ fn draw_table(f: &mut Frame, area: Rect, m: &Model, topics: &[Topic]) {
     let selected = selected_index(m, topics);
     // The table shows a window of the rows that always holds the selected one.
     let capacity = usize::from(area.height.saturating_sub(3)).max(1);
-    let start = selected.map_or(0, |s| s.saturating_sub(capacity - 1));
     let wide = area.width >= 100;
     let headers = [
         tx.t("col.name"),
@@ -161,10 +148,18 @@ fn draw_table(f: &mut Frame, area: Rect, m: &Model, topics: &[Topic]) {
         tx.t("col.state"),
     ];
     let widths = if wide {
-        [10, 14, 9, 9, 9, 10, 18]
+        [0, 14, 9, 9, 9, 10, 18]
     } else {
         [0, 12, 8, 6, 6, 7, 12]
     };
+    // What the other columns and the space between them leave for the name.
+    let taken: u16 = widths.iter().skip(1).map(|w| w + 1).sum();
+    let name_width = usize::from(area.width.saturating_sub(2 + taken));
+    let name = |i: usize| {
+        let chosen = selected == Some(i);
+        name_cell(th, &topics[i].name, name_width, chosen, capacity)
+    };
+    let (start, shown) = rows_window(selected, capacity, |i| name(i).1);
     let widths: Vec<Constraint> = widths
         .iter()
         .enumerate()
@@ -181,13 +176,9 @@ fn draw_table(f: &mut Frame, area: Rect, m: &Model, topics: &[Topic]) {
         .iter()
         .enumerate()
         .skip(start)
-        .take(capacity)
+        .take(shown)
         .map(|(i, topic)| {
-            let marker = if selected == Some(i) {
-                th.selector()
-            } else {
-                "  "
-            };
+            let (name, height) = name(i);
             let n = numbers(m, &topic.name);
             let (state, state_style) = match n {
                 Some(n) if n.worst == "ok" => (
@@ -201,7 +192,7 @@ fn draw_table(f: &mut Frame, area: Rect, m: &Model, topics: &[Topic]) {
                 None => ("—".to_owned(), th.dim()),
             };
             let cells = vec![
-                Cell::from(format!("{marker}{}", topic.name)),
+                name,
                 Cell::from(kind_text(m, topic)),
                 right(
                     n.and_then(|n| n.depth)
@@ -212,7 +203,7 @@ fn draw_table(f: &mut Frame, area: Rect, m: &Model, topics: &[Topic]) {
                 right(age(n.and_then(|n| n.oldest_age))),
                 Cell::from(state).style(state_style),
             ];
-            let row = TableRow::new(cells);
+            let row = TableRow::new(cells).height(height);
             if selected == Some(i) {
                 row.style(th.selected())
             } else if topic.dead_letter {
@@ -234,7 +225,7 @@ fn draw_detail(f: &mut Frame, area: Rect, m: &Model, topics: &[Topic]) {
     let th = m.theme;
     let block = Block::bordered().title(format!(" {} ", tx.t("topics.detail")));
     let Some(topic) = selected_index(m, topics).map(|i| &topics[i]) else {
-        let key = if m.topics.filter.is_empty() {
+        let key = if m.filters.text(Tab::Topics).is_empty() {
             "topics.none"
         } else {
             "topics.none-filtered"

@@ -3,7 +3,7 @@ título: Observabilidade
 resumo: Como monitorar o Taba — OpenTelemetry (OTLP) e Prometheus, métricas de nó e de tópico, condições do cluster e do tópico, health checks, traces, logs e eventos.
 tipo: referência
 status: estável
-verificado-em: 2026-12-23
+verificado-em: 2026-12-31
 fontes: [crates/taba-node/src/telemetry, crates/taba-node/src/http/metrics, crates/taba-node/src/http/topic_stats, crates/taba-node/src/http/operations.rs, crates/taba-node/src/cluster/health, crates/taba-node/src/config/otlp.rs]
 ---
 
@@ -267,6 +267,8 @@ Os gateways do nó ([39-gateway.md](39-gateway.md)), com o rótulo `protocol` (`
 |---|---|---|---|
 | `taba.topic.published` | counter | `{message}` | Mensagens publicadas no tópico. |
 | `taba.topic.consumed` | counter | `{message}` | Mensagens entregues em GET. |
+| `taba.topic.empty_receives` | counter | `{request}` | Chamadas de consumo respondidas sem mensagem ([como ler](#há-um-worker-ouvindo)). |
+| `taba.topic.waiting_consumers` | updowncounter | `{consumer}` | Consumidores esperando, neste nó, uma mensagem do tópico. |
 | `taba.topic.acked` | counter | `{message}` | Confirmações (ack) do tópico. |
 | `taba.topic.visible` | updowncounter | `{message}` | Mensagens prontas para entrega. |
 | `taba.topic.invisible` | updowncounter | `{message}` | Mensagens em processamento. |
@@ -276,6 +278,17 @@ Os gateways do nó ([39-gateway.md](39-gateway.md)), com o rótulo `protocol` (`
 | `taba.topic.disk_bytes` | updowncounter | `By` | Bytes do tópico em disco. |
 | `taba.topic.condition` | gauge | `{flag}` | 1 para cada condição vigente do tópico. |
 
+
+#### Há um worker ouvindo?
+
+Duas métricas da fila respondem, como a `NumberOfEmptyReceives` do SQS (D396):
+
+- **`taba.topic.waiting_consumers` é quantos workers estão ouvindo agora**: cada `GET` em long polling é um, e cada assinatura do gateway AMQP também, enquanto existir. Some os nós: `sum by (messaging_destination_name) (taba_topic_waiting_consumers)`.
+- **`taba.topic.empty_receives` conta as chamadas que voltaram sem mensagem**, com ou sem `waitTime`. Enquanto ela cresce, alguém está pedindo e a fila não tem o que entregar. Numa fila parada cada worker faz uma chamada por `waitTime`, então a taxa vezes o `waitTime` dá mais ou menos o número de workers.
+
+Um worker que chama `GET` **não espera enquanto processa uma mensagem**, então numa fila movimentada `waiting_consumers` pode ser 0 com todos os workers vivos: olhe também o consumo, como faz o alerta abaixo. Uma chamada cujo cliente foi embora antes da resposta, uma recusada e um `503` não são leituras vazias. Os streams não têm nenhuma das duas: os workers deles aparecem no atraso do grupo.
+
+Os três números também estão em `GET /stats/topics` (`emptyReceives`, `emptyReceiveRate` e `waitingConsumers`), já somados no cluster e sem precisar ligar `telemetry.topics.mode`.
 
 > **Só no Linux:** `process.memory.usage`, `process.thread.count`, `process.open_file_descriptor.count` e `process.cpu.utilization` leem `/proc` (PRB-026).
 
@@ -302,6 +315,7 @@ Um alvo por nó: o Prometheus guarda uma série por nó. O total sai por agrega�
 | Memória perto do limite | `taba_storage_memory_usage_bytes / taba_storage_memory_limit_bytes > 0.9` |
 | Falhas de escrita | `sum(rate(taba_write_coordinated_total{taba_outcome="failed"}[5m])) > 0` |
 | Certificado do cluster perto de expirar | `min(taba_cluster_tls_expires_in_seconds) < 30 * 86400` |
+| Fila sem worker | `sum by (messaging_destination_name) (taba_topic_waiting_consumers) == 0 and sum by (messaging_destination_name) (rate(taba_topic_consumed_total[5m]) + rate(taba_topic_empty_receives_total[5m])) == 0` |
 
 ## Condições do cluster
 

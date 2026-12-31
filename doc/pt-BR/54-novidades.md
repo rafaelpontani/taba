@@ -3,7 +3,7 @@ título: Novidades
 resumo: "O que cada versão do Taba trouxe, da mais nova para a mais antiga: as principais funcionalidades de cada lançamento em poucas linhas, com links para os documentos que as descrevem. A seção de uma versão também é o topo da sua Release no GitHub."
 tipo: referência
 status: estável
-verificado-em: 2026-12-25
+verificado-em: 2026-12-31
 fontes: [.github/scripts/release-notes.sh, .github/workflows/release.yml, .github/workflows/ci.yml, AGENTS.md]
 ---
 
@@ -15,7 +15,17 @@ Como esta página é mantida e como chega à Release: [27-ci-cd.md](27-ci-cd.md#
 
 ## Próxima versão
 
-_Nada ainda._
+### Saiba quantos workers ouvem cada fila
+
+- **`waitingConsumers` diz quantos workers estão esperando uma mensagem agora**, no cluster todo: chamadas em long polling e assinaturas AMQP ([13-observabilidade.md](13-observabilidade.md#há-um-worker-ouvindo)).
+- **`emptyReceives` conta as leituras que voltaram em branco**, como a `NumberOfEmptyReceives` do SQS, e `emptyReceiveRate` as dá por segundo. Se ela cresce, há workers na fila e nada para eles fazerem.
+- **Em todo lugar onde você já olha:** em `GET /stats/topics`, no Prometheus (`taba_topic_waiting_consumers`, `taba_topic_empty_receives_total`) e no OTLP, com um exemplo de alerta para uma fila sem worker.
+
+### Ache uma fila entre centenas no `taba-cli tui`
+
+- **`/` filtra enquanto você digita**, do mesmo jeito em todas as abas, e apagar o texto mostra tudo de novo. O filtro continua ligado enquanto você abre uma fila, volta ou troca de aba ([20b-cli-ui.md](20b-cli-ui.md#o-filtro)).
+- **Nomes longos ficam legíveis.** A linha selecionada mostra o nome inteiro, em quantas linhas precisar, e as outras mantêm o começo e o fim.
+- **Uma tecla mudou:** na aba Transações, `f` abre uma pelo `id`; `/` agora é o filtro ali também.
 
 ## v0.3.38 (2026-12-25)
 

@@ -1114,6 +1114,23 @@
               }
             ]
           },
+          "emptyReceiveRate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Consume calls answered without a message, per second."
+          },
+          "emptyReceives": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Consume calls answered without a message since the nodes started (queues), with or without `waitTime`.",
+            "minimum": 0
+          },
           "groups": {
             "type": [
               "integer",
@@ -1290,6 +1307,15 @@
               "null"
             ]
           },
+          "waitingConsumers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Consumers waiting for a message right now: long polling calls and subscriptions of the AMQP gateway.",
+            "minimum": 0
+          },
           "worstCondition": {
             "type": [
               "string",
@@ -1384,6 +1410,23 @@
               "null"
             ],
             "format": "int64",
+            "minimum": 0
+          },
+          "emptyReceiveRate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Consume calls answered without a message, per second."
+          },
+          "emptyReceives": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Consume calls answered without a message since the nodes started (queues), with or without `waitTime`.",
             "minimum": 0
           },
           "groups": {
@@ -1489,6 +1532,15 @@
               "null"
             ],
             "format": "int64",
+            "minimum": 0
+          },
+          "waitingConsumers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Consumers waiting for a message right now: long polling calls and subscriptions of the AMQP gateway.",
             "minimum": 0
           },
           "worstCondition": {

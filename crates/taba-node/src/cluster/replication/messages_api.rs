@@ -99,7 +99,10 @@ impl crate::engine::stream::Source for ClusterMessages {
     }
 
     fn listen(&self, topic: &str) -> Option<Box<dyn std::any::Any + Send>> {
-        Some(Box::new(self.signals.listener(topic)))
+        Some(Box::new((
+            self.signals.listener(topic),
+            self.messages.waiting_consumer(topic),
+        )))
     }
 
     fn draining(&self) -> bool {
@@ -1400,6 +1403,9 @@ impl ClusterMessages {
         .await?;
         if outcome.deliveries.is_empty() && outcome.failures > 0 {
             return Err(delivery_unavailable());
+        }
+        if outcome.deliveries.is_empty() {
+            self.messages.count_empty_receive(&view.definition.name);
         }
         Ok(outcome.deliveries.into_iter().map(|d| d.message).collect())
     }

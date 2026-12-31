@@ -75,6 +75,9 @@ const FIELDS: &[&str] = &[
     "acked",
     "consumeRate",
     "ackRate",
+    "emptyReceives",
+    "emptyReceiveRate",
+    "waitingConsumers",
     "consumeLatency",
     "visibleMessages",
     "invisibleMessages",
@@ -505,6 +508,9 @@ fn topic_json(
             out.insert("acked".into(), json!(c.acked));
             out.insert("consumeRate".into(), json!(s.consume_rate));
             out.insert("ackRate".into(), json!(s.ack_rate));
+            out.insert("emptyReceives".into(), json!(c.empty_receives));
+            out.insert("emptyReceiveRate".into(), json!(s.empty_receive_rate));
+            out.insert("waitingConsumers".into(), json!(s.waiting_consumers));
             out.insert("consumeLatency".into(), percentiles(s.consume_latency));
             out.insert("visibleMessages".into(), json!(s.visible));
             out.insert("invisibleMessages".into(), json!(s.invisible));
@@ -652,6 +658,9 @@ struct Aggregate {
     acked: u64,
     consume_rate: f64,
     ack_rate: f64,
+    empty_receives: u64,
+    empty_receive_rate: f64,
+    waiting_consumers: u64,
     visible: u64,
     invisible: u64,
     oldest_ms: Option<u64>,
@@ -674,6 +683,9 @@ impl Aggregate {
         self.acked += s.counters.acked;
         self.consume_rate += s.consume_rate;
         self.ack_rate += s.ack_rate;
+        self.empty_receives += s.counters.empty_receives;
+        self.empty_receive_rate += s.empty_receive_rate;
+        self.waiting_consumers += s.waiting_consumers;
         self.visible += s.visible;
         self.invisible += s.invisible;
         self.oldest_ms = match (self.oldest_ms, s.oldest_ms) {
@@ -709,6 +721,9 @@ impl Aggregate {
         out.insert("acked".into(), json!(self.acked));
         out.insert("consumeRate".into(), json!(self.consume_rate));
         out.insert("ackRate".into(), json!(self.ack_rate));
+        out.insert("emptyReceives".into(), json!(self.empty_receives));
+        out.insert("emptyReceiveRate".into(), json!(self.empty_receive_rate));
+        out.insert("waitingConsumers".into(), json!(self.waiting_consumers));
         out.insert("visibleMessages".into(), json!(self.visible));
         out.insert("invisibleMessages".into(), json!(self.invisible));
         out.insert("depth".into(), json!(self.visible + self.invisible));

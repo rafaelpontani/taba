@@ -2,12 +2,12 @@
 //! connect with another profile. It replaces the old profiles screen (D-TUI-8) and works on the same file
 //! (`config.yml`), through the effects `SaveProfiles`, `CheckProfile` and `Connect`.
 
-use crate::profile::{self, ConfigFile, Profile};
+use crate::profile::{self, ConfigFile, Profile, DEFAULT_URL};
 use crate::tui::api::Severity;
 use crate::tui::editor::{Editor, Field, Outcome, Purpose};
 use crate::tui::effect::Effect;
 use crate::tui::keymap::Action;
-use crate::tui::model::{Confirm, Modal, Model, Pending};
+use crate::tui::model::{Confirm, Modal, Model, Pending, Tab};
 use crate::tui::msg::CheckResult;
 use crate::tui::screens::cluster::moved;
 
@@ -21,18 +21,26 @@ pub const FORM_FIELDS: [(&str, &str); 4] = [
     ("ca-file", "editor.field.ca-file"),
 ];
 
-/// The index of the selected profile; the first one if the selection is gone.
+/// The profiles shown, as positions in the file: those whose name or address has the filter in it.
+pub fn visible(m: &Model) -> Vec<usize> {
+    let profiles = m.profiles.file.profiles.iter().enumerate();
+    profiles
+        .filter(|(_, (name, profile))| {
+            let url = profile.get("url").unwrap_or(DEFAULT_URL);
+            m.filters.accepts(Tab::Profiles, &[name, url])
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The position in the file of the selected profile; the first one shown if the selection is not.
 pub fn selected_index(m: &Model) -> Option<usize> {
-    let profiles = &m.profiles.file.profiles;
-    if profiles.is_empty() {
-        return None;
-    }
-    let found = m
-        .profiles
-        .selected
-        .as_ref()
-        .and_then(|name| profiles.iter().position(|(n, _)| n == name));
-    Some(found.unwrap_or(0))
+    let shown = visible(m);
+    let found = m.profiles.selected.as_ref().and_then(|name| {
+        let profiles = &m.profiles.file.profiles;
+        shown.iter().find(|i| profiles[**i].0 == *name)
+    });
+    found.or(shown.first()).copied()
 }
 
 pub fn selected(m: &Model) -> Option<(String, Profile)> {
@@ -120,8 +128,10 @@ pub fn on_action(m: &mut Model, action: Action) -> Vec<Effect> {
 }
 
 fn step(m: &mut Model, delta: i32) -> Vec<Effect> {
-    if let Some(current) = selected_index(m) {
-        let next = moved(current, delta, m.profiles.file.profiles.len());
+    let shown = visible(m);
+    let current = selected_index(m).and_then(|i| shown.iter().position(|s| *s == i));
+    if let Some(current) = current {
+        let next = shown[moved(current, delta, shown.len())];
         m.profiles.selected = Some(m.profiles.file.profiles[next].0.clone());
     }
     Vec::new()

@@ -8,7 +8,11 @@ use ratatui::Frame;
 
 use crate::profile::{Profile, DEFAULT_URL};
 use crate::tui::model::Model;
-use crate::tui::screens::profiles::selected_index;
+use crate::tui::screens::profiles::{selected_index, visible};
+use crate::tui::view::widgets::{name_cell, rows_window};
+
+/// The width of the column of the name.
+const NAME_WIDTH: u16 = 16;
 
 /// How a profile holds its token, for the table: never the token itself.
 pub fn token_kind(m: &Model, profile: &Profile) -> String {
@@ -44,19 +48,20 @@ pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
         Layout::vertical([Constraint::Min(5), Constraint::Length(10)]).areas(area);
     let selected = selected_index(m);
     let capacity = usize::from(table.height.saturating_sub(3)).max(1);
-    let start = selected.map_or(0, |s| s.saturating_sub(capacity - 1));
-    let rows: Vec<TableRow> = file
-        .profiles
+    let listed = visible(m);
+    let name_of = |i: usize| {
+        let chosen = selected == Some(i);
+        name_cell(th, &file.profiles[i].0, NAME_WIDTH.into(), chosen, capacity)
+    };
+    let cursor = listed.iter().position(|i| selected == Some(*i));
+    let (start, shown) = rows_window(cursor, capacity, |at| name_of(listed[at]).1);
+    let rows: Vec<TableRow> = listed
         .iter()
-        .enumerate()
         .skip(start)
-        .take(capacity)
-        .map(|(i, (name, profile))| {
-            let marker = if selected == Some(i) {
-                th.selector()
-            } else {
-                "  "
-            };
+        .take(shown)
+        .map(|&i| {
+            let (name, profile) = &file.profiles[i];
+            let (cell, height) = name_of(i);
             let default = if file.default.as_deref() == Some(name.as_str()) {
                 "●"
             } else {
@@ -68,12 +73,13 @@ pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
                 String::new()
             };
             let row = TableRow::new([
-                Cell::from(format!("{marker}{name}")),
+                cell,
                 Cell::from(profile.get("url").unwrap_or(DEFAULT_URL).to_owned()),
                 Cell::from(token_kind(m, profile)),
                 Cell::from(default),
                 Cell::from(in_use).style(th.ok()),
-            ]);
+            ])
+            .height(height);
             if selected == Some(i) {
                 row.style(th.selected())
             } else {
@@ -82,7 +88,7 @@ pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
         })
         .collect();
     let widths = [
-        Constraint::Length(16),
+        Constraint::Length(NAME_WIDTH),
         Constraint::Fill(1),
         Constraint::Length(12),
         Constraint::Length(8),

@@ -1,0 +1,24 @@
+ prod https://taba.example:8080  ✔ healthy                         12:00:01 UTC
+ 1 Cluster │ 2 Topics │ 3 Tokens │ 4 Profiles │ 5 Gateways │ 6 Transactions
+ / or▏  1 of 3
+3 topics  sorted by name (s)  dead-letter hidden: 1 (v)
+┌──────────────────────────────────────────────────────────────────────────────┐
+│Name                  Type         Depth    Pub/s  Cons/s Age     State       │
+│▶ orders              queue fifo      1,500   12.5    3.0  2m 05s ▲ backlog   │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌ Topic ───────────────────────────────────────────────────────────────────────┐
+│Name     orders  (queue fifo)                                                 │
+│Id       01a1-1                                                               │
+│Created  2026-10-01 10:00:00                                                  │
+│Tags     team=shop                                                            │
+│Limits   message 5.0 MiB (default) · ttl 1h 00m · deliveries 10 (default)     │
+│                                                                              │
+│The type, FIFO and volatile never change after the topic is created.          │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ Enter keep filter  Esc clear filter                             ⟳ 5s · L en-US

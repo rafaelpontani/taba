@@ -28,3 +28,24 @@ fn a_file_tag_is_the_last_eight_letters_and_digits() {
     assert_eq!(file_tag("01a13640-7774-7000-8000-00000000abcd"), "0000abcd");
     assert_eq!(file_tag("a/b"), "ab");
 }
+
+/// UC: UC-CLI-083
+#[test]
+fn a_long_name_is_cut_in_the_middle_and_keeps_both_ends() {
+    assert_eq!(squeeze("orders", 6), "orders");
+    assert_eq!(squeeze("orders-eu-dead-letter", 11), "order…etter");
+    assert_eq!(squeeze("orders", 1), "…");
+    assert_eq!(squeeze("orders", 0), "");
+}
+
+/// UC: UC-CLI-083
+#[test]
+fn the_selected_row_stays_whole_in_the_window_of_the_table() {
+    // One line each: the window ends in the selected row.
+    assert_eq!(rows_window(Some(9), 5, |_| 1), (5, 5));
+    // Three lines for the selected one leave two for the others.
+    assert_eq!(rows_window(Some(9), 5, |_| 3), (7, 3));
+    assert_eq!(rows_window(Some(0), 5, |_| 3), (0, 3));
+    assert_eq!(rows_window(Some(4), 2, |_| 9), (4, 1));
+    assert_eq!(rows_window(None, 5, |_| 1), (0, 5));
+}

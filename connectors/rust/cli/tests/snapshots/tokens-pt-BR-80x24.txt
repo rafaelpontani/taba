@@ -21,4 +21,4 @@
 │Expira             18/10/2026 00:00:00 (expira em breve)                      │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
- Enter ações  n novo  e editar  l idioma  h ajuda  q sair        ⟳ 5s · L pt-BR
+ Enter ações  / filtrar  n novo  l idioma  h ajuda  q sair       ⟳ 5s · L pt-BR

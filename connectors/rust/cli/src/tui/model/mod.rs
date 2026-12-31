@@ -12,6 +12,7 @@ use crate::tui::api::{
     Nodes, Reason, ResetTarget, Severity, StopReport, Token, Topic, TopicKind, TopicNumbers,
 };
 use crate::tui::editor::Editor;
+use crate::tui::filter::Filters;
 use crate::tui::history::{History, Point, Ring};
 use crate::tui::i18n::{self, Lang};
 use crate::tui::prom::{self, Metrics};
@@ -282,10 +283,6 @@ pub enum InputPurpose {
         node: String,
         series: usize,
     },
-    /// The part of a token name the Tokens tab filters by.
-    TokenFilter,
-    /// The part of a topic name the Topics tab filters by.
-    TopicFilter,
     /// The `id` of the transaction to open.
     TransactionFind,
     /// What `f` looks for in the rows of the Messages view (D346).
@@ -507,7 +504,6 @@ pub struct TokensScreen {
     pub pages: u32,
     /// The selected token, by id.
     pub selected: Option<String>,
-    pub filter: String,
     pub sort: TokenSort,
 }
 
@@ -518,7 +514,6 @@ impl Default for TokensScreen {
             reading: Vec::new(),
             pages: 0,
             selected: None,
-            filter: String::new(),
             sort: TokenSort::NewestFirst,
         }
     }
@@ -749,7 +744,6 @@ pub struct TopicsScreen {
     pub stats_pages: u32,
     /// The selected topic, by name.
     pub selected: Option<String>,
-    pub filter: String,
     pub sort: TopicSort,
 }
 
@@ -766,7 +760,6 @@ impl Default for TopicsScreen {
             stats_reading: TopicStats::default(),
             stats_pages: 0,
             selected: None,
-            filter: String::new(),
             sort: TopicSort::Name,
         }
     }
@@ -925,6 +918,8 @@ pub struct Model {
     pub focused: bool,
     pub quit: bool,
     pub modal: Option<Modal>,
+    /// What the list of each tab is filtered by (`/`).
+    pub filters: Filters,
     pub notice: Option<Notice>,
     /// An action that is running (its reply has not come).
     pub busy: Option<ApiCall>,
@@ -976,6 +971,7 @@ impl Model {
             focused: true,
             quit: false,
             modal: first,
+            filters: Filters::default(),
             notice: None,
             busy: None,
             me: Feed::default(),
@@ -1010,6 +1006,7 @@ impl Model {
         self.generation += 1;
         self.awaiting_profile = false;
         self.busy = None;
+        self.filters = Filters::default();
         self.me = Feed::default();
         self.status = Feed::default();
         self.status_denied = None;

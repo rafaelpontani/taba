@@ -3,7 +3,7 @@ título: Casos de uso implementados
 resumo: O catálogo dos casos de uso do Taba que têm ao menos um teste que os cita, por área, com o caso, o nível e os testes que o provam.
 tipo: referência
 status: estável
-verificado-em: 2026-12-25
+verificado-em: 2026-12-31
 fontes: [crates/taba-node/tests, crates/taba-node/src, connectors/rust, connectors/csharp, connectors/terraform]
 ---
 
@@ -5593,11 +5593,11 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 ### UC-CLI-068
 
 **Caso:** A aba Transações (`6`)  
-**Então:** com `admin`, os totais e as taxas de todos os nós e as últimas transações do cluster, o que está em andamento primeiro, lidos só com a aba aberta; `Enter` abre uma, `/` abre uma pelo `id`; sem `admin`, só as desta sessão.  
+**Então:** com `admin`, os totais e as taxas de todos os nós e as últimas transações do cluster, o que está em andamento primeiro, lidos só com a aba aberta; `Enter` abre uma, `f` abre uma pelo `id`; sem `admin`, só as desta sessão.  
 **Nível:** U  
 **Testes:**
   - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::the_tab_lists_the_transactions_of_the_cluster_and_opens_one`
-  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::slash_opens_one_by_its_id`
+  - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::f_opens_one_by_its_id`
   - `connectors/rust/cli/src/tui/screens/transactions/tests.rs::without_admin_the_tab_has_the_ones_of_this_session`
 
 ### UC-CLI-069
@@ -5706,6 +5706,45 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Nível:** K  
 **Testes:**
   - `connectors/rust/cli/tests/packaging.rs::the_windows_installer_needs_no_administrator_and_goes_to_the_release`
+
+### UC-CLI-080
+
+**Caso:** `/` e um texto, numa lista da interface (D397)  
+**Então:** cada tecla já filtra, sem `Enter`; as letras são texto e não atalhos, as setas andam pelo que sobra, todas as palavras precisam estar no item, e um texto vazio mostra tudo de novo.  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/src/tui/filter/tests.rs::each_key_filters_and_an_empty_text_shows_everything_again`
+  - `connectors/rust/cli/src/tui/filter/tests.rs::every_word_has_to_be_in_the_item`
+  - `connectors/rust/cli/src/tui/filter/tests.rs::the_arrows_go_through_the_list_while_typing_and_delete_does_nothing`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_filter_has_a_line_of_its_own_in_both_languages`
+
+### UC-CLI-081
+
+**Caso:** Navegar com uma lista filtrada (D397)  
+**Então:** o filtro continua depois de abrir um item e voltar e depois de ir a outra aba, que tem o seu; `Esc` na lista limpa com o cursor no mesmo item.  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/src/tui/filter/tests.rs::the_filter_stays_on_while_the_person_goes_around`
+  - `connectors/rust/cli/src/tui/view/tests.rs::the_filter_has_a_line_of_its_own_in_both_languages`
+
+### UC-CLI-082
+
+**Caso:** O filtro em todas as abas (D397)  
+**Então:** nós, tópicos, tokens, perfis, gateways e transações são filtrados do mesmo jeito, e as ações só agem num item que aparece.  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/src/tui/filter/tests.rs::it_is_the_same_on_every_tab`
+  - `connectors/rust/cli/src/tui/filter/tests.rs::the_profiles_are_filtered_by_name_and_address`
+
+### UC-CLI-083
+
+**Caso:** Um nome maior que a coluna (D398)  
+**Então:** é cortado no meio, e a linha selecionada o mostra inteiro em quantas linhas precisar, sempre dentro da tabela.  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_long_topic_name_is_whole_on_the_selected_row_and_cut_on_the_others`
+  - `connectors/rust/cli/src/tui/view/widgets/tests.rs::a_long_name_is_cut_in_the_middle_and_keeps_both_ends`
+  - `connectors/rust/cli/src/tui/view/widgets/tests.rs::the_selected_row_stays_whole_in_the_window_of_the_table`
 
 ## ESC: Escrita: registro + commit, quórum, rollback, teto de commit
 
@@ -10660,6 +10699,36 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
 **Nível:** C  
 **Testes:**
   - `tests/nodes_api.rs::the_monitoring_routes_consolidate_the_cluster_and_the_detail_counts_the_groups_exactly`
+
+---
+### UC-OPS-061
+
+**Caso:** Uma chamada de consumo respondida sem mensagem (D396)  
+**Então:** `emptyReceives` e a sua taxa crescem, com ou sem `waitTime`; uma chamada que entregou ou foi recusada não conta.  
+**Nível:** U, I  
+**Testes:**
+  - `src/engine/messages/tests/stats_events.rs::a_consume_call_without_a_message_is_an_empty_receive_and_a_delivery_is_not`
+  - `tests/metrics.rs::the_topic_metrics_say_how_many_workers_listen_and_how_many_calls_came_back_empty`
+
+---
+### UC-OPS-062
+
+**Caso:** Consumidores em long polling (D396)  
+**Então:** `waitingConsumers` é quantos esperam na fila agora; um que é atendido ou vai embora deixa de contar.  
+**Nível:** U, I  
+**Testes:**
+  - `src/engine/messages/tests/stats_events.rs::the_waiting_consumers_are_those_in_long_polling_right_now`
+  - `tests/metrics.rs::the_topic_metrics_say_how_many_workers_listen_and_how_many_calls_came_back_empty`
+
+---
+### UC-OPS-063
+
+**Caso:** As leituras vazias e os consumidores à espera do cluster (D396)  
+**Então:** qualquer nó responde a soma de todos; o que um nó de versão mais antiga envia, sem os campos, conta como zero.  
+**Nível:** U, C  
+**Testes:**
+  - `src/http/topic_stats/raw/tests.rs::the_empty_receives_and_the_waiting_consumers_add_up_and_an_older_node_has_none`
+  - `tests/replication.rs::any_node_answers_the_empty_receives_and_the_waiting_consumers_of_the_whole_cluster`
 
 ---
 ### UC-CLR-001

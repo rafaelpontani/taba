@@ -10,7 +10,7 @@ use ratatui::widgets::{
 };
 use ratatui::Frame;
 
-use super::{draft, rows, selected_index, Detail, Draft, Fate, Phase};
+use super::{draft, rows, selected_index, visible, Detail, Draft, Fate, Phase};
 use crate::tui::api::{PublishSpec, Severity, TxnInfo, TxnStatus};
 use crate::tui::history::Point;
 use crate::tui::i18n;
@@ -637,7 +637,7 @@ pub fn draw(f: &mut Frame, area: Rect, m: &Model) {
     if rows.is_empty() {
         draw_empty(f, list, m);
     } else {
-        draw_table(f, list, m, &rows);
+        draw_table(f, list, m, &visible(m));
     }
     let text = if !m.is_admin() {
         tx.t("transaction.only-mine")

@@ -716,3 +716,44 @@ async fn free_disk_space_is_a_metric_and_below_the_minimum_is_storage_pressure()
     assert_eq!(health["conditions"][0]["severity"], "warning");
     pressed.shutdown().await;
 }
+
+/// UC: UC-OPS-061, UC-OPS-062
+#[tokio::test]
+async fn the_topic_metrics_say_how_many_workers_listen_and_how_many_calls_came_back_empty() {
+    let node = TestNode::builder()
+        .env("TABA_TELEMETRY_TOPICS_MODE", "per-topic")
+        .start()
+        .await;
+    create_queue(&node, json!({ "name": "orders", "type": "queue" })).await;
+    let empty = "taba_topic_empty_receives_total{messaging_destination_name=\"orders\"}";
+    let waiting = "taba_topic_waiting_consumers{messaging_destination_name=\"orders\"}";
+    let text = node.metrics().await;
+    assert_eq!(series(&text, empty), Some(0.0));
+    assert_eq!(series(&text, waiting), Some(0.0));
+
+    assert!(take(&node, "orders", "maxMessages=1").await.is_empty());
+    let worker = {
+        let client = node.client.clone();
+        let url = node.client_url("/topics/orders/messages?waitTime=20");
+        tokio::spawn(async move { client.get(url).send().await.unwrap() })
+    };
+    node.until_long_polls(1).await;
+    let text = node.metrics().await;
+    assert_eq!(series(&text, empty), Some(1.0));
+    assert_eq!(series(&text, waiting), Some(1.0));
+
+    let stats: Value = node
+        .client_get("/stats/topics/orders")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(stats["emptyReceives"], 1);
+    assert_eq!(stats["waitingConsumers"], 1);
+    assert!(stats["emptyReceiveRate"].as_f64().unwrap() > 0.0);
+
+    publish(&node, "orders", "", "a").await;
+    assert_eq!(worker.await.unwrap().status(), 200);
+    node.until_series(waiting, 0.0).await;
+    node.shutdown().await;
+}
