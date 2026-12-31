@@ -1,7 +1,9 @@
 //! Helpers for the tests of the interface: a model with the defaults, scripted replies, and a way to feed it
 //! keys and clock ticks and look at the effects it asks for.
 
+use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::Terminal;
 use taba_client::{Error, Reply};
 
 use crate::tui::api::ApiCall;
@@ -649,4 +651,20 @@ impl Sim {
         sim.answer(&effects[0], ok(&nodes_json()));
         sim
     }
+}
+
+/// The screen as text, each line without the spaces of its end.
+pub fn render(m: &Model, width: u16, height: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|f| crate::tui::view::view(f, m)).unwrap();
+    let buffer = terminal.backend().buffer().clone();
+    let mut lines = Vec::new();
+    for y in 0..buffer.area.height {
+        let mut line = String::new();
+        for x in 0..buffer.area.width {
+            line.push_str(buffer[(x, y)].symbol());
+        }
+        lines.push(line.trim_end().to_owned());
+    }
+    lines.join("\n") + "\n"
 }

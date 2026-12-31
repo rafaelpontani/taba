@@ -21,6 +21,12 @@ Como esta página é mantida e como chega à Release: [27-ci-cd.md](27-ci-cd.md#
 - **`emptyReceives` conta as leituras que voltaram em branco**, como a `NumberOfEmptyReceives` do SQS, e `emptyReceiveRate` as dá por segundo. Se ela cresce, há workers na fila e nada para eles fazerem.
 - **Em todo lugar onde você já olha:** em `GET /stats/topics`, no Prometheus (`taba_topic_waiting_consumers`, `taba_topic_empty_receives_total`) e no OTLP, com um exemplo de alerta para uma fila sem worker.
 
+### Leia uma mensagem longa até o fim
+
+- **O corpo de uma mensagem aberta rola**, como enviado, formatado ou em base64, com as setas, as páginas ou a roda do mouse ([20b-cli-ui.md](20b-cli-ui.md#mensagens-de-um-tópico)).
+- **`/` busca um texto nele**: todas as ocorrências ficam destacadas enquanto você digita, e `n` e `N` vão de uma a outra.
+- **JSON grande também é formatado**: a mensagem guarda até 1 MiB do corpo, e não 16 KiB.
+
 ### Ache uma fila entre centenas no `taba-cli tui`
 
 - **`/` filtra enquanto você digita**, do mesmo jeito em todas as abas, e apagar o texto mostra tudo de novo. O filtro continua ligado enquanto você abre uma fila, volta ou troca de aba ([20b-cli-ui.md](20b-cli-ui.md#o-filtro)).

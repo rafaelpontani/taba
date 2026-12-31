@@ -5746,6 +5746,30 @@ Nível: **U** unitário, **I** um nó real, **C** cluster simulado, **K** conect
   - `connectors/rust/cli/src/tui/view/widgets/tests.rs::a_long_name_is_cut_in_the_middle_and_keeps_both_ends`
   - `connectors/rust/cli/src/tui/view/widgets/tests.rs::the_selected_row_stays_whole_in_the_window_of_the_table`
 
+### UC-CLI-084
+
+**Caso:** Uma mensagem aberta maior que a caixa (D399)  
+**Então:** as setas, as páginas, `Home`, `End` e a roda do mouse percorrem o corpo inteiro, em qualquer forma de mostrá-lo, e a caixa diz quais linhas estão na tela.  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::a_long_body_scrolls_to_its_last_line_and_back`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::a_single_long_line_and_the_formatted_view_scroll_too`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::the_lines_are_cut_after_a_space_and_the_matches_ignore_case`
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_long_message_says_where_it_is_and_highlights_the_search`
+
+### UC-CLI-085
+
+**Caso:** `/` e um texto numa mensagem aberta (D399)  
+**Então:** toda ocorrência é destacada, sem diferenciar maiúsculas, e a tela vai até ela; `n` e `N` vão às outras; as letras digitadas nunca agem na mensagem; uma aberta a partir de uma busca na lista já está no texto.  
+**Nível:** K  
+**Testes:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::the_search_goes_to_each_match_and_wraps_round`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::while_searching_the_letters_are_text_and_never_act_on_the_message`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::a_message_found_in_the_list_opens_on_the_text`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::the_matches_are_highlighted_and_the_current_one_stands_out`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::the_lines_are_cut_after_a_space_and_the_matches_ignore_case`
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_long_message_says_where_it_is_and_highlights_the_search`
+
 ## ESC: Escrita: registro + commit, quórum, rollback, teto de commit
 
 ### UC-ESC-001

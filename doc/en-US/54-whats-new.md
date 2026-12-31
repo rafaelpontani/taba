@@ -21,6 +21,12 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 - **`emptyReceives` counts the reads that came back empty**, like `NumberOfEmptyReceives` of SQS, and `emptyReceiveRate` gives them per second. If it grows, there are workers on the queue and nothing for them to do.
 - **Everywhere you already look:** in `GET /stats/topics`, in Prometheus (`taba_topic_waiting_consumers`, `taba_topic_empty_receives_total`) and in OTLP, with an example alert for a queue with no worker.
 
+### Read a long message to the end
+
+- **The body of an open message scrolls**, as sent, formatted or in base64, with the arrows, the pages or the wheel ([20b-cli-ui.md](20b-cli-ui.md#messages-of-a-topic)).
+- **`/` finds a text in it**: every match is highlighted as you type, and `n` and `N` go from one to the other.
+- **Large JSON is formatted too**: the message keeps up to 1 MiB of the body, not 16 KiB.
+
 ### Find a queue among hundreds in `taba-cli tui`
 
 - **`/` filters as you type**, the same way on every tab, and deleting the text shows everything again. The filter stays on while you open a queue, come back or change tabs ([20b-cli-ui.md](20b-cli-ui.md#the-filter)).

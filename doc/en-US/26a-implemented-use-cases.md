@@ -5746,6 +5746,30 @@ Level: **U** unit, **I** a real node, **C** simulated cluster, **K** connector. 
   - `connectors/rust/cli/src/tui/view/widgets/tests.rs::a_long_name_is_cut_in_the_middle_and_keeps_both_ends`
   - `connectors/rust/cli/src/tui/view/widgets/tests.rs::the_selected_row_stays_whole_in_the_window_of_the_table`
 
+### UC-CLI-084
+
+**Case:** An open message longer than its box (D399)  
+**Then:** the arrows, the pages, `Home`, `End` and the wheel go through the whole body, in every way of showing it, and the box says which lines are on the screen.  
+**Level:** K  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::a_long_body_scrolls_to_its_last_line_and_back`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::a_single_long_line_and_the_formatted_view_scroll_too`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::the_lines_are_cut_after_a_space_and_the_matches_ignore_case`
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_long_message_says_where_it_is_and_highlights_the_search`
+
+### UC-CLI-085
+
+**Case:** `/` and a text in an open message (D399)  
+**Then:** every match is highlighted, in any case, and the view goes to it; `n` and `N` go to the others; the letters typed never act on the message; one opened from a search in the list is already on the text.  
+**Level:** K  
+**Tests:**
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::the_search_goes_to_each_match_and_wraps_round`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::while_searching_the_letters_are_text_and_never_act_on_the_message`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::a_message_found_in_the_list_opens_on_the_text`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::the_matches_are_highlighted_and_the_current_one_stands_out`
+  - `connectors/rust/cli/src/tui/screens/topics/messages/body/tests.rs::the_lines_are_cut_after_a_space_and_the_matches_ignore_case`
+  - `connectors/rust/cli/src/tui/view/tests.rs::a_long_message_says_where_it_is_and_highlights_the_search`
+
 ## ESC: Write: register + commit, quorum, rollback, commit ceiling
 
 ### UC-ESC-001

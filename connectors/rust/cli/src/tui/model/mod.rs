@@ -566,7 +566,7 @@ pub enum TopicTab {
 }
 
 /// A message this session received (TUI-MSG-04): the API does not list a queue, so these rows are what was read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Received {
     pub id: String,
     pub group: Option<String>,
@@ -575,7 +575,7 @@ pub struct Received {
     pub content_type: String,
     /// The body as text (lossy for bytes that are not UTF-8).
     pub body: String,
-    /// The first bytes of the body as they came, for the formatted and the base64 views.
+    /// The first bytes of the body as they came, which is what the open message shows.
     pub raw: Vec<u8>,
     pub receipt: String,
     /// When it was received (ms since the app opened).
@@ -604,6 +604,16 @@ pub enum BodyView {
     Base64,
 }
 
+/// The reading of the body of an open message: the first row on the screen, and the search (`/`) with the match the
+/// person is on.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Reading {
+    pub scroll: usize,
+    pub find: String,
+    pub typing: bool,
+    pub hit: usize,
+}
+
 /// What the Messages view of a topic holds.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Messages {
@@ -612,6 +622,8 @@ pub struct Messages {
     pub selected: usize,
     /// How the body of an open message is shown.
     pub view: BodyView,
+    /// Where the reading of the open message is, and the text looked for in it.
+    pub reading: Reading,
     /// What the last publish, receive or prune said (severity, text).
     pub last: Option<(Severity, String)>,
     /// A stream: the partition last read and where its next read starts, which the read form offers next.

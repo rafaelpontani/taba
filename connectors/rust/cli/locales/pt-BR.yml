@@ -718,6 +718,9 @@ messages.dialog.as-sent: "como enviado"
 messages.dialog.formatted: "formatado"
 messages.dialog.base64: "base64"
 messages.dialog.format: "formatar"
+messages.dialog.find: "buscar no corpo"
+messages.dialog.find-keys: "n próxima · N anterior"
+messages.dialog.place: "↑↓ %{from}–%{to} de %{total}"
 messages.dialog.not-formattable: "Não é JSON nem YAML simples (mapas e textos): mostrado como foi enviado."
 
 # Partições de um stream (t na lista).

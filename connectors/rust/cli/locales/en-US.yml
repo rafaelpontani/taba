@@ -719,6 +719,9 @@ messages.dialog.as-sent: "as sent"
 messages.dialog.formatted: "formatted"
 messages.dialog.base64: "base64"
 messages.dialog.format: "format"
+messages.dialog.find: "find in the body"
+messages.dialog.find-keys: "n next · N previous"
+messages.dialog.place: "↑↓ %{from}–%{to} of %{total}"
 messages.dialog.not-formattable: "Not valid JSON or simple YAML (maps and texts): shown as sent."
 
 # Partitions of a stream (t on the list).

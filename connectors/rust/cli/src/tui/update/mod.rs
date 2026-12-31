@@ -75,6 +75,10 @@ pub fn update(m: &mut Model, msg: Msg) -> Vec<Effect> {
                 filter::insert(m, &text);
                 return Vec::new();
             }
+            if topics::messages::body::typing(m) {
+                topics::messages::body::insert(m, &text);
+                return Vec::new();
+            }
             match &mut m.modal {
                 Some(Modal::Editor(editor)) => editor.insert(&text),
                 Some(Modal::Input(input)) => {
@@ -147,6 +151,10 @@ fn on_key(m: &mut Model, event: KeyEvent) -> Vec<Effect> {
 fn on_scroll(m: &mut Model, lines: i16) -> Vec<Effect> {
     if let Some(Modal::Help { scroll }) = &mut m.modal {
         *scroll = scroll.saturating_add_signed(lines);
+        return Vec::new();
+    }
+    if matches!(m.modal, Some(Modal::Message)) {
+        topics::messages::body::scroll(m, isize::from(lines));
         return Vec::new();
     }
     if m.modal.is_some() {

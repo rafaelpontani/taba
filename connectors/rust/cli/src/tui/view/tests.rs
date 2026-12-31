@@ -16,21 +16,6 @@ use crate::tui::model::short_id;
 use crate::tui::msg::Msg;
 use crate::tui::testing::*;
 
-fn render(m: &Model, width: u16, height: u16) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-    terminal.draw(|f| view(f, m)).unwrap();
-    let buffer = terminal.backend().buffer().clone();
-    let mut lines = Vec::new();
-    for y in 0..buffer.area.height {
-        let mut line = String::new();
-        for x in 0..buffer.area.width {
-            line.push_str(buffer[(x, y)].symbol());
-        }
-        lines.push(line.trim_end().to_owned());
-    }
-    lines.join("\n") + "\n"
-}
-
 fn snapshot(name: &str, text: &str) {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -1468,4 +1453,46 @@ fn a_long_topic_name_is_whole_on_the_selected_row_and_cut_on_the_others() {
     }
     sim.m.topics.selected = Some(format!("{family}-17"));
     snapshot("topics-long-names-en-US-80x24", &render(&sim.m, 80, 24));
+}
+
+/// UC: UC-CLI-084, UC-CLI-085
+#[test]
+fn a_long_message_says_where_it_is_and_highlights_the_search() {
+    for lang in [Lang::EnUs, Lang::PtBr] {
+        let code = lang.code();
+        let mut sim = Sim::on_topic_messages(lang);
+        let items: Vec<String> = (1..=60)
+            .map(|n| format!(r#"{{"sku":"sku-{n:03}","quantity":{n}}}"#))
+            .collect();
+        let body = format!(r#"{{"orderId":"A-1","items":[{}]}}"#, items.join(","));
+        let mon = sim.m.topics.monitor.as_mut().unwrap();
+        mon.messages.rows = vec![crate::tui::model::Received {
+            id: "01a2a35e-1111-7b40-a5df-017920657301".to_owned(),
+            size: body.len(),
+            raw: body.into_bytes(),
+            content_type: "application/json".to_owned(),
+            ..Default::default()
+        }];
+        sim.code(KeyCode::Enter);
+        sim.press('f');
+        sim.code(KeyCode::PageDown);
+        snapshot(
+            &format!("message-long-{code}-80x24"),
+            &render(&sim.m, 80, 24),
+        );
+        sim.press('/');
+        for c in "SKU-03".chars() {
+            sim.press(c);
+        }
+        snapshot(
+            &format!("message-search-{code}-80x24"),
+            &render(&sim.m, 80, 24),
+        );
+        sim.code(KeyCode::Enter);
+        sim.press('n');
+        snapshot(
+            &format!("message-found-{code}-120x40"),
+            &render(&sim.m, 120, 40),
+        );
+    }
 }
