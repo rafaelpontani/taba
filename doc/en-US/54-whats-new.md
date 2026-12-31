@@ -15,6 +15,10 @@ How this page is kept, and how it reaches the Release: [27-ci-cd.md](27-ci-cd.md
 
 ## Next version
 
+_Nothing yet._
+
+## v0.3.39 (2026-12-31)
+
 ### Know how many workers listen to each queue
 
 - **`waitingConsumers` says how many workers are waiting for a message right now**, over the whole cluster: long polling calls and AMQP subscriptions ([13-observability.md](13-observability.md#is-a-worker-listening)).
