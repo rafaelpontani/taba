@@ -15,6 +15,10 @@ Como esta página é mantida e como chega à Release: [27-ci-cd.md](27-ci-cd.md#
 
 ## Próxima versão
 
+_Nada ainda._
+
+## v0.3.39 (2026-12-31)
+
 ### Saiba quantos workers ouvem cada fila
 
 - **`waitingConsumers` diz quantos workers estão esperando uma mensagem agora**, no cluster todo: chamadas em long polling e assinaturas AMQP ([13-observabilidade.md](13-observabilidade.md#há-um-worker-ouvindo)).
